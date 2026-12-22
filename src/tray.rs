@@ -51,7 +51,7 @@ impl Icon {
         format!("tray:{}:{}", self.window, self.id)
     }
 
-    /// Those of Windows that whip has something of its own for.
+    /// Those of Windows that Turbo Walnut has something of its own for.
     pub fn about(&self) -> Option<About> {
         match self.guid.map(|g| u32::from_le_bytes([g[0], g[1], g[2], g[3]])) {
             Some(0x7820_ae73) => Some(About::Sound),
@@ -171,7 +171,7 @@ impl State {
     /// True if there is something new to see.
     fn take(&mut self, s: Sent, picture: impl FnOnce(u32) -> Option<Picture>) -> bool {
         let guid = (s.flags & NIF_GUID.0 != 0).then_some(s.guid);
-        // One that was there before whip is known without its guid.
+        // One that was there before Turbo Walnut is known without its guid.
         let at = self.find(s.window, s.id, guid).or_else(|| self.find(s.window, s.id, None));
         let action = NOTIFY_ICON_MESSAGE(s.message);
         if action == NIM_DELETE {
@@ -277,7 +277,7 @@ pub fn tell(key: &str, message: u32, at: POINT) {
     }
 }
 
-/// Icons that were there before whip, out of Explorer's own toolbars.
+/// Icons that were there before Turbo Walnut, out of Explorer's own toolbars.
 fn read_explorer() -> Vec<Icon> {
     unsafe fn children(of: HWND, out: &mut Vec<HWND>) {
         let mut last = None;
@@ -457,8 +457,11 @@ unsafe fn make_window() -> Result<HWND> {
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
-        let all: [(PCWSTR, Procedure); 3] =
-            [(w!("Shell_TrayWnd"), procedure), (w!("TrayNotifyWnd"), procedure), (w!("whip-band"), band_procedure)];
+        let all: [(PCWSTR, Procedure); 3] = [
+            (w!("Shell_TrayWnd"), procedure),
+            (w!("TrayNotifyWnd"), procedure),
+            (w!("TurboWalnut-band"), band_procedure),
+        ];
         for (class, procedure) in all {
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(procedure),
@@ -474,7 +477,7 @@ unsafe fn make_window() -> Result<HWND> {
         let child = w!("TrayNotifyWnd");
         let none = WINDOW_EX_STYLE(0);
         let _ = CreateWindowExW(none, child, w!(""), WS_CHILD, 0, 0, 0, 0, Some(window), None, Some(instance), None);
-        let class = w!("whip-band");
+        let class = w!("TurboWalnut-band");
         if let Ok(band) =
             CreateWindowExW(none, class, w!(""), WS_CHILD, 0, 0, 0, 0, Some(window), None, Some(instance), None)
         {

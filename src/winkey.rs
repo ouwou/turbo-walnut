@@ -8,7 +8,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Tells the keys whip presses itself.
+/// Tells the keys Turbo Walnut presses itself.
 pub const OURS: usize = 0x77686970;
 /// A key no keyboard has. The menu has it as a hotkey: only who gets a key may come to the front,
 /// and as the Windows key was then not pressed alone, no other start menu opens.

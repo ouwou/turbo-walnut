@@ -127,9 +127,9 @@ impl Flyout {
         Self { about: About::Network, rows }
     }
 
-    /// A newer whip, and what is new in it.
+    /// A newer Turbo Walnut, and what is new in it.
     pub fn of_update(version: &str, news: &[String]) -> Self {
-        let mut rows = vec![Row::new("\u{E896}", &format!("whip {version} is ready"), None)];
+        let mut rows = vec![Row::new("\u{E896}", &format!("Turbo Walnut {version} is ready"), None)];
         rows.extend(news.iter().map(|n| Row::new("", n, None)));
         rows.push(Row { on: true, ..Row::new("\u{E72C}", "Update now", Some(Act::Update)) });
         rows.push(Row::new("", "Later", Some(Act::Later)));

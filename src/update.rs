@@ -4,7 +4,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -12,14 +11,13 @@ use serde::Deserialize;
 use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
 use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::core::*;
 
 type Outcome<T> = std::result::Result<T, String>;
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
-const REPO: &str = "ouwou/whip";
-pub const SETUP: &str = "whip-setup.exe";
+const REPO: &str = "ouwou/turbo-walnut";
+pub const SETUP: &str = "turbo-walnut-setup.exe";
 const MOST: usize = 64 << 20;
 const BAD: &str = "GitHub's answer about the latest version makes no sense";
 
@@ -84,7 +82,7 @@ impl Release {
 
 /// For tests: a folder with `latest.json` and the setup instead of GitHub.
 fn instead() -> Option<PathBuf> {
-    std::env::var_os("WHIP_RELEASES").filter(|_| cfg!(debug_assertions)).map(PathBuf::from)
+    std::env::var_os("WALNUT_RELEASES").filter(|_| cfg!(debug_assertions)).map(PathBuf::from)
 }
 
 /// The latest release, if it is newer than this program.
@@ -92,29 +90,13 @@ pub fn check() -> Outcome<Option<Release>> {
     let answer = match instead() {
         Some(folder) => fs::read(folder.join("latest.json")).map_err(|e| e.to_string())?,
         None => match get("api.github.com", &format!("/repos/{REPO}/releases/latest"), 4 << 20) {
-            // Not there, or only for those who may see it.
-            Err(Failed::Answer(404)) => {
-                let out = gh(&["api", &format!("repos/{REPO}/releases/latest")])?;
-                if out.is_empty() {
-                    return Ok(None);
-                }
-                out
-            }
+            // Nothing was released yet.
+            Err(Failed::Answer(404)) => return Ok(None),
             answer => answer.map_err(|e| e.to_string())?,
         },
     };
     let release = Release::read(&answer)?;
     Ok((numbers(&release.version) > numbers(CURRENT)).then_some(release))
-}
-
-/// The tool of GitHub, for those who are signed in there. Whip itself never sees their token.
-fn gh(args: &[&str]) -> Outcome<Vec<u8>> {
-    let out = Command::new("gh").args(args).creation_flags(CREATE_NO_WINDOW.0).output();
-    match out {
-        Ok(o) if o.status.success() => Ok(o.stdout),
-        Ok(o) if String::from_utf8_lossy(&o.stderr).contains("404") => Ok(vec![]),
-        _ => Err("The releases of whip cannot be seen from this computer".into()),
-    }
 }
 
 /// A checked setup, which nobody can change for as long as this is there.
@@ -125,7 +107,7 @@ pub struct Installer {
 }
 
 fn folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(r"whip\update")
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(r"Turbo Walnut\update")
 }
 
 /// What an update before left.
@@ -141,14 +123,10 @@ pub fn download(release: &Release) -> Outcome<Installer> {
         Some(from) => {
             fs::copy(from.join(SETUP), &path).map_err(text)?;
         }
-        None => match get("github.com", &release.path, MOST) {
-            Ok(bytes) => File::create(&path).and_then(|mut f| f.write_all(&bytes)).map_err(text)?,
-            Err(Failed::Answer(404)) => {
-                let (tag, to) = (format!("v{}", release.version), path.to_string_lossy());
-                gh(&["release", "download", &tag, "-R", REPO, "-p", SETUP, "-O", &to, "--clobber"])?;
-            }
-            Err(e) => return Err(e.to_string()),
-        },
+        None => {
+            let bytes = get("github.com", &release.path, MOST).map_err(|e| e.to_string())?;
+            File::create(&path).and_then(|mut f| f.write_all(&bytes)).map_err(text)?;
+        }
     }
     // Checked as it is on disk, and from here on nobody can write to it or replace it.
     let mut locked = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(&path).map_err(text)?;
@@ -163,7 +141,7 @@ pub fn download(release: &Release) -> Outcome<Installer> {
 }
 
 impl Installer {
-    /// It ends this whip, takes its place and starts the new one.
+    /// It ends this Turbo Walnut, takes its place and starts the new one.
     pub fn run(&self) -> io::Result<()> {
         Command::new(&self.path).arg("--install").spawn().map(|_| ())
     }
@@ -219,7 +197,7 @@ impl Drop for Internet {
 fn get(host: &str, path: &str, most: usize) -> std::result::Result<Vec<u8>, Failed> {
     unsafe {
         let proxy = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
-        let session = Internet::new(WinHttpOpen(w!("whip"), proxy, None, None, 0))?;
+        let session = Internet::new(WinHttpOpen(w!("turbo-walnut"), proxy, None, None, 0))?;
         WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 15_000)?;
         let connection = Internet::new(WinHttpConnect(session.0, &HSTRING::from(host), 443, 0))?;
         let path = HSTRING::from(path);
@@ -292,6 +270,6 @@ mod tests {
                 .map(|a| a.len())
                 .map_err(|e| e.to_string())
         );
-        println!("{:?}", get("whip.invalid", "/", 9).map(|a| a.len()).map_err(|e| e.to_string()));
+        println!("{:?}", get("walnut.invalid", "/", 9).map(|a| a.len()).map_err(|e| e.to_string()));
     }
 }

@@ -1,7 +1,7 @@
 # After the Common Desktop Environment: Motif edges, a rose frame around the active window, and
 # a front panel with the workspaces in the middle in place of the taskbar.
 name = "CDE"
-author = "whip"
+author = "Turbo Walnut"
 size = [430, 540]
 pixels = true
 font = "Arial"
@@ -131,41 +131,51 @@ hover = "#c3c6d3"
 
 [[element]]
 type = "text"
-rect = [350, 33, 17, 17]
-text = "w"
+rect = [347, 34.5, 14, 14]
+text = "t"
 fill = "$logo"
 color = "#ffffff"
-size = 12
+size = 10.5
 weight = 700
 align = "center"
 
 [[element]]
 type = "text"
-rect = [368, 33, 17, 17]
-text = "h"
+rect = [362, 34.5, 14, 14]
+text = "u"
 fill = "$logo"
 color = "#ffffff"
-size = 12
+size = 10.5
 weight = 700
 align = "center"
 
 [[element]]
 type = "text"
-rect = [386, 33, 17, 17]
-text = "i"
+rect = [377, 34.5, 14, 14]
+text = "r"
 fill = "$logo"
 color = "#ffffff"
-size = 12
+size = 10.5
 weight = 700
 align = "center"
 
 [[element]]
 type = "text"
-rect = [404, 33, 17, 17]
-text = "p"
+rect = [392, 34.5, 14, 14]
+text = "b"
 fill = "$logo"
 color = "#ffffff"
-size = 12
+size = 10.5
+weight = 700
+align = "center"
+
+[[element]]
+type = "text"
+rect = [407, 34.5, 14, 14]
+text = "o"
+fill = "$logo"
+color = "#ffffff"
+size = 10.5
 weight = 700
 align = "center"
 
@@ -432,41 +442,51 @@ bevel_width = 2
 
 [[panel.element]]
 type = "text"
-rect = [25, 46, 18, 18]
-text = "w"
+rect = [25.7, 48, 14, 14]
+text = "t"
 fill = "$logo"
 color = "#ffffff"
-size = 14
+size = 11.5
 weight = 700
 align = "center"
 
 [[panel.element]]
 type = "text"
-rect = [44.4, 46, 18, 18]
-text = "h"
+rect = [40.9, 48, 14, 14]
+text = "u"
 fill = "$logo"
 color = "#ffffff"
-size = 14
+size = 11.5
 weight = 700
 align = "center"
 
 [[panel.element]]
 type = "text"
-rect = [63.8, 46, 18, 18]
-text = "i"
+rect = [56.1, 48, 14, 14]
+text = "r"
 fill = "$logo"
 color = "#ffffff"
-size = 14
+size = 11.5
 weight = 700
 align = "center"
 
 [[panel.element]]
 type = "text"
-rect = [83.2, 46, 18, 18]
-text = "p"
+rect = [71.3, 48, 14, 14]
+text = "b"
 fill = "$logo"
 color = "#ffffff"
-size = 14
+size = 11.5
+weight = 700
+align = "center"
+
+[[panel.element]]
+type = "text"
+rect = [86.5, 48, 14, 14]
+text = "o"
+fill = "$logo"
+color = "#ffffff"
+size = 11.5
 weight = 700
 align = "center"
 

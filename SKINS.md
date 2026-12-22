@@ -1,11 +1,11 @@
 # Making a skin
 
 A skin is a folder with a `skin.toml` in it, and PNG files if you want them. Put it into
-`%APPDATA%\whip\skins\` (type "open skins folder" into whip). The folder's name is what you type
+`%APPDATA%\Turbo Walnut\skins\` (type "open skins folder" into Turbo Walnut). The folder's name is what you type
 after "skin" to pick it. While the menu is open, a skin is read again whenever you save it. If
 there is a mistake in it, the last good version stays and `{note}` says what is wrong.
 
-To look at a skin without opening the menu: `whip --shot NAME "some text" out.png`
+To look at a skin without opening the menu: `turbo-walnut --shot NAME "some text" out.png`
 
 ```toml
 name = "Mine"
@@ -87,4 +87,4 @@ icon = 18
 - Texts can also have `{language}`, `{weekday}`, `{cpu}` and `{memory}` in them, the last two in percent.
 - `popup` is also how the volume and the network look, with rows of the height `row`.
 
-`whip --shot-panel NAME out.png` draws it into a file.
+`turbo-walnut --shot-panel NAME out.png` draws it into a file.

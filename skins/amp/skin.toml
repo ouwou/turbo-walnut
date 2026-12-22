@@ -1,6 +1,6 @@
-# Brushed metal, a green display and blocks that jump to the music. It whips.
+# Brushed metal, a green display and blocks that jump to the music. It really whips.
 name = "Amp"
-author = "whip"
+author = "Turbo Walnut"
 size = [340, 480]
 pixels = true
 font = "Tahoma"
@@ -44,7 +44,7 @@ fill = "$gold"
 [[element]]
 type = "text"
 rect = [128, 4, 68, 15]
-text = "WHIP"
+text = "WALNUT"
 size = 11
 weight = 700
 color = "#ffffff"

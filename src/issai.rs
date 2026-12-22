@@ -34,7 +34,8 @@ pub fn offer_to_pin() -> std::result::Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let key = w!(r"Software\issai\Pin");
-    for (name, value) in [(PCWSTR::null(), HSTRING::from(&*std::env::current_exe()?)), (w!("Name"), h!("whip").clone())]
+    for (name, value) in
+        [(PCWSTR::null(), HSTRING::from(&*std::env::current_exe()?)), (w!("Name"), h!("Turbo Walnut").clone())]
     {
         let size = (value.len() as u32 + 1) * 2;
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(value.as_ptr().cast()), size) }.ok()?;
@@ -42,7 +43,7 @@ pub fn offer_to_pin() -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// If it is this whip that was offered.
+/// If it is this Turbo Walnut that was offered.
 pub fn no_more_pins(program: &Path) {
     let key = w!(r"Software\issai\Pin");
     let mut text = [0u16; 1024];
@@ -77,7 +78,7 @@ fn program(name: &str) -> Option<PathBuf> {
     // To try one that is not installed.
     if cfg!(debug_assertions)
         && name == "issai.exe"
-        && let Some(other) = std::env::var_os("WHIP_ISSAI")
+        && let Some(other) = std::env::var_os("WALNUT_ISSAI")
     {
         return Some(other.into());
     }
@@ -239,7 +240,7 @@ mod tests {
         assert!(!read(r#"{"path":"a","private":false,"size":1}"#));
     }
 
-    /// With WHIP_ISSAI as the program, or the installed one.
+    /// With WALNUT_ISSAI as the program, or the installed one.
     #[test]
     #[ignore = "asks the issai that is installed here"]
     fn finds_files() {

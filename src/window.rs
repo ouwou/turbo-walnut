@@ -34,7 +34,7 @@ use crate::skin::{self, Kind, Skin};
 use crate::{Config, Place, home, now};
 use crate::{desktops, issai, network, sound, takeover, tray, update, winkey};
 
-const CLASS: PCWSTR = w!("whip");
+const CLASS: PCWSTR = w!("TurboWalnut");
 /// Of WM_COPYDATA: pin something. One more is to unpin it.
 const PIN: usize = 0x7768_6970;
 const WM_EVENT: u32 = WM_APP + 1;
@@ -64,7 +64,7 @@ enum Event {
     Tray,
     Sound(sound::Sound),
     Network(network::Network),
-    /// A newer whip was downloaded. If it was asked for, it is installed at once.
+    /// A newer Turbo Walnut was downloaded. If it was asked for, it is installed at once.
     Update(update::Installer, Vec<String>, bool),
     /// An answer for who asked for updates.
     Tell(String),
@@ -346,7 +346,7 @@ pub struct Window {
     /// What was in front before the menu.
     before: HWND,
     ticks: u32,
-    /// A newer whip, and what is new in it until that was shown.
+    /// A newer Turbo Walnut, and what is new in it until that was shown.
     newer: Option<update::Installer>,
     news: Option<Vec<String>>,
 }
@@ -361,18 +361,18 @@ pub fn with<T>(f: impl FnOnce(&mut Window) -> T) -> Option<T> {
 }
 
 pub fn complain(text: &str) {
-    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("whip"), MB_ICONERROR) };
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Turbo Walnut"), MB_ICONERROR) };
 }
 
 pub fn run(show: bool) -> Outcome<()> {
     // To try what happens when a new version does not start.
-    if cfg!(debug_assertions) && std::env::var_os("WHIP_BROKEN").is_some() {
+    if cfg!(debug_assertions) && std::env::var_os("WALNUT_BROKEN").is_some() {
         return Ok(());
     }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         // Only one at a time, also of two that start in the same moment. Held until the process ends.
-        let only = CreateMutexW(None, false, w!(r"Local\whip"))?;
+        let only = CreateMutexW(None, false, w!(r"Local\TurboWalnut"))?;
         while WaitForSingleObject(only, 50) == WAIT_TIMEOUT {
             // Started again: the one that runs already is shown.
             if let Ok(other) = FindWindowW(CLASS, None) {
@@ -402,7 +402,8 @@ pub fn run(show: bool) -> Outcome<()> {
         RegisterClassW(&class);
         panel::register()?;
         let style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
-        let hwnd = CreateWindowExW(style, CLASS, w!("whip"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)?;
+        let hwnd =
+            CreateWindowExW(style, CLASS, w!("Turbo Walnut"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)?;
         let (keys, key) = hotkey(&config.hotkey).ok_or_else(|| format!("{:?} is not a hotkey", config.hotkey))?;
         RegisterHotKey(Some(hwnd), HOTKEY, keys | MOD_NOREPEAT, key.0 as u32).map_err(|_| {
             format!(
@@ -596,7 +597,7 @@ fn file_finder(post: Post) -> Sender<(u64, String)> {
 /// A while after the start, and then once a day.
 fn look_for_updates(post: Post) {
     // For tests.
-    let first = if cfg!(debug_assertions) && std::env::var_os("WHIP_RELEASES").is_some() { 8 } else { 90 };
+    let first = if cfg!(debug_assertions) && std::env::var_os("WALNUT_RELEASES").is_some() { 8 } else { 90 };
     if cfg!(debug_assertions) && first == 90 {
         return;
     }
@@ -622,7 +623,7 @@ fn update_now(post: Post) {
         let found = update::check().and_then(|r| r.map(|r| update::download(&r).map(|i| (i, r))).transpose());
         post.send(match found {
             Ok(Some((installer, release))) => Event::Update(installer, release.summary(4), true),
-            Ok(None) => Event::Tell(format!("whip {} is the newest.", update::CURRENT)),
+            Ok(None) => Event::Tell(format!("Turbo Walnut {} is the newest.", update::CURRENT)),
             Err(e) => Event::Tell(e),
         });
     });
@@ -901,7 +902,7 @@ impl Window {
                 }
                 Event::Network(n) => self.panels.show_flyout(&self.menu.skin, Flyout::of_network(&n)),
                 Event::Update(newer, news, now) => {
-                    self.menu.note = format!("whip {} is ready", newer.version);
+                    self.menu.note = format!("Turbo Walnut {} is ready", newer.version);
                     if now && let Err(e) = newer.run() {
                         tell = Some(e.to_string());
                     }
@@ -1113,7 +1114,7 @@ pub fn pin_of_window(window: isize) -> Option<String> {
     .flatten()
 }
 
-/// Hands it to the whip that runs, or else writes it down for the next one.
+/// Hands it to the Turbo Walnut that runs, or else writes it down for the next one.
 pub fn pin_from_outside(what: &str, on: bool) -> Outcome<()> {
     let item = if what.starts_with("shell:") {
         what.to_string()
@@ -1135,7 +1136,7 @@ pub fn pin_from_outside(what: &str, on: bool) -> Outcome<()> {
             let mut took = 0;
             let data = LPARAM(&data as *const _ as isize);
             SendMessageTimeoutW(other, WM_COPYDATA, WPARAM(0), data, SMTO_ABORTIFHUNG, 3000, Some(&mut took));
-            return if took == 1 { Ok(()) } else { Err("whip did not answer".into()) };
+            return if took == 1 { Ok(()) } else { Err("Turbo Walnut did not answer".into()) };
         }
     }
     std::fs::create_dir_all(home())?;
@@ -1263,9 +1264,12 @@ fn perform(action: Action, how: How) -> Outcome<()> {
                 let on = !apps::starts_with_windows();
                 let program = std::env::current_exe()?;
                 apps::start_with_windows(on.then_some(&*program))?;
-                let text =
-                    if on { w!("whip now starts with Windows.") } else { w!("whip no longer starts with Windows.") };
-                unsafe { MessageBoxW(None, text, w!("whip"), MB_ICONINFORMATION) };
+                let text = if on {
+                    w!("Turbo Walnut now starts with Windows.")
+                } else {
+                    w!("Turbo Walnut no longer starts with Windows.")
+                };
+                unsafe { MessageBoxW(None, text, w!("Turbo Walnut"), MB_ICONINFORMATION) };
                 Ok(())
             }
             Command::Update => {
@@ -1285,11 +1289,11 @@ fn perform(action: Action, how: How) -> Outcome<()> {
                     w.menu.config.updates
                 });
                 let text = if on == Some(true) {
-                    w!("whip now looks for updates once a day.")
+                    w!("Turbo Walnut now looks for updates once a day.")
                 } else {
-                    w!("whip no longer looks for updates by itself.")
+                    w!("Turbo Walnut no longer looks for updates by itself.")
                 };
-                unsafe { MessageBoxW(None, text, w!("whip"), MB_ICONINFORMATION) };
+                unsafe { MessageBoxW(None, text, w!("Turbo Walnut"), MB_ICONINFORMATION) };
                 Ok(())
             }
             Command::Quit => {
@@ -1585,7 +1589,9 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         },
         WM_EVENT => {
             if let Some(Some(text)) = with(Window::take_events) {
-                unsafe { MessageBoxW(None, &HSTRING::from(text), w!("whip"), MB_ICONINFORMATION | MB_SETFOREGROUND) };
+                unsafe {
+                    MessageBoxW(None, &HSTRING::from(text), w!("Turbo Walnut"), MB_ICONINFORMATION | MB_SETFOREGROUND)
+                };
             }
         }
         WM_TIMER if wparam.0 == PANEL_TIMER => {
@@ -1677,7 +1683,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                 }
             }
         }
-        // From another whip that was started with --pin.
+        // From another Turbo Walnut that was started with --pin.
         WM_COPYDATA => {
             let sent = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
             if (sent.dwData == PIN || sent.dwData == PIN + 1) && !sent.lpData.is_null() && sent.cbData < 1 << 16 {

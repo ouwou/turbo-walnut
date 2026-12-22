@@ -1,6 +1,7 @@
 # What is new
 
 ## 0.2.0
+- The first release as Turbo Walnut
 - Updates itself: a click on "Update now", or type "check for updates"
 - Volume and network open in the look of the skin
 - Jump lists: right-click an app for recent files and tasks

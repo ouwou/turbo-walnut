@@ -32,10 +32,10 @@ use crate::tray::{self, Icon};
 use crate::window::{self, WM_MOUSELEAVE, clock, track_leaving, transfer, with};
 use crate::{desktops, issai, jumps, takeover};
 
-const CLASS: PCWSTR = w!("whip-panel");
+const CLASS: PCWSTR = w!("TurboWalnut-panel");
 /// One line at the edge of the screen that brings a hidden panel back.
-const EDGE: PCWSTR = w!("whip-edge");
-const POPUP: PCWSTR = w!("whip-popup");
+const EDGE: PCWSTR = w!("TurboWalnut-edge");
+const POPUP: PCWSTR = w!("TurboWalnut-popup");
 /// Between two looks at where the mouse is, and between two steps of sliding.
 pub const WATCH: u32 = 100;
 pub const SLIDE: u32 = 15;
@@ -61,7 +61,7 @@ const CROSS: f32 = 20.0;
 thread_local! {
     /// Tests send the mouse without there being one.
     static NO_MOUSE: Cell<bool> =
-        Cell::new(cfg!(debug_assertions) && std::env::var_os("WHIP_NO_MOUSE").is_some());
+        Cell::new(cfg!(debug_assertions) && std::env::var_os("WALNUT_NO_MOUSE").is_some());
 }
 
 #[derive(Clone, Copy, PartialEq)]

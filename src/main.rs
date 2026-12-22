@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 
 /// Where the settings, own skins and what was learned are.
 fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("whip")
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Turbo Walnut")
 }
 
 fn now() -> u64 {
@@ -62,7 +62,7 @@ struct Config {
     autohide: Option<bool>,
     /// Whether the Windows key opens the menu.
     windows_key: bool,
-    /// Whether to look for a newer whip once a day.
+    /// Whether to look for a newer Turbo Walnut once a day.
     updates: bool,
 }
 
@@ -119,11 +119,11 @@ fn main() {
         // For other programs. A path, or shell:AppsFolder\\ID.
         ["--pin", what] => window::pin_from_outside(what, true),
         ["--unpin", what] => window::pin_from_outside(what, false),
-        // whip --shot SKIN TEXT FILE.png draws the menu into a file, to look at a skin.
+        // turbo-walnut --shot SKIN TEXT FILE.png draws the menu into a file, to look at a skin.
         ["--shot", skin, text, file] => window::shot(skin, text, file.as_ref()),
         ["--shot-panel", skin, file] => window::shot_panel(skin, file.as_ref()),
         _ => Err(
-            "usage: whip [--show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png]"
+            "usage: turbo-walnut [--show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png]"
                 .into(),
         ),
     };

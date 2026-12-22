@@ -44,13 +44,13 @@ const COMMANDS: [(&str, &str, Command); 12] = [
     ("Sleep", "Put this computer to sleep", Command::Sleep),
     ("Restart", "Restart this computer", Command::Restart),
     ("Shut down", "Turn this computer off", Command::ShutDown),
-    ("Quit whip", "Until it is started again", Command::Quit),
+    ("Quit Turbo Walnut", "Until it is started again", Command::Quit),
     ("Open skins folder", "Make your own", Command::OpenSkins),
     ("Taskbar", "Between that of the skin and that of Windows", Command::Panel),
     ("Auto-hide", "The panel, while it is not used", Command::Autohide),
-    ("Windows key", "Opens whip, or what it did before", Command::WindowsKey),
+    ("Windows key", "Opens Turbo Walnut, or what it did before", Command::WindowsKey),
     ("Start with Windows", "On or off", Command::Autostart),
-    ("Check for updates", "And install the newest whip", Command::Update),
+    ("Check for updates", "And install the newest Turbo Walnut", Command::Update),
     ("Automatic updates", "Look for them once a day, or not", Command::Updates),
 ];
 

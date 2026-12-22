@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v0.2.0 tests it, builds it and releases it. Every whip then offers it.
+# Pushing a tag such as v0.2.0 tests it, builds it and releases it. Every Turbo Walnut then offers it.
 on:
   push:
     tags: ["v*"]
@@ -18,7 +18,7 @@ jobs:
       # Leaves the build machine's folders out. Replaces the flags in .cargo/config.toml.
       RUSTFLAGS: >-
         -C target-feature=+crt-static
-        --remap-path-prefix=${{ github.workspace }}=whip
+        --remap-path-prefix=${{ github.workspace }}=turbo-walnut
         --remap-path-prefix=C:\Users\runneradmin\.cargo=cargo
     steps:
       - uses: actions/checkout@v5
@@ -29,7 +29,7 @@ jobs:
       - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - run: cargo test --release --locked
       - run: cargo build --release --locked
-      - run: Copy-Item target\release\whip.exe whip-setup.exe
+      - run: Copy-Item target\release\turbo-walnut.exe turbo-walnut-setup.exe
       - name: Take what is new out of CHANGELOG.md
         run: |
           $version = $env:GITHUB_REF_NAME.TrimStart('v')
@@ -38,6 +38,6 @@ jobs:
           if (!$part) { throw "CHANGELOG.md says nothing about $version" }
           Set-Content notes.md $part -Encoding utf8
       # Only seen once the setup is in it, so nobody is offered half a release.
-      - run: gh release create $env:GITHUB_REF_NAME whip-setup.exe --title $env:GITHUB_REF_NAME --notes-file notes.md
+      - run: gh release create $env:GITHUB_REF_NAME turbo-walnut-setup.exe --title "Turbo Walnut $env:GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

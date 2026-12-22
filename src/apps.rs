@@ -213,19 +213,20 @@ pub fn pinned_files() -> Vec<PathBuf> {
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 
 pub fn starts_with_windows() -> bool {
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("whip"), RRF_RT_REG_SZ, None, None, None) }.is_ok()
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("Turbo Walnut"), RRF_RT_REG_SZ, None, None, None) }.is_ok()
 }
 
 /// With the program, or no longer.
 pub fn start_with_windows(program: Option<&Path>) -> std::result::Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let Some(program) = program else {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("whip")).ok()?;
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Turbo Walnut")).ok()?;
             return Ok(());
         };
         let program = HSTRING::from(format!("\"{}\"", program.display()));
         let size = (program.len() as u32 + 1) * 2;
-        RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("whip"), REG_SZ.0, Some(program.as_ptr().cast()), size).ok()?;
+        RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("Turbo Walnut"), REG_SZ.0, Some(program.as_ptr().cast()), size)
+            .ok()?;
     }
     Ok(())
 }

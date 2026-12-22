@@ -44,13 +44,13 @@ fn message(message: u32, state: u32) -> usize {
     unsafe { SHAppBarMessage(message, &mut data) }
 }
 
-/// Says how the taskbar was, for as long as it is away. A whip that is started again right after
+/// Says how the taskbar was, for as long as it is away. A Turbo Walnut that is started again right after
 /// it was ended would otherwise take its own changes for that.
 fn note() -> std::path::PathBuf {
     crate::home().join("taskbar.txt")
 }
 
-/// Whether it hid itself before any whip changed that, which is also written down.
+/// Whether it hid itself before any Turbo Walnut changed that, which is also written down.
 pub fn hid_itself() -> bool {
     let hid = match std::fs::read_to_string(note()).as_deref() {
         Ok("hides") => true,
@@ -114,8 +114,8 @@ pub fn guard(process: &str, hid_itself: bool) -> std::result::Result<(), Box<dyn
             let _ = CloseHandle(handle);
         }
         crate::panel::live_preview(None, HWND::default());
-        // Another whip may have taken over already.
-        if FindWindowW(w!("whip"), None).is_err() {
+        // Another Turbo Walnut may have taken over already.
+        if FindWindowW(w!("TurboWalnut"), None).is_err() {
             bring_back(hid_itself);
         }
     }

@@ -1,6 +1,6 @@
 # A green terminal that was left on overnight.
 name = "Phosphor"
-author = "whip"
+author = "Turbo Walnut"
 size = [460, 520]
 pixels = true
 font = "Consolas"
@@ -26,7 +26,7 @@ stroke = "$low"
 [[element]]
 type = "text"
 rect = [18, 14, 300, 18]
-text = "WHIP/{skin}  {date} {time}"
+text = "WALNUT/{skin}  {date} {time}"
 size = 12
 color = "$dim"
 

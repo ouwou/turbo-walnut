@@ -30,13 +30,13 @@ use crate::meter::Meter;
 use crate::paint::{Painter, Task, View, busy_part, cells, slots};
 use crate::pins::Pins;
 use crate::results::Item;
-use crate::side::Edge;
+use crate::side::{Edge, pack};
 use crate::skin::{Align, Element, Fill, Kind, Skin};
 use crate::sound::Program;
 use crate::tray::{self, Icon};
 use crate::widget::{self, Widget};
 use crate::window::{self, WM_MOUSELEAVE, clock, track_leaving, transfer, with};
-use crate::{desktops, drop, issai, jumps, takeover};
+use crate::{desktops, drop, glass, issai, jumps, takeover};
 
 const CLASS: PCWSTR = w!("TurboWalnut-panel");
 /// One line at the edge of the screen that brings a hidden panel back.
@@ -95,6 +95,9 @@ struct Panel {
     painter: Painter,
     elements: Vec<Element>,
     scale: f32,
+    /// How much of its height is over the windows, in pixels, and whether what is behind it is blurred.
+    over: i32,
+    blur: bool,
     /// How much of it is there, from 0 to 1, and whether it is to be.
     there: f32,
     wanted: bool,
@@ -191,8 +194,8 @@ pub struct Panels {
     /// Whether the first ones were put into the order of what is pinned.
     arranged: bool,
     pins: Pins,
-    /// For how many of them there is room.
-    laid_out: usize,
+    /// For how many of them, and icons of the tray, there is room.
+    laid_out: (usize, usize),
     /// The names of what is pinned, and which app each is, or empty.
     names: Vec<String>,
     targets: Vec<String>,
@@ -405,10 +408,11 @@ impl Panels {
     }
 
     fn lay_out(&mut self, panel: &crate::skin::Panel) {
-        self.laid_out = self.pins.items.len();
+        self.laid_out = (self.pins.items.len(), self.keys(true).len());
         for p in &mut self.list {
             let size = p.size().map(|v| v as f32 / p.scale);
-            p.elements = panel.arranged(p.at, size, !self.media.is_empty(), self.laid_out);
+            p.elements = panel.arranged(p.at, size, !self.media.is_empty(), self.laid_out.0);
+            pack(&mut p.elements, p.at, self.laid_out.0, self.laid_out.1);
             widget::place(&mut p.elements, &self.widgets, &self.says);
         }
     }
@@ -496,9 +500,9 @@ impl Panels {
         }
     }
 
-    /// Where the panel of a screen is once it is there.
+    /// Where the panel of a screen is once it is there, without what is over the windows.
     pub fn place_on(&self, monitor: isize) -> Option<RECT> {
-        self.list.iter().find(|p| p.screen.monitor == monitor).map(|p| p.rect)
+        self.list.iter().find(|p| p.screen.monitor == monitor).map(Panel::bar)
     }
 
     /// Finds the program of what is pinned.
@@ -544,8 +548,8 @@ impl Panels {
         self.icons = tray::icons();
         self.desktop = desktops::current().unwrap_or_else(desktops_by_registry).0;
         self.language = language();
-        // At the side, what is pinned takes as much room as it needs.
-        if self.laid_out != self.pins.items.len()
+        // Some take as much room as they need.
+        if self.laid_out != (self.pins.items.len(), self.keys(true).len())
             && let Some(panel) = &skin.panel
         {
             self.lay_out(panel);
@@ -619,6 +623,7 @@ impl Panels {
                     flashing: self.flashing.contains(&window),
                     progress: marks.get(&window).filter(|m| m.state != 0).map(|m| (m.progress, m.state)),
                     badge: marks.get(&window).filter(|m| m.badge.is_some()).map(|_| format!("badge:{window}")),
+                    count: 1,
                 };
                 (task, unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize)
             })
@@ -648,6 +653,8 @@ impl Panels {
         let mode = tasks_on();
         let running: Vec<bool> = (0..self.pins.items.len()).map(|i| self.windows_of(i).next().is_some()).collect();
         let (tray, drawer) = (self.keys(true), self.drawer_open());
+        let of_pinned = self.pulled.is_some() && self.list.first().is_some_and(|p| joined(&p.elements));
+        let dragging = self.dragged.is_some() || of_pinned;
         let mut badges: Vec<u64> = self.marks.values().map(|m| m.serial).collect();
         badges.sort();
         let seen = Seen {
@@ -661,7 +668,7 @@ impl Panels {
             desktop: self.desktop,
             language: self.language.clone(),
             drawer,
-            dragging: self.dragged.is_some(),
+            dragging,
             pictures: self.pictures,
             busy: self.meter.past.iter().copied().collect(),
             memory: self.meter.memory,
@@ -679,7 +686,9 @@ impl Panels {
         let on_popup = self.popup.as_ref().map_or(usize::MAX, |p| p.panel);
         let mut places = Vec::new();
         for (n, p) in self.list.iter_mut().enumerate().filter(|(_, p)| p.there > 0.0) {
-            let tasks = buttons(shown_on(&self.tasks, mode, n == 0, p.screen.monitor), &self.programs, &p.elements);
+            let shown = shown_on(&self.tasks, mode, n == 0, p.screen.monitor);
+            let (open, rest) = share_out(shown, &self.programs, &self.targets, &p.elements);
+            let tasks = buttons(rest, &self.programs, &p.elements);
             add_pictures(&mut p.painter, &mut p.pictures, &self.icons);
             for (w, m) in self.marks.iter().filter(|(_, m)| m.badge.is_some()) {
                 add_picture(&mut p.painter, &mut p.pictures, format!("badge:{w}"), m.serial, &m.badge);
@@ -692,11 +701,12 @@ impl Panels {
                 desktop: self.desktop,
                 pinned: &self.pins.items,
                 running: &running,
+                open: &open,
                 tasks: &tasks,
                 tray: &tray,
                 drawer_open: drawer && on_popup == n,
                 language: &self.language,
-                dragging: self.dragged.is_some(),
+                dragging,
                 busy: &busy,
                 memory: self.meter.memory,
                 media: self.media.first(),
@@ -1331,7 +1341,13 @@ impl Panels {
     /// The window buttons of a panel.
     fn buttons_on(&self, n: usize) -> Vec<Task> {
         let Some(p) = self.list.get(n) else { return vec![] };
-        buttons(shown_on(&self.tasks, tasks_on(), n == 0, p.screen.monitor), &self.programs, &p.elements)
+        buttons(self.apart(n, p), &self.programs, &p.elements)
+    }
+
+    /// The windows on a panel that are not of what is pinned, if those are one button.
+    fn apart(&self, n: usize, p: &Panel) -> Vec<Task> {
+        let shown = shown_on(&self.tasks, tasks_on(), n == 0, p.screen.monitor);
+        share_out(shown, &self.programs, &self.targets, &p.elements).1
     }
 
     /// The windows of a button, which are all of an app where there is little room.
@@ -1339,7 +1355,7 @@ impl Panels {
         let Some(p) = self.list.get(n) else { return vec![] };
         let all = || self.tasks.iter().map(|t| &t.0);
         let Some(one) = all().find(|t| t.window == window) else { return vec![] };
-        let shown = shown_on(&self.tasks, tasks_on(), n == 0, p.screen.monitor);
+        let shown = self.apart(n, p);
         let program = self.programs.get(&one.icon).filter(|p| !p.is_empty());
         if program.is_none() || !cramped(shown.len(), &p.elements) {
             return vec![one];
@@ -1490,10 +1506,54 @@ impl Panels {
     }
 }
 
-/// Whether the windows of an app share a button.
+/// Whether what is pinned and its windows are one button.
+pub fn joined(elements: &[Element]) -> bool {
+    elements.iter().any(|e| e.kind == Kind::Pinned && e.joined)
+}
+
+/// The windows of each of what is pinned as one, and the others. If they are not joined, that is all.
+fn share_out(
+    tasks: Vec<Task>,
+    programs: &HashMap<String, String>,
+    targets: &[String],
+    elements: &[Element],
+) -> (Vec<Option<Task>>, Vec<Task>) {
+    if !joined(elements) {
+        return (vec![], tasks);
+    }
+    let mut open: Vec<Option<Task>> = vec![None; targets.len()];
+    let mut others = Vec::new();
+    for t in tasks {
+        let program = programs.get(&t.icon).filter(|p| !p.is_empty());
+        match targets.iter().position(|p| Some(p) == program).map(|i| &mut open[i]) {
+            Some(Some(first)) => add_to(first, t),
+            Some(none) => *none = Some(t),
+            None => others.push(t),
+        }
+    }
+    (open, others)
+}
+
+/// Makes one button of two.
+fn add_to(first: &mut Task, t: Task) {
+    first.count += t.count;
+    if t.active {
+        first.title = t.title;
+    }
+    first.active |= t.active;
+    first.minimized &= t.minimized;
+    first.flashing |= t.flashing;
+    first.progress = first.progress.or(t.progress);
+    first.badge = first.badge.take().or(t.badge);
+}
+
+/// Whether the windows of an app share a button. Without titles nobody could tell them apart.
 fn cramped(count: usize, elements: &[Element]) -> bool {
     let e = elements.iter().find(|e| e.kind == Kind::Windows);
     e.is_some_and(|e| {
+        if e.align == Align::Center {
+            return true;
+        }
         let (room, least) = if e.column { (e.rect[3], FLAT) } else { (e.rect[2], CRAMPED) };
         room / (count.max(1) as f32) < least.min(e.row)
     })
@@ -1505,27 +1565,17 @@ fn buttons(tasks: Vec<Task>, programs: &HashMap<String, String>, elements: &[Ele
     if !cramped(tasks.len(), elements) {
         return tasks;
     }
-    let mut out: Vec<(Option<&String>, usize, Task)> = Vec::new();
+    let mut out: Vec<(Option<&String>, Task)> = Vec::new();
     for t in tasks {
         let program = programs.get(&t.icon).filter(|p| !p.is_empty());
         match out.iter_mut().find(|o| program.is_some() && o.0 == program) {
-            Some((_, count, first)) => {
-                *count += 1;
-                if t.active {
-                    first.title = t.title;
-                }
-                first.active |= t.active;
-                first.minimized &= t.minimized;
-                first.flashing |= t.flashing;
-                first.progress = first.progress.or(t.progress);
-                first.badge = first.badge.take().or(t.badge);
-            }
-            None => out.push((program, 1, t)),
+            Some((_, first)) => add_to(first, t),
+            None => out.push((program, t)),
         }
     }
-    let named = |(_, count, t): (_, usize, Task)| match count {
+    let named = |(_, t): (_, Task)| match t.count {
         1 => t,
-        _ => Task { title: format!("{count} \u{b7} {}", t.title), ..t },
+        count => Task { title: format!("{count} \u{b7} {}", t.title), ..t },
     };
     out.into_iter().map(named).collect()
 }
@@ -1693,6 +1743,8 @@ impl Panel {
             painter: Painter::new()?,
             elements: vec![],
             scale: 1.0,
+            over: 0,
+            blur: false,
             there: 0.0,
             wanted: false,
             covered: false,
@@ -1728,7 +1780,8 @@ impl Panel {
             Edge::Top => (r.left + (across - w) / 2, r.top),
             Edge::Bottom => place_for_tests().unwrap_or((r.left + (across - w) / 2, r.bottom - h)),
         };
-        (self.at, self.scale) = (edge, scale);
+        (self.at, self.scale, self.blur) = (edge, scale, panel.blur);
+        self.over = if edge.is_side() { 0 } else { (panel.over * scale).round() as i32 };
         self.rect = RECT { left, top, right: left + w, bottom: top + h };
     }
 
@@ -1791,6 +1844,7 @@ impl Panel {
             if IsWindowVisible(self.hwnd).as_bool() {
                 flags |= SWP_NOZORDER;
             }
+            glass::blur(self.hwnd, &self.painter, shown, self.blur);
             transfer(self.hwnd, &self.painter, shown, None);
             let x = if self.at == Edge::Right { self.rect.right - shown.right } else { self.rect.left };
             let y = if self.at == Edge::Bottom { self.rect.bottom - shown.bottom } else { self.rect.top };
@@ -1814,8 +1868,17 @@ impl Panel {
         transfer(self.hwnd, &self.painter, self.shown(), Some(part));
     }
 
+    /// Without what is over the windows.
+    fn bar(&self) -> RECT {
+        match self.at {
+            Edge::Bottom => RECT { top: self.rect.top + self.over, ..self.rect },
+            Edge::Top => RECT { bottom: self.rect.bottom - self.over, ..self.rect },
+            _ => self.rect,
+        }
+    }
+
     fn bar_data(&self) -> APPBARDATA {
-        let (edge, all) = (self.rect, self.screen.rect);
+        let (edge, all) = (self.bar(), self.screen.rect);
         let (side, rc) = match self.at {
             Edge::Bottom => (ABE_BOTTOM, RECT { top: edge.top, ..all }),
             Edge::Top => (ABE_TOP, RECT { bottom: edge.bottom, ..all }),
@@ -2388,6 +2451,16 @@ fn click(n: usize, hit: Hit) {
     }
 }
 
+/// To the desktop of a button.
+fn send_all(windows: Vec<isize>, action: &str) {
+    if let Some(to) = action.strip_prefix("desktop:").and_then(|n| n.parse().ok()) {
+        for window in windows {
+            let _ = desktops::send(window, to);
+        }
+        with(|w| w.refresh_panels());
+    }
+}
+
 fn close_all(windows: Vec<isize>) {
     for w in windows {
         let _ = unsafe { PostMessageW(Some(HWND(w as _)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) };
@@ -2548,17 +2621,22 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             }
             match (hit, dragged) {
                 (Some((_, Hit::Window(..) | Hit::Pinned(_) | Hit::Nothing)), _) if moved => {}
+                // The same for all windows of what is pinned.
+                (Some((_, Hit::Action(a))), None)
+                    if pulled.is_some()
+                        && a.starts_with("desktop:")
+                        && with(|w| w.panels.list.first().is_some_and(|p| joined(&p.elements))) == Some(true) =>
+                {
+                    let windows = |w: &mut window::Window| -> Vec<isize> {
+                        w.panels.windows_of(pulled.unwrap_or_default()).map(|t| t.window).collect()
+                    };
+                    send_all(with(windows).unwrap_or_default(), &a);
+                }
                 // Let go of elsewhere.
                 (Some((_, ref hit)), None) if pulled.is_some_and(|p| *hit != Hit::Pinned(p)) => {}
                 // Dropped on a desktop.
                 (Some((n, Hit::Action(a))), Some(window)) => {
-                    if let Some(to) = a.strip_prefix("desktop:").and_then(|n| n.parse().ok()) {
-                        let group = with(|w| w.panels.windows_at(n, window)).unwrap_or_default();
-                        for window in group {
-                            let _ = desktops::send(window, to);
-                        }
-                        with(|w| w.refresh_panels());
-                    }
+                    send_all(with(|w| w.panels.windows_at(n, window)).unwrap_or_default(), &a);
                 }
                 (Some((n, Hit::Window(window, active))), Some(d)) if window == d => {
                     click(n, Hit::Window(window, active));
@@ -2758,6 +2836,7 @@ mod tests {
             flashing: false,
             progress: None,
             badge: None,
+            count: 1,
         }
     }
 
@@ -2809,6 +2888,59 @@ mod tests {
         // One of which nobody knows the app is on its own.
         assert_eq!(few.iter().map(|t| t.window).collect::<Vec<_>>(), [0, 1, 2, 7]);
         assert_eq!((few[1].active, &*few[1].title, &*few[3].title), (true, "9 \u{b7} 4", "7"));
+    }
+
+    #[test]
+    fn what_is_pinned_takes_its_windows_if_they_are_joined() {
+        let mut list = crate::skin::load(crate::skin::DEFAULT).unwrap().panel.unwrap().laid_out(1210.0, false);
+        let targets = ["x", "", "y"].map(String::from);
+        let programs: HashMap<_, _> =
+            [("1", "x"), ("2", "z"), ("3", "x"), ("4", "")].map(|(k, p)| (k.to_string(), p.to_string())).into();
+        let tasks = || -> Vec<Task> {
+            let one = |w: isize| Task { icon: w.to_string(), active: w == 3, minimized: w == 1, ..task(w) };
+            (1..=5).map(one).collect()
+        };
+        let windows = |all: &[Task]| all.iter().map(|t| t.window).collect::<Vec<_>>();
+        let (open, rest) = share_out(tasks(), &programs, &targets, &list);
+        assert!(open.is_empty() && windows(&rest) == [1, 2, 3, 4, 5]);
+        list.iter_mut().filter(|e| e.kind == Kind::Pinned).for_each(|e| e.joined = true);
+        let (open, rest) = share_out(tasks(), &programs, &targets, &list);
+        // Of which nobody knows the app is not of what has none.
+        assert_eq!(windows(&rest), [2, 4, 5]);
+        let first = open[0].as_ref().unwrap();
+        assert_eq!((first.window, first.count, first.active, first.minimized), (1, 2, true, false));
+        assert!(open.len() == 3 && open[1].is_none() && open[2].is_none());
+    }
+
+    #[test]
+    fn a_packed_panel_has_no_gaps() {
+        let all = crate::skin::load("win7").unwrap().panel.unwrap().laid_out(1280.0, false);
+        let get = |all: &[Element], kind| all.iter().find(|e| e.kind == kind).unwrap().rect;
+        let drawer = |all: &[Element]| all.iter().find(|e| e.action == "drawer").unwrap().rect;
+        let mut packed = all.clone();
+        pack(&mut packed, Edge::Bottom, 3, 2);
+        let [pinned, windows, tray] = [Kind::Pinned, Kind::Windows, Kind::Tray].map(|k| get(&packed, k));
+        assert_eq!(pinned[0] + pinned[2], windows[0]);
+        assert_eq!((pinned[2], tray[2]), (3.0 * 62.0, 2.0 * 24.0));
+        // The end of the tray stays where it is, and all before it moves as far.
+        let before = get(&all, Kind::Tray);
+        assert_eq!(tray[0] + tray[2], before[0] + before[2]);
+        assert_eq!(drawer(&packed)[0] - drawer(&all)[0], tray[0] - before[0]);
+        // However much is pinned, there is room for windows.
+        pack(&mut packed, Edge::Bottom, 90, 2);
+        assert!(get(&packed, Kind::Windows)[2] >= 100.0);
+        let mut side = all.clone();
+        pack(&mut side, Edge::Left, 3, 2);
+        assert_eq!(get(&side, Kind::Tray), before);
+    }
+
+    #[test]
+    fn windows_without_titles_are_one_for_each_app() {
+        let mut list = crate::skin::load(crate::skin::DEFAULT).unwrap().panel.unwrap().laid_out(1210.0, false);
+        list.iter_mut().filter(|e| e.kind == Kind::Windows).for_each(|e| e.align = Align::Center);
+        let programs: HashMap<_, _> = (0..3).map(|i| (i.to_string(), (i % 2).to_string())).collect();
+        let tasks = (0..3).map(|i| Task { icon: i.to_string(), ..task(i) }).collect();
+        assert_eq!(buttons(tasks, &programs, &list).iter().map(|t| t.count).collect::<Vec<_>>(), [2, 1]);
     }
 
     #[test]

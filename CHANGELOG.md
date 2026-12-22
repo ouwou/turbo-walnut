@@ -1,5 +1,10 @@
 # What is new
 
+## Not released yet
+- Two new skins: Windows 7 and Windows Vista, with Aero
+- For skins: what is pinned and its windows as one button, pictures for what is under the mouse or chosen, glass
+  that blurs what is behind it, and the time and the date as Windows is set to show them
+
 ## 0.3.0
 - Drag the panel to any edge of the screen, or lock it in place with a right-click. At the left and the right,
   every skin stands up

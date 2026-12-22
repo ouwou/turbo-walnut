@@ -41,20 +41,25 @@ Whatever no element covers is not part of the window, so it can have any shape.
 |---|---|
 | all | `rect`, `fill`, `hover` (fill under the mouse), `angle` (of gradients; 90 is down), `stroke`, `stroke_width`, `radius`, `bevel = [light, dark]`, `bevel_width`, `opacity` |
 | any shape | `points = [[x, y], ...]` relative to the rect; `smooth = true` makes a blob of it |
-| pictures | `image = "file.png"`, `slice = [left, top, right, bottom]` for edges that do not stretch |
-| text | `text`, `font` ("Segoe UI Black" and "Bahnschrift Condensed" work too), `size`, `weight` (400, 700...), `color`, `align` |
-| `list` | `row` (height; from 2.5 times `size` on, there are two lines), `icon`, `selected`, `selected_color`, `dim`, `mark` |
+| pictures | `image = "file.png"`, `slice = [left, top, right, bottom]` for edges that do not stretch, and in place of `image` `hover_image` (under the mouse), `selected_image` (held down, or chosen) and `mark_image` (a window that wants attention) |
+| text | `text`, `font` ("Segoe UI Black" and "Bahnschrift Condensed" work too), `size`, `weight` (400, 700...), `italic` (of a search box, only its hint), `color`, `align` |
+| `list` | `row` (height; from 2.5 times `size` on, there are two lines), `icon`, `pad = [before the icon, after it]`, `selected`, `selected_color`, `dim`, `mark` |
 | `clock` | `color` of the hands, `dim` of the ticks |
 | `visualizer` | `fill`, `bars` (up to 64), `gap`, `block` (height of LED blocks), `peak` |
 
 Types are `shape`, `image`, `text`, `button`, `search`, `list`, `clock` and `visualizer`, and in the
 panel also `windows`, `pinned`, `tray` and `meter`.
 
-- Texts can have `{time}`, `{date}`, `{day}`, `{month}`, `{skin}`, `{user}` (the name
+- `gap` at the top of the file is how far the menu stays away from the panel and the edge of the screen. It is 8
+  if you say nothing.
+- `blur = true` at the top of the file blurs what is behind the menu, and in `[panel]` what is behind the panel.
+  Windows has no official way for that, so choose colors that look right without it too. What is painted is cut out
+  with a hard edge then, so there is no room for soft shadows.
+- Texts can have `{time}`, `{local time}` and `{local date}` (as Windows is set to show them), `{date}`, `{day}`, `{month}`, `{skin}`, `{user}` (the name
   of who is logged in), `{count}` and `{note}` in them. `image = "{user}"` is the picture of the account.
 - Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. A list of colors is a gradient.
 - `action` of a button is `close`, `next-skin`, or `type:` and what to type, as in `type:shut down`. "all
-  programs" lists every app. `open:` and one of these opens it: `user`, `desktop`, `documents`, `pictures`,
+  programs" lists every app, and "power menu" the ways to leave. `open:` and one of these opens it: `user`, `desktop`, `documents`, `pictures`,
   `music`, `videos`, `downloads`, `games`, `recent`, `computer`, `network`, `connections`, `trash`, `printers`,
   `programs`, `control`, `defaults`, `settings`, `run`, `help`.
 - Dragging anything that is not a button, the search box or the list moves the window.
@@ -84,11 +89,17 @@ icon = 18
 ```
 
 - `windows` are the open ones: `selected` is the active one, `dim` a minimized one, and `mark` one
-  that wants attention. `pinned` is what is pinned to the taskbar.
-- `tray` has the icons of running programs, in cells of the size `row`, in as many rows as fit.
+  that wants attention. `pinned` is what is pinned to the taskbar. Pictures of both are plates behind open
+  windows, and `hover_image` is behind all of them.
+- With `align = "center"`, `windows` only have icons, and those of an app always share a button.
+- With `joined = true`, what is `pinned` and its windows are one button, as in Windows 7. If `windows` have the same
+  `row`, `gap`, height and place from the top, they begin right where what is pinned ends.
+- `tray` has the icons of running programs, in cells of the size `row`, in as many rows as fit. With `align = "right"`
+  it is only as wide as its icons, and what is between it and the windows moves with it.
+- `over = 4` in `[panel]` lets the upper 4 of its height be over the windows, for a start button that stands out.
 - `meter` shows how busy the processor was, a bar for each second: `bars` (up to 60), `gap`, their
   `color`, and `dim` for the line that says how full the memory is.
-- `action` can also be `tasks` (the Task Manager), `volume`, `network`, `menu`, `drawer` (the other icons), `calendar`, `notifications`, `language`,
+- `action` can also be `tasks` (the Task Manager), `volume`, `network`, `menu`, `show-desktop`, `drawer` (the other icons), `calendar`, `notifications`, `language`,
   or `desktop:1` and so on. The button of the desktop that is shown gets `selected` and
   `selected_color`, and windows can be dropped on it.
 - Texts can also have `{language}`, `{weekday}`, `{cpu}` and `{memory}` in them, the last two in percent.
@@ -125,7 +136,8 @@ fill = "$gray"             # height of 0 or less ends that far from them
 Tips from those who drew the skins in [skins](skins):
 
 - Pictures are sharp on every screen when they are twice as large as their `rect`. With `slice` they
-  have to be as large as it, since its numbers are pixels of the picture too.
+  have to be as large as it, since its numbers are pixels of the picture too, unless their name ends in `@2x.png`:
+  then there are two pixels for each.
 - Icons of programs come in every color, and those beside the clock are often white. Something of a
   middle tone behind them keeps all of them visible.
 - `visualizer` is for the menu. In a panel, `meter` is what moves.

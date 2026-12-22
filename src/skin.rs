@@ -108,6 +108,11 @@ pub struct Element {
     #[serde(default)]
     pub smooth: bool,
     pub image: Option<String>,
+    /// In place of `image`: under the mouse, while it is held down or chosen, and for a window that
+    /// wants attention.
+    pub hover_image: Option<String>,
+    pub selected_image: Option<String>,
+    pub mark_image: Option<String>,
     /// Left, top, right and bottom edges of the image that are not stretched.
     pub slice: Option<[f32; 4]>,
     #[serde(default = "one")]
@@ -120,6 +125,9 @@ pub struct Element {
     pub size: f32,
     #[serde(default = "weight")]
     pub weight: i32,
+    /// Of a search box, only its hint.
+    #[serde(default)]
+    pub italic: bool,
     pub color: Option<String>,
     #[serde(default)]
     pub align: Align,
@@ -131,6 +139,12 @@ pub struct Element {
     pub row: f32,
     #[serde(default = "icon")]
     pub icon: f32,
+    /// In a list, before and after the icon.
+    #[serde(default = "pad")]
+    pub pad: [f32; 2],
+    /// What is pinned and its windows are one button, as in Windows 7. See `panel::joined`.
+    #[serde(default)]
+    pub joined: bool,
     pub selected: Option<Fill>,
     pub selected_color: Option<String>,
     /// Of the second line, and of the hint in the search box.
@@ -169,6 +183,12 @@ fn row() -> f32 {
 fn icon() -> f32 {
     24.0
 }
+fn distance() -> f32 {
+    8.0
+}
+fn pad() -> [f32; 2] {
+    [6.0, 8.0]
+}
 fn bars() -> usize {
     24
 }
@@ -201,7 +221,8 @@ impl Element {
         if let Some((name, _, range)) = numbers.iter().find(|(_, v, range)| !range.contains(v)) {
             return Err(format!("{name} has to be between {} and {}", range.start(), range.end()));
         }
-        let places = self.rect.iter().chain(self.points.as_flattened()).chain(self.slice.iter().flatten());
+        let places =
+            self.rect.iter().chain(self.points.as_flattened()).chain(self.slice.iter().flatten()).chain(&self.pad);
         if !places.into_iter().all(|v| far.contains(v)) {
             return Err("something is too far away, or too large".into());
         }
@@ -211,6 +232,11 @@ impl Element {
             return Err("an element has too many points, colors or letters".into());
         }
         Ok(())
+    }
+
+    /// The names of all its pictures.
+    pub fn images(&self) -> impl Iterator<Item = &String> {
+        [&self.image, &self.hover_image, &self.selected_image, &self.mark_image].into_iter().flatten()
     }
 
     pub fn contains(&self, x: f32, y: f32) -> bool {
@@ -230,6 +256,12 @@ impl Element {
 pub struct Panel {
     /// A width of 0 is that of the screen.
     pub size: [f32; 2],
+    /// How much of its height is over the windows, for a start button that stands out.
+    #[serde(default)]
+    pub over: f32,
+    /// What is behind it is blurred.
+    #[serde(default)]
+    pub blur: bool,
     #[serde(rename = "element", default)]
     pub elements: Vec<Element>,
     /// How tips, previews and the drawer look.
@@ -273,6 +305,12 @@ pub struct Skin {
     /// Hard edges instead of smooth ones, for pixel art.
     #[serde(default)]
     pub pixels: bool,
+    /// What is behind the menu is blurred.
+    #[serde(default)]
+    pub blur: bool,
+    /// Between the menu and the panel, and the edge of the screen.
+    #[serde(default = "distance")]
+    pub gap: f32,
     pub font: Option<String>,
     /// Used as "$name" wherever a color goes.
     #[serde(default)]
@@ -304,6 +342,12 @@ impl Skin {
         }
         if skin.panel.as_ref().is_some_and(|p| !(0.0..=FAR).contains(&p.size[0])) {
             return Err("this panel is too wide".into());
+        }
+        if !(0.0..=100.0).contains(&skin.gap) {
+            return Err("the gap has to be between 0 and 100".into());
+        }
+        if skin.panel.as_ref().is_some_and(|p| !(0.0..=p.size[1] / 2.0).contains(&p.over)) {
+            return Err("at most half of a panel can be over the windows".into());
         }
         if let Some(side) = skin.panel.as_ref().and_then(|p| p.side.as_ref()) {
             if !(40.0..=400.0).contains(&side.width) {
@@ -424,7 +468,7 @@ pub fn files_of(id: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
         None => BUILT_IN.iter().find(|b| b.0 == id).map(|b| b.1.into()).unwrap_or_default(),
     };
     let panel = skin.panel.iter().flat_map(Panel::all);
-    let mut names: Vec<&String> = skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()).collect();
+    let mut names: Vec<&String> = skin.elements.iter().chain(panel).flat_map(Element::images).collect();
     names.sort();
     names.dedup();
     let pictures = names.into_iter().filter_map(|n| Some((n.clone(), skin.file(n)?.into_owned())));
@@ -547,7 +591,8 @@ mod tests {
     fn pictures_of_built_in_skins_are_there() {
         for skin in built_in() {
             let panel = skin.panel.iter().flat_map(Panel::all);
-            for name in skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()) {
+            let names = skin.elements.iter().chain(panel).flat_map(Element::images);
+            for name in names.filter(|n| *n != "{user}") {
                 assert!(skin.file(name).is_some(), "{}: {name}", skin.name);
             }
         }

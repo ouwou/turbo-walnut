@@ -34,11 +34,11 @@ use crate::media::{Button, Media, Player};
 use crate::paint::{Now, Painter, Task, View};
 use crate::panel::{self, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
-use crate::side::Edge;
+use crate::side::{Edge, pack};
 use crate::skin::{self, Kind, Skin};
 use crate::widget::Runner;
 use crate::{Config, Place, home, now};
-use crate::{bluetooth, desktops, issai, network, running, sound, takeover, tray, update, winkey};
+use crate::{bluetooth, desktops, glass, issai, network, running, sound, takeover, tray, update, winkey};
 
 const CLASS: PCWSTR = w!("TurboWalnut");
 /// Of WM_COPYDATA: pin something. One more is to unpin it.
@@ -613,6 +613,7 @@ pub fn shot_panel(skin: &str, file: &Path, edge: Edge) -> Outcome<()> {
         flashing: n == 2,
         progress: (n == 3).then_some((0.6, 2)),
         badge: None,
+        count: if n == 0 { 3 } else { 1 },
     };
     let tasks = [task(0, "Active window"), task(1, "Minimized"), task(2, "Look at me"), task(3, "A window")];
     let tray: Vec<String> = pinned.iter().cycle().take(9).cloned().collect();
@@ -623,7 +624,6 @@ pub fn shot_panel(skin: &str, file: &Path, edge: Edge) -> Outcome<()> {
     let view = View {
         now: clock(),
         pinned: &pinned,
-        tasks: &tasks,
         tray: &tray,
         language,
         busy: &busy,
@@ -635,7 +635,11 @@ pub fn shot_panel(skin: &str, file: &Path, edge: Edge) -> Outcome<()> {
     let long = if panel.size[0] > 0.0 { panel.size[0] } else { 1280.0 };
     let size = if edge.is_side() { [panel.thick(edge), 1000.0] } else { [long, panel.size[1]] };
     painter.resize((size[0] * scale) as i32, (size[1] * scale) as i32)?;
-    painter.paint(&skin, &panel.arranged(edge, size, true, pinned.len()), &view, scale)?;
+    let mut elements = panel.arranged(edge, size, true, pinned.len());
+    let joined = panel::joined(&elements);
+    let (open, tasks) = if joined { (tasks.map(Some).to_vec(), &[][..]) } else { (vec![], &tasks[..]) };
+    pack(&mut elements, edge, pinned.len(), tray.len());
+    painter.paint(&skin, &elements, &View { open: &open, tasks, ..view }, scale)?;
     write_png(&painter, file)
 }
 
@@ -1102,7 +1106,7 @@ impl Window {
             self.scale = dpi as f32 / 96.0 * self.menu.config.scale;
             let [w, h] = self.menu.skin.size.map(|s| (s * self.scale).round() as i32);
             let mut area = info.rcWork;
-            let gap = (8.0 * self.scale) as i32;
+            let gap = (self.menu.skin.gap * self.scale) as i32;
             // Out of the panel, where there is one.
             let panel = self.panels.place_on(monitor.0 as isize);
             let edge = if panel.is_some() { self.panels.edge } else { Edge::Bottom };
@@ -1160,6 +1164,7 @@ impl Window {
             return;
         }
         let all = RECT { left: 0, top: 0, right: self.menu.painter.width, bottom: self.menu.painter.height };
+        glass::blur(self.hwnd, &self.menu.painter, all, self.menu.skin.blur);
         transfer(self.hwnd, &self.menu.painter, all, None);
     }
 
@@ -2065,6 +2070,7 @@ pub fn panel_action(action: &str) {
         },
         "notifications" => winkey::combine(&[VK_LWIN], VK_A, 1),
         "language" => winkey::combine(&[VK_LWIN], VK_SPACE, 1),
+        "show-desktop" => winkey::combine(&[VK_LWIN], VK_D, 1),
         "next-skin" => key_skin(),
         "tasks" => task_manager(),
         a if a.starts_with("widget:") => {

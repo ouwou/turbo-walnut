@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::skin::{Element, Fill, Kind, Panel, When};
+use crate::skin::{Align, Element, Fill, Kind, Panel, When};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -104,7 +104,7 @@ fn around([x, y, w, h]: [f32; 4], [l, t, r, b]: [f32; 4]) -> Option<[f32; 4]> {
 
 /// Whether it can have any size.
 fn stretches(e: &Element) -> bool {
-    let plain = matches!(e.kind, Kind::Shape | Kind::Button) && e.points.is_empty() && e.image.is_none();
+    let plain = matches!(e.kind, Kind::Shape | Kind::Button) && e.points.is_empty() && e.images().next().is_none();
     plain && e.radius < e.rect[3].min(e.rect[2]) / 2.0 - 1.0
 }
 
@@ -380,6 +380,36 @@ impl Parts {
     }
 }
 
+/// Leaves no gaps in a panel at the bottom or the top: windows begin where what is pinned ends, if both
+/// are one row of buttons, and a tray at the right is as wide as its icons. What is before it moves with
+/// it, and what is behind it from there to the end gets as much shorter.
+pub fn pack(all: &mut [Element], edge: Edge, pins: usize, icons: usize) {
+    if edge.is_side() {
+        return;
+    }
+    let find = |all: &[Element], kind| all.iter().position(|e| e.kind == kind);
+    let (Some(windows), Some(pinned)) = (find(all, Kind::Windows), find(all, Kind::Pinned)) else { return };
+    if let Some(tray) = find(all, Kind::Tray).filter(|&t| all[t].align == Align::Right) {
+        let [x, _, w, _] = all[tray].rect;
+        let end = all[windows].rect[0] + all[windows].rect[2];
+        let free = (w - icons as f32 * all[tray].row).max(0.0);
+        (all[tray].rect[0], all[tray].rect[2]) = (x + free, w - free);
+        let between = |e: &&mut Element| e.rect[0] >= end && e.rect[0] + e.rect[2] <= x + 0.5;
+        all.iter_mut().filter(between).for_each(|e| e.rect[0] += free);
+        for e in all.iter_mut().filter(|e| e.rect[0] >= end && e.rect[0] < x && e.rect[0] + e.rect[2] >= x + w) {
+            (e.rect[0], e.rect[2]) = (e.rect[0] + free, e.rect[2] - free);
+        }
+        all[windows].rect[2] += free;
+    }
+    let (p, w) = (&all[pinned], &all[windows]);
+    if p.joined && (p.rect[1], p.rect[3], p.row, p.gap) == (w.rect[1], w.rect[3], w.row, w.gap) {
+        let (from, end) = (p.rect[0], w.rect[0] + w.rect[2]);
+        let wide = (pins as f32 * p.row).min(end - from - WINDOWS).max(0.0);
+        all[pinned].rect[2] = wide;
+        (all[windows].rect[0], all[windows].rect[2]) = (from + wide, end - from - wide);
+    }
+}
+
 /// The arrow of the drawer, which skins draw upwards.
 fn turn_text(e: &mut Element, edge: Edge) {
     let arrow = match edge {
@@ -416,6 +446,10 @@ impl Panel {
                 for e in &mut all {
                     let [x, y, w, h] = e.rect;
                     turn_text(e, edge);
+                    // What stands out at the bottom does so here.
+                    if y >= self.over {
+                        e.rect[1] -= self.over;
+                    }
                     let on = |d: [f32; 4]| x >= d[0] && y >= d[1] && x + w <= d[0] + d[2] && y + h <= d[1] + d[3];
                     if e.action.is_empty() && drawer.is_some_and(on) {
                         e.points.iter_mut().for_each(|p| p[1] = h - p[1]);

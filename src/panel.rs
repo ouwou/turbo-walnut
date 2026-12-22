@@ -1044,7 +1044,11 @@ impl Panel {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
                 return;
             }
-            let flags = SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            let mut flags = SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            // To the front only when it comes. Later, menus of programs may be over it.
+            if IsWindowVisible(self.hwnd).as_bool() {
+                flags |= SWP_NOZORDER;
+            }
             let y = self.rect.bottom - visible;
             if self.painter.height > 0 {
                 transfer(self.hwnd, &self.painter, visible);

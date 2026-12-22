@@ -216,13 +216,14 @@ pub fn starts_with_windows() -> bool {
     unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("whip"), RRF_RT_REG_SZ, None, None, None) }.is_ok()
 }
 
-pub fn start_with_windows(on: bool) -> std::result::Result<(), Box<dyn std::error::Error>> {
+/// With the program, or no longer.
+pub fn start_with_windows(program: Option<&Path>) -> std::result::Result<(), Box<dyn std::error::Error>> {
     unsafe {
-        if !on {
+        let Some(program) = program else {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("whip")).ok()?;
             return Ok(());
-        }
-        let program = HSTRING::from(format!("\"{}\"", std::env::current_exe()?.display()));
+        };
+        let program = HSTRING::from(format!("\"{}\"", program.display()));
         let size = (program.len() as u32 + 1) * 2;
         RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("whip"), REG_SZ.0, Some(program.as_ptr().cast()), size).ok()?;
     }
@@ -490,6 +491,12 @@ pub fn program_of_window(hwnd: HWND) -> Option<String> {
     unsafe {
         let mut process = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut process));
+        program_of_process(process)
+    }
+}
+
+pub fn program_of_process(process: u32) -> Option<String> {
+    unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
         let mut path = [0u16; 1024];
         let mut len = path.len() as u32;

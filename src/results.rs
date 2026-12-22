@@ -28,6 +28,8 @@ pub enum Command {
     Autohide,
     WindowsKey,
     Autostart,
+    Update,
+    Updates,
 }
 
 impl Command {
@@ -37,7 +39,7 @@ impl Command {
     }
 }
 
-const COMMANDS: [(&str, &str, Command); 10] = [
+const COMMANDS: [(&str, &str, Command); 12] = [
     ("Lock", "Lock this computer", Command::Lock),
     ("Sleep", "Put this computer to sleep", Command::Sleep),
     ("Restart", "Restart this computer", Command::Restart),
@@ -48,6 +50,8 @@ const COMMANDS: [(&str, &str, Command); 10] = [
     ("Auto-hide", "The panel, while it is not used", Command::Autohide),
     ("Windows key", "Opens whip, or what it did before", Command::WindowsKey),
     ("Start with Windows", "On or off", Command::Autostart),
+    ("Check for updates", "And install the newest whip", Command::Update),
+    ("Automatic updates", "Look for them once a day, or not", Command::Updates),
 ];
 
 #[derive(Clone, Debug, PartialEq)]

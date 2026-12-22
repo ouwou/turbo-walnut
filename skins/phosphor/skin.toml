@@ -1,0 +1,294 @@
+# A green terminal that was left on overnight.
+name = "Phosphor"
+author = "whip"
+size = [460, 520]
+pixels = true
+font = "Consolas"
+
+[colors]
+green = "#4dff88"
+dim = "#22994d"
+low = "#0c3a1d"
+black = "#030a05"
+
+[[element]]
+type = "shape"
+rect = [0, 0, 460, 520]
+fill = "$black"
+stroke = "$dim"
+stroke_width = 2
+
+[[element]]
+type = "shape"
+rect = [6, 6, 448, 508]
+stroke = "$low"
+
+[[element]]
+type = "text"
+rect = [18, 14, 300, 18]
+text = "WHIP/{skin}  {date} {time}"
+size = 12
+color = "$dim"
+
+[[element]]
+type = "button"
+rect = [338, 14, 50, 18]
+text = "[skin]"
+size = 12
+color = "$dim"
+action = "next-skin"
+hover = "$low"
+align = "center"
+
+[[element]]
+type = "button"
+rect = [392, 14, 50, 18]
+text = "[quit]"
+size = 12
+color = "$dim"
+action = "close"
+hover = "$low"
+align = "center"
+
+[[element]]
+type = "text"
+rect = [18, 42, 16, 26]
+text = ">"
+size = 17
+weight = 700
+color = "$green"
+
+[[element]]
+type = "search"
+rect = [36, 42, 404, 26]
+text = "_"
+size = 17
+color = "$green"
+dim = "$low"
+
+[[element]]
+type = "shape"
+rect = [18, 74, 424, 1]
+fill = "$dim"
+
+[[element]]
+type = "list"
+rect = [14, 82, 432, 396]
+row = 28
+icon = 18
+size = 14
+color = "$green"
+dim = "$dim"
+mark = "#eaffef"
+selected = "$green"
+selected_color = "$black"
+hover = "$low"
+
+[[element]]
+type = "text"
+rect = [18, 486, 424, 18]
+text = "{count} found. {note}"
+size = 12
+color = "$dim"
+
+[panel]
+size = [0, 52]           # as wide as the screen
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 52]
+fill = "$black"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 2]
+fill = "$dim"
+
+# Start and what is pinned
+
+[[panel.element]]
+type = "button"
+rect = [6, 6, 46, 40]
+action = "menu"
+text = "C:\\>"
+size = 15
+weight = 700
+align = "center"
+color = "$green"
+hover = "$low"
+selected = "$dim"
+stroke = "$dim"
+
+[[panel.element]]
+type = "pinned"
+rect = [56, 5, 252, 42]
+row = 42
+gap = 2
+icon = 24
+dim = "$green"
+hover = "$low"
+
+# Open windows
+
+[[panel.element]]
+type = "windows"
+rect = [314, 5, -480, 42]
+row = 190
+gap = 3
+icon = 16
+size = 12.5
+color = "$green"
+dim = "$dim"
+fill = "#07160c"
+hover = "$low"
+selected = "#14602f"
+mark = "$dim"
+stroke = "$low"
+
+# Workspaces
+
+[[panel.element]]
+type = "button"
+rect = [-474, 14, 23, 24]
+action = "desktop:1"
+text = "1"
+align = "center"
+size = 13
+weight = 700
+color = "$dim"
+selected_color = "$black"
+hover = "$low"
+selected = "$green"
+stroke = "$low"
+
+[[panel.element]]
+type = "button"
+rect = [-449, 14, 23, 24]
+action = "desktop:2"
+text = "2"
+align = "center"
+size = 13
+weight = 700
+color = "$dim"
+selected_color = "$black"
+hover = "$low"
+selected = "$green"
+stroke = "$low"
+
+[[panel.element]]
+type = "button"
+rect = [-424, 14, 23, 24]
+action = "desktop:3"
+text = "3"
+align = "center"
+size = 13
+weight = 700
+color = "$dim"
+selected_color = "$black"
+hover = "$low"
+selected = "$green"
+stroke = "$low"
+
+[[panel.element]]
+type = "button"
+rect = [-399, 14, 23, 24]
+action = "desktop:4"
+text = "4"
+align = "center"
+size = 13
+weight = 700
+color = "$dim"
+selected_color = "$black"
+hover = "$low"
+selected = "$green"
+stroke = "$low"
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "tray"
+rect = [-368, 15, 154, 22]
+row = 22
+icon = 16
+hover = "$low"
+
+[[panel.element]]
+type = "button"
+rect = [-212, 5, 18, 42]
+action = "drawer"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 9
+align = "center"
+color = "$green"
+hover = "$low"
+selected = "$dim"
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [-190, 5, 66, 42]
+action = "tasks"
+color = "$green"
+hover = "$low"
+selected = "$dim"
+
+[[panel.element]]
+type = "meter"
+rect = [-186, 9, 58, 34]
+color = "$dim"
+dim = "$green"
+bars = 28
+gap = 1
+
+# Notifications and the time
+
+[[panel.element]]
+type = "button"
+rect = [-122, 5, 28, 42]
+action = "notifications"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$green"
+hover = "$low"
+selected = "$dim"
+
+[[panel.element]]
+type = "button"
+rect = [-92, 5, 88, 42]
+action = "calendar"
+color = "$green"
+hover = "$low"
+selected = "$dim"
+
+[[panel.element]]
+type = "text"
+rect = [-92, 7, 88, 21]
+text = "{time}"
+align = "center"
+size = 16
+weight = 700
+color = "$green"
+
+[[panel.element]]
+type = "text"
+rect = [-92, 27, 88, 16]
+text = "{weekday} {day} {month}"
+align = "center"
+size = 11
+weight = 400
+color = "$green"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$black"
+stroke = "$green"
+size = 12.5
+color = "$green"
+hover = "$low"
+row = 28
+icon = 18

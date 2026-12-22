@@ -1,0 +1,244 @@
+//! Puts whip on a computer and takes it away again. All of it is for the user who runs it, so
+//! nobody has to be an administrator.
+
+use std::error::Error;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::Registry::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_Programs};
+use windows::Win32::UI::Shell::{IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::*;
+
+use crate::{apps, home, issai, window};
+
+type Outcome<T> = std::result::Result<T, Box<dyn Error>>;
+
+const KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\whip");
+
+fn known(id: &GUID) -> Outcome<PathBuf> {
+    unsafe {
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
+        let out = PathBuf::from(path.to_string()?);
+        CoTaskMemFree(Some(path.0 as *const _));
+        Ok(out)
+    }
+}
+
+fn program() -> Outcome<PathBuf> {
+    Ok(known(&FOLDERID_LocalAppData)?.join(r"Programs\whip\whip.exe"))
+}
+
+fn shortcut() -> Outcome<PathBuf> {
+    Ok(known(&FOLDERID_Programs)?.join("whip.lnk"))
+}
+
+/// One that was downloaded is called that.
+pub fn is_setup() -> bool {
+    let name = std::env::current_exe().ok().and_then(|e| Some(e.file_stem()?.to_string_lossy().to_lowercase()));
+    name.is_some_and(|n| n.contains("setup"))
+}
+
+fn ask(text: PCWSTR, kind: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+    unsafe { MessageBoxW(None, text, w!("whip"), kind | MB_SETFOREGROUND) }
+}
+
+pub fn install_and_ask() -> Outcome<()> {
+    let text =
+        w!("Install whip?\n\nIt takes the place of the taskbar and of the start menu, until you quit or remove it.");
+    if ask(text, MB_YESNO | MB_ICONQUESTION) != IDYES {
+        return Ok(());
+    }
+    let with_windows = ask(w!("Start whip together with Windows?"), MB_YESNO | MB_ICONQUESTION) == IDYES;
+    install(with_windows)
+}
+
+/// Also over an older one. Its settings stay.
+pub fn install(with_windows: bool) -> Outcome<()> {
+    let to = program()?;
+    let from = std::env::current_exe()?;
+    std::fs::create_dir_all(to.parent().ok_or("nowhere to install to")?)?;
+    let (old, new) = (to.with_extension("old"), to.with_extension("new"));
+    let replaces = to.exists() && !same(&from, &to);
+    if !same(&from, &to) {
+        // Before the old one is ended: whatever starts whip from here on starts the new one. A
+        // program can be renamed while it runs, only not deleted.
+        std::fs::copy(&from, &new)?;
+        if replaces {
+            retry(|| std::fs::rename(&to, &old))?;
+        }
+        if let Err(e) = std::fs::rename(&new, &to) {
+            let _ = std::fs::rename(&old, &to);
+            return Err(e.into());
+        }
+    }
+    let swap = || stop_running().map_err(|e| e.to_string()).and_then(|()| start(&to));
+    let mut started = swap();
+    for _ in 0..3 {
+        // One that was just being started when its file was renamed is still the old one.
+        if started.is_ok() || running().is_none_or(|p| p.eq_ignore_ascii_case(&to.to_string_lossy())) {
+            break;
+        }
+        started = swap();
+    }
+    if let Err(why) = started {
+        if !replaces {
+            return Err(format!("whip did not start: {why}.").into());
+        }
+        let _ = stop_running();
+        retry(|| std::fs::rename(&to, &new))?;
+        std::fs::rename(&old, &to)?;
+        let _ = start(&to);
+        let _ = retry(|| std::fs::remove_file(&new));
+        return Err(format!("The new whip did not start, so the one from before is back: {why}.").into());
+    }
+    if replaces {
+        // The process that watches over the old one needs a moment to end.
+        let _ = retry(|| std::fs::remove_file(&old));
+    }
+    // It always leads to the same place, and a whip that reads it would be in the way.
+    if !shortcut()?.exists() {
+        write_shortcut(&to)?;
+    }
+    let size = std::fs::metadata(&to)?.len() / 1024;
+    let quoted = format!("\"{}\"", to.display());
+    let texts = [
+        (w!("DisplayName"), "whip".to_string()),
+        (w!("DisplayVersion"), env!("CARGO_PKG_VERSION").into()),
+        (w!("DisplayIcon"), to.display().to_string()),
+        (w!("InstallLocation"), to.parent().unwrap_or(&to).display().to_string()),
+        (w!("UninstallString"), format!("{quoted} --uninstall")),
+        (w!("QuietUninstallString"), format!("{quoted} --uninstall --quiet")),
+    ];
+    for (name, text) in texts {
+        let text = HSTRING::from(text);
+        let size = (text.len() as u32 + 1) * 2;
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_SZ.0, Some(text.as_ptr().cast()), size) }.ok()?;
+    }
+    for (name, number) in [(w!("EstimatedSize"), size as u32), (w!("NoModify"), 1), (w!("NoRepair"), 1)] {
+        let number = Some(&raw const number as *const _);
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_DWORD.0, number, 4) }.ok()?;
+    }
+    if with_windows {
+        apps::start_with_windows(Some(&to))?;
+    }
+    Ok(())
+}
+
+/// Returns once it is there and answers, or says why it is not.
+fn start(program: &Path) -> std::result::Result<(), String> {
+    let folder = program.parent().unwrap_or(program);
+    let mut process = Command::new(program).current_dir(folder).spawn().map_err(|e| e.to_string())?;
+    let mut ended = 0;
+    for _ in 0..400 {
+        std::thread::sleep(Duration::from_millis(50));
+        if answers(program) {
+            return Ok(());
+        }
+        if let Ok(Some(code)) = process.try_wait() {
+            // Right after signing in, Windows may have started another one at the same moment.
+            ended += 1;
+            if ended > 20 {
+                return Err(format!("it ended with {code}"));
+            }
+        }
+    }
+    let _ = process.kill();
+    Err("it did not answer in time".into())
+}
+
+/// The program of the whip that runs.
+fn running() -> Option<String> {
+    let mut id = 0;
+    unsafe { GetWindowThreadProcessId(FindWindowW(w!("whip"), None).ok()?, Some(&mut id)) };
+    apps::program_of_process(id)
+}
+
+/// Whether the whip that runs is this program, and ready.
+fn answers(program: &Path) -> bool {
+    unsafe {
+        let Ok(window) = FindWindowW(w!("whip"), None) else { return false };
+        let mut answer = 0;
+        let (none, wait) = (LPARAM(0), SMTO_ABORTIFHUNG);
+        let got = SendMessageTimeoutW(window, window::WM_READY, WPARAM(0), none, wait, 500, Some(&mut answer));
+        let this = running().is_some_and(|p| p.eq_ignore_ascii_case(&program.to_string_lossy()));
+        got.0 != 0 && answer != 0 && this
+    }
+}
+
+pub fn uninstall(quiet: bool) -> Outcome<()> {
+    if !quiet && ask(w!("Remove whip? The taskbar of Windows comes back."), MB_YESNO | MB_ICONQUESTION) != IDYES {
+        return Ok(());
+    }
+    let text = w!("Delete your settings, your own skins, and what whip learned as well?");
+    let all = !quiet && ask(text, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
+    stop_running()?;
+    let _ = apps::start_with_windows(None);
+    let _ = std::fs::remove_file(shortcut()?);
+    let program = program()?;
+    issai::no_more_pins(&program);
+    let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, KEY) };
+    if all {
+        let _ = std::fs::remove_dir_all(home());
+    }
+    if program.exists() {
+        // A program cannot delete itself while it runs. The folder only goes if nothing else is in it.
+        let folder = program.parent().unwrap_or(&program);
+        let line = format!(
+            "/d /c \"for /l %i in (1,1,20) do @if exist \"{0}\" (del /q \"{0}\" 2>nul & if exist \"{0}\" ping -n 2 127.0.0.1 >nul) & rmdir \"{1}\"\"",
+            program.display(),
+            folder.display()
+        );
+        let mut command = Command::new("cmd.exe");
+        command.raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn()?;
+    }
+    if !quiet {
+        ask(w!("whip is gone."), MB_OK | MB_ICONINFORMATION);
+    }
+    Ok(())
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+fn retry(mut f: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..100 {
+        if f().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    f()
+}
+
+/// Lets it bring the taskbar back by itself, and waits for that.
+fn stop_running() -> Outcome<()> {
+    unsafe {
+        let Ok(window) = FindWindowW(w!("whip"), None) else { return Ok(()) };
+        let mut id = 0;
+        GetWindowThreadProcessId(window, Some(&mut id));
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, false, id)?;
+        PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0))?;
+        let ended = WaitForSingleObject(process, 10_000) == WAIT_OBJECT_0;
+        let _ = CloseHandle(process);
+        if ended { Ok(()) } else { Err("The whip that is running does not end".into()) }
+    }
+}
+
+fn write_shortcut(to: &Path) -> Outcome<()> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL)?;
+        link.SetPath(&HSTRING::from(to))?;
+        link.SetWorkingDirectory(&HSTRING::from(to.parent().unwrap_or(to)))?;
+        link.cast::<IPersistFile>()?.Save(&HSTRING::from(&*shortcut()?), true)?;
+    }
+    Ok(())
+}

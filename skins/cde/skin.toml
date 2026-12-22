@@ -1,5 +1,5 @@
 # After the Common Desktop Environment: Motif edges, a rose frame around the active window, and
-# a front panel with a clock, a calendar and workspaces over the taskbar.
+# a front panel with the workspaces in the middle in place of the taskbar.
 name = "CDE"
 author = "whip"
 size = [430, 540]
@@ -240,11 +240,11 @@ color = "$ink"
 align = "right"
 
 [panel]
-size = [944, 82]
+size = [1210, 82]
 
 [[panel.element]]
 type = "shape"
-rect = [0, 0, 944, 82]
+rect = [0, 0, 1210, 82]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 bevel_width = 2
@@ -325,73 +325,73 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [929, 3, 12, 76]
+rect = [1195, 3, 12, 76]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 8, 6, 3]
+rect = [1198, 8, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 14, 6, 3]
+rect = [1198, 14, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 20, 6, 3]
+rect = [1198, 20, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 26, 6, 3]
+rect = [1198, 26, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 32, 6, 3]
+rect = [1198, 32, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 38, 6, 3]
+rect = [1198, 38, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 44, 6, 3]
+rect = [1198, 44, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 50, 6, 3]
+rect = [1198, 50, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 56, 6, 3]
+rect = [1198, 56, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 62, 6, 3]
+rect = [1198, 62, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [932, 68, 6, 3]
+rect = [1198, 68, 6, 3]
 fill = "$gray"
 bevel = ["$light", "$dark"]
 
@@ -399,13 +399,13 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [17, 4, 910, 25]
+rect = [17, 4, 1176, 25]
 fill = "#9ba1b5"
 bevel = ["$dark", "$light"]
 
 [[panel.element]]
 type = "windows"
-rect = [19, 6, 906, 21]
+rect = [19, 6, 1172, 21]
 row = 182
 gap = 2
 icon = 16
@@ -524,8 +524,8 @@ align = "center"
 
 [[panel.element]]
 type = "pinned"
-rect = [213, 31, 246, 48]
-row = 48
+rect = [213, 31, 300, 48]
+row = 50
 gap = 2
 icon = 30
 dim = "$logo"
@@ -533,18 +533,18 @@ fill = "$gray"
 hover = "#bfc3d0"
 bevel = ["$light", "$dark"]
 
-# Workspaces: click to go there, drop a window to send it there
+# Workspaces, in the very middle: click to go there, drop a window to send it there
 
 [[panel.element]]
 type = "shape"
-rect = [463, 31, 176, 48]
+rect = [517, 31, 176, 48]
 fill = "$dark"
 bevel = ["$dark", "$light"]
 bevel_width = 2
 
 [[panel.element]]
 type = "button"
-rect = [465, 33, 86, 22]
+rect = [519, 33, 86, 22]
 action = "desktop:1"
 text = "One"
 size = 12
@@ -559,7 +559,7 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "button"
-rect = [551, 33, 86, 22]
+rect = [605, 33, 86, 22]
 action = "desktop:2"
 text = "Two"
 size = 12
@@ -574,7 +574,7 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "button"
-rect = [465, 55, 86, 22]
+rect = [519, 55, 86, 22]
 action = "desktop:3"
 text = "Three"
 size = 12
@@ -589,7 +589,7 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "button"
-rect = [551, 55, 86, 22]
+rect = [605, 55, 86, 22]
 action = "desktop:4"
 text = "Four"
 size = 12
@@ -606,14 +606,14 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [643, 31, 150, 48]
+rect = [697, 31, 252, 48]
 fill = "$deep"
 bevel = ["$dark", "$light"]
 bevel_width = 2
 
 [[panel.element]]
 type = "tray"
-rect = [646, 33, 144, 44]
+rect = [702, 33, 242, 44]
 row = 22
 icon = 16
 hover = "#6f8796"
@@ -621,7 +621,7 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "button"
-rect = [795, 31, 18, 48]
+rect = [951, 31, 18, 48]
 action = "drawer"
 fill = "$gray"
 hover = "#bcc0ce"
@@ -630,15 +630,50 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "shape"
-rect = [800, 50, 8, 9]
+rect = [956, 50, 8, 9]
 points = [[4, 0], [8, 8], [0, 8]]
 fill = "$deep"
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [971, 31, 88, 48]
+action = "tasks"
+fill = "$gray"
+hover = "#bcc0ce"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "meter"
+rect = [975, 35, 80, 28]
+fill = "#26343c"
+bevel = ["$dark", "$light"]
+color = "#9fc3a5"
+dim = "$roselight"
+bars = 38
+gap = 0
+
+[[panel.element]]
+type = "text"
+rect = [975, 63, 40, 14]
+text = "cpu {cpu}"
+size = 9.5
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [1013, 63, 42, 14]
+text = "mem {memory}"
+size = 9.5
+color = "$ink"
+align = "right"
 
 # Keyboard, notifications and the time
 
 [[panel.element]]
 type = "button"
-rect = [815, 31, 30, 23]
+rect = [1061, 31, 30, 23]
 action = "language"
 text = "{language}"
 size = 11
@@ -651,7 +686,7 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "button"
-rect = [815, 56, 30, 23]
+rect = [1061, 56, 30, 23]
 action = "notifications"
 text = ""
 font = "Segoe MDL2 Assets"
@@ -664,7 +699,7 @@ bevel = ["$light", "$dark"]
 
 [[panel.element]]
 type = "button"
-rect = [847, 31, 80, 48]
+rect = [1093, 31, 100, 48]
 action = "calendar"
 fill = "$deep"
 hover = "#4b6877"
@@ -673,16 +708,16 @@ bevel_width = 2
 
 [[panel.element]]
 type = "text"
-rect = [847, 34, 80, 27]
+rect = [1093, 34, 100, 27]
 text = "{time}"
-size = 21
+size = 22
 weight = 700
 align = "center"
 color = "$paper"
 
 [[panel.element]]
 type = "text"
-rect = [847, 58, 80, 17]
+rect = [1093, 58, 100, 17]
 text = "{weekday} {day} {month}"
 size = 10.5
 align = "center"

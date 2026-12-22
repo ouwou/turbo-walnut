@@ -1,0 +1,284 @@
+//! What opens over the volume and network icons: rows with a slider, or to pick from.
+
+use crate::apps::App;
+use crate::network::{Network, Wireless};
+use crate::skin::{Align, Element, Fill, Kind};
+use crate::sound::Sound;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum About {
+    Sound,
+    Network,
+    Update,
+}
+
+/// What a row does. Levels and silence are of a program, or of everything.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Level(Option<String>, f32),
+    Mute(Option<String>, bool),
+    Device(String),
+    Join(Wireless),
+    Open(&'static str),
+    Update,
+    Later,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    symbol: &'static str,
+    text: String,
+    about: String,
+    level: Option<f32>,
+    on: bool,
+    /// Of a click on the row, or on the symbol of one with a slider.
+    act: Option<Act>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flyout {
+    pub about: About,
+    pub rows: Vec<Row>,
+}
+
+const WIDE: f32 = 300.0;
+const EDGE: f32 = 8.0;
+const LOW: f32 = 27.0;
+const HIGH: f32 = 44.0;
+const SYMBOL: f32 = 30.0;
+/// More networks than this are left to the settings.
+const NETWORKS: usize = 8;
+
+impl Row {
+    fn new(symbol: &'static str, text: &str, act: Option<Act>) -> Self {
+        Self { symbol, text: text.into(), about: String::new(), level: None, on: false, act }
+    }
+
+    fn slider(text: &str, of: Option<String>, level: f32, muted: bool) -> Self {
+        let symbol = match level {
+            _ if muted => "\u{E74F}",
+            l if l < 0.01 => "\u{E992}",
+            l if l < 0.34 => "\u{E993}",
+            l if l < 0.67 => "\u{E994}",
+            _ => "\u{E995}",
+        };
+        let about = if muted { "off".into() } else { format!("{:.0} %", level * 100.0) };
+        Self { about, level: Some(level), ..Self::new(symbol, text, Some(Act::Mute(of, !muted))) }
+    }
+
+    fn high(&self) -> f32 {
+        if self.level.is_some() { HIGH } else { LOW }
+    }
+}
+
+impl Flyout {
+    /// `apps` tells the names of programs.
+    pub fn of_sound(sound: &Sound, apps: &[App]) -> Self {
+        let mut rows = vec![Row::slider("Volume", None, sound.level, sound.muted)];
+        for p in &sound.programs {
+            let app = apps.iter().filter(|a| !p.file.is_empty() && a.target.eq_ignore_ascii_case(&p.file));
+            let name = match app.min_by_key(|a| a.title.len()) {
+                _ if p.file.is_empty() => "Sounds of Windows".to_string(),
+                Some(app) => app.title.clone(),
+                None => std::path::Path::new(&p.file).file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+            };
+            rows.push(Row::slider(&name, Some(p.file.clone()), p.level, p.muted));
+        }
+        if sound.devices.len() > 1 {
+            rows.extend(sound.devices.iter().map(|d| Row {
+                on: d.used,
+                ..Row::new(if d.used { "\u{E73E}" } else { "" }, &d.name, Some(Act::Device(d.id.clone())))
+            }));
+        }
+        rows.push(Row::new("\u{E713}", "Sound settings", Some(Act::Open("ms-settings:sound"))));
+        Self { about: About::Sound, rows }
+    }
+
+    pub fn of_network(network: &Network) -> Self {
+        let mut rows = Vec::new();
+        for (name, internet) in &network.connected {
+            let about = if *internet { "connected" } else { "no internet" };
+            rows.push(Row { about: about.into(), on: true, ..Row::new("\u{E774}", name, None) });
+        }
+        if rows.is_empty() {
+            rows.push(Row::new("\u{E774}", "Not connected", None));
+        }
+        for w in network.around.iter().take(NETWORKS) {
+            let symbol = match w.signal {
+                0..25 => "\u{E872}",
+                25..50 => "\u{E873}",
+                50..75 => "\u{E874}",
+                _ => "\u{E701}",
+            };
+            let about = match w {
+                w if w.connected => "connected",
+                w if !w.profile.is_empty() => "known",
+                w if !w.locked => "open",
+                _ => "",
+            };
+            let act = match w {
+                w if w.connected => None,
+                w if w.profile.is_empty() => Some(Act::Open("ms-availablenetworks:")),
+                _ => Some(Act::Join(w.clone())),
+            };
+            rows.push(Row { about: about.into(), on: w.connected, ..Row::new(symbol, &w.name, act) });
+        }
+        rows.push(Row::new("\u{E713}", "Network settings", Some(Act::Open("ms-settings:network"))));
+        Self { about: About::Network, rows }
+    }
+
+    /// A newer whip, and what is new in it.
+    pub fn of_update(version: &str, news: &[String]) -> Self {
+        let mut rows = vec![Row::new("\u{E896}", &format!("whip {version} is ready"), None)];
+        rows.extend(news.iter().map(|n| Row::new("", n, None)));
+        rows.push(Row { on: true, ..Row::new("\u{E72C}", "Update now", Some(Act::Update)) });
+        rows.push(Row::new("", "Later", Some(Act::Later)));
+        Self { about: About::Update, rows }
+    }
+
+    fn places(&self) -> impl Iterator<Item = (&Row, [f32; 4])> {
+        let mut top = EDGE;
+        self.rows.iter().map(move |r| {
+            let rect = [EDGE, top, WIDE - EDGE * 2.0, r.high()];
+            top += r.high();
+            (r, rect)
+        })
+    }
+
+    pub fn size(&self) -> [f32; 2] {
+        [WIDE, self.rows.iter().map(Row::high).sum::<f32>() + EDGE * 2.0]
+    }
+
+    fn track([x, y, w, _]: [f32; 4]) -> [f32; 4] {
+        [x + SYMBOL, y + 28.0, w - SYMBOL - 8.0, 6.0]
+    }
+
+    /// In the look of a skin's pop-ups.
+    pub fn elements(&self, style: &Element) -> Vec<Element> {
+        let plain = Element {
+            fill: None,
+            hover: None,
+            bevel: None,
+            stroke: None,
+            radius: 0.0,
+            text: String::new(),
+            action: String::new(),
+            ..style.clone()
+        };
+        let color = style.color.clone().unwrap_or("#ffffff".into());
+        let mut out = Vec::new();
+        for (row, rect) in self.places() {
+            let [x, y, w, h] = rect;
+            if row.act.is_some() && row.level.is_none() || row.on {
+                let hover = style.hover.clone();
+                let fill = hover.clone().filter(|_| row.on);
+                out.push(Element {
+                    kind: Kind::Shape,
+                    rect,
+                    fill,
+                    hover,
+                    radius: style.radius.min(6.0),
+                    ..plain.clone()
+                });
+            }
+            let line = if row.level.is_some() { 26.0 } else { h };
+            let text =
+                |rect, text: &str, align| Element { kind: Kind::Text, rect, text: text.into(), align, ..plain.clone() };
+            let symbol = text([x, y, SYMBOL, h], row.symbol, Align::Center);
+            out.push(Element {
+                font: Some("Segoe MDL2 Assets".into()),
+                size: style.size * 1.15,
+                weight: 400,
+                ..symbol
+            });
+            let right = if row.about.is_empty() { 0.0 } else { 76.0 };
+            out.push(text([x + SYMBOL, y, w - SYMBOL - right - 8.0, line], &row.text, Align::Left));
+            if right > 0.0 {
+                out.push(text([x + w - right - 8.0, y, right, line], &row.about, Align::Right));
+            }
+            if let Some(level) = row.level {
+                let track = Self::track(rect);
+                let bar = |rect, opacity| Element {
+                    kind: Kind::Shape,
+                    rect,
+                    opacity,
+                    fill: Some(Fill::One(color.clone())),
+                    radius: if style.radius > 0.0 { 3.0 } else { 0.0 },
+                    ..plain.clone()
+                };
+                let far = track[2] * level.clamp(0.0, 1.0);
+                out.push(bar(track, 0.28));
+                out.push(bar([track[0], track[1], far, track[3]], 1.0));
+                out.push(bar([track[0] + far - 3.0, track[1] - 4.0, 6.0, track[3] + 8.0], 1.0));
+            }
+        }
+        out
+    }
+
+    /// The slider at a place, if it can be taken there.
+    pub fn slider_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.places().position(|(r, [l, t, w, h])| {
+            r.level.is_some() && x >= l + SYMBOL - 6.0 && x < l + w && y >= t + 18.0 && y < t + h
+        })
+    }
+
+    /// Moves a slider to where the mouse is.
+    pub fn slide(&mut self, row: usize, x: f32) -> Option<Act> {
+        let [left, _, wide, _] = Self::track(self.places().nth(row)?.1);
+        let level = ((x - left) / wide).clamp(0.0, 1.0);
+        let row = self.rows.get_mut(row)?;
+        let Some(Act::Mute(of, _)) = row.act.clone() else { return None };
+        *row = Row::slider(&row.text, of.clone(), level, false);
+        Some(Act::Level(of, level))
+    }
+
+    pub fn act_at(&self, x: f32, y: f32) -> Option<Act> {
+        let (row, [l, ..]) = self.places().find(|(_, [l, t, w, h])| x >= *l && x < l + w && y >= *t && y < t + h)?;
+        row.act.clone().filter(|_| row.level.is_none() || x < l + SYMBOL)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sound::{Device, Program};
+
+    fn sound() -> Flyout {
+        let device = |id: &str, used| Device { id: id.into(), name: id.into(), used };
+        let program = Program { file: r"C:\a\Game.exe".into(), level: 0.5, muted: true };
+        let devices = vec![device("speakers", true), device("phones", false)];
+        Flyout::of_sound(&Sound { level: 0.3, muted: false, devices, programs: vec![program] }, &[])
+    }
+
+    #[test]
+    fn sliders_follow_the_mouse() {
+        let mut f = sound();
+        assert_eq!(
+            f.rows.iter().map(|r| &*r.text).collect::<Vec<_>>(),
+            ["Volume", "Game", "speakers", "phones", "Sound settings"]
+        );
+        let y = EDGE + 30.0;
+        assert_eq!(
+            (f.slider_at(150.0, y), f.slider_at(150.0, y + HIGH), f.slider_at(12.0, y)),
+            (Some(0), Some(1), None)
+        );
+        assert_eq!(f.slide(0, -50.0), Some(Act::Level(None, 0.0)));
+        assert_eq!(f.slide(0, 5000.0), Some(Act::Level(None, 1.0)));
+        // One that was off is heard again.
+        assert!(matches!(f.slide(1, 150.0), Some(Act::Level(Some(_), l)) if l > 0.3 && l < 0.7));
+        assert_eq!(f.rows[1].act, Some(Act::Mute(Some(r"C:\a\Game.exe".into()), true)));
+    }
+
+    #[test]
+    fn a_click_does_what_the_row_says() {
+        let f = sound();
+        assert_eq!(f.act_at(12.0, EDGE + 5.0), Some(Act::Mute(None, true)));
+        assert_eq!(f.act_at(150.0, EDGE + 5.0), None);
+        assert_eq!(f.act_at(150.0, EDGE + HIGH * 2.0 + LOW + 5.0), Some(Act::Device("phones".into())));
+        assert_eq!((f.act_at(150.0, 2.0), f.act_at(150.0, 5000.0)), (None, None));
+        let [w, h] = f.size();
+        let style = crate::skin::load(crate::skin::DEFAULT).unwrap().panel.unwrap().popup;
+        let inside = |e: &Element| e.rect[0] >= 0.0 && e.rect[0] + e.rect[2] <= w && e.rect[1] + e.rect[3] <= h;
+        assert!(f.elements(&style).iter().all(inside));
+    }
+}

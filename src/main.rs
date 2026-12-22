@@ -5,16 +5,23 @@
 mod apps;
 mod audio;
 mod desktops;
+mod flyout;
 mod issai;
+mod jumps;
 mod math;
+mod meter;
+mod network;
 mod paint;
 mod panel;
 mod pins;
 mod rank;
 mod results;
+mod setup;
 mod skin;
+mod sound;
 mod takeover;
 mod tray;
+mod update;
 mod window;
 mod winkey;
 
@@ -55,6 +62,8 @@ struct Config {
     autohide: Option<bool>,
     /// Whether the Windows key opens the menu.
     windows_key: bool,
+    /// Whether to look for a newer whip once a day.
+    updates: bool,
 }
 
 impl Default for Config {
@@ -67,6 +76,7 @@ impl Default for Config {
             panel: true,
             autohide: None,
             windows_key: true,
+            updates: true,
         }
     }
 }
@@ -95,7 +105,15 @@ fn main() {
     write_down_crashes();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] if setup::is_setup() => setup::install_and_ask(),
         [] => window::run(false),
+        ["--install"] => setup::install(false),
+        ["--install", "--start-with-windows"] => setup::install(true),
+        ["--uninstall"] => setup::uninstall(false),
+        ["--uninstall", "--quiet"] => setup::uninstall(true),
+        ["--update"] => update::check().and_then(|r| r.map(|r| update::download(&r)).transpose()).map_err(Into::into).and_then(
+            |i| i.map_or(Ok(()), |i| i.run().map_err(Into::into)),
+        ),
         ["--guard", process, hides] => takeover::guard(process, hides == "hides"),
         ["--show"] => window::run(true),
         // For other programs. A path, or shell:AppsFolder\\ID.
@@ -105,7 +123,7 @@ fn main() {
         ["--shot", skin, text, file] => window::shot(skin, text, file.as_ref()),
         ["--shot-panel", skin, file] => window::shot_panel(skin, file.as_ref()),
         _ => Err(
-            "usage: whip [--show | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png]"
+            "usage: whip [--show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png]"
                 .into(),
         ),
     };

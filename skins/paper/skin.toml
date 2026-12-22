@@ -1,0 +1,281 @@
+# Ink on paper: hairlines, a serif, and one red.
+name = "Paper"
+author = "whip"
+size = [440, 560]
+font = "Georgia"
+
+[colors]
+paper = "#f6f1e7"
+ink = "#26221c"
+faint = "#8a8172"
+line = "#26221c40"
+red = "#b3321f"
+
+[[element]]
+type = "shape"
+rect = [0, 0, 440, 560]
+fill = "$paper"
+radius = 4
+stroke = "#26221c66"
+
+[[element]]
+type = "search"
+rect = [34, 28, 372, 46]
+text = "What are you looking for?"
+size = 21
+color = "$ink"
+dim = "#b5ab99"
+
+[[element]]
+type = "shape"
+rect = [34, 76, 372, 1.5]
+fill = "$ink"
+
+[[element]]
+type = "list"
+rect = [26, 90, 388, 408]
+row = 51
+icon = 28
+size = 16
+radius = 3
+color = "$ink"
+dim = "$faint"
+mark = "$red"
+selected = "#26221c14"
+selected_color = "$ink"
+hover = "#26221c0a"
+
+[[element]]
+type = "shape"
+rect = [34, 508, 372, 1]
+fill = "$line"
+
+[[element]]
+type = "text"
+rect = [34, 516, 250, 28]
+text = "{date}, {time}   {note}"
+size = 12.5
+color = "$faint"
+
+[[element]]
+type = "button"
+rect = [340, 514, 32, 32]
+action = "next-skin"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 14
+color = "$faint"
+align = "center"
+hover = "#26221c12"
+radius = 3
+
+[[element]]
+type = "button"
+rect = [376, 514, 32, 32]
+action = "type:shut down"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 14
+color = "$faint"
+align = "center"
+hover = "#26221c12"
+radius = 3
+
+[panel]
+size = [0, 48]           # as wide as the screen
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 48]
+fill = "$paper"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 1.5]
+fill = "$ink"
+
+# Start and what is pinned
+
+[[panel.element]]
+type = "button"
+rect = [6, 4, 44, 40]
+action = "menu"
+text = "w."
+size = 22
+weight = 700
+align = "center"
+color = "$red"
+hover = "#26221c12"
+selected = "#26221c1c"
+radius = 3
+
+[[panel.element]]
+type = "pinned"
+rect = [56, 4, 252, 40]
+row = 42
+gap = 2
+icon = 24
+dim = "$red"
+hover = "#26221c14"
+radius = 3
+
+# Open windows
+
+[[panel.element]]
+type = "windows"
+rect = [314, 4, -480, 40]
+row = 190
+gap = 3
+icon = 16
+size = 12.5
+color = "$ink"
+dim = "$faint"
+fill = "#26221c08"
+hover = "#26221c14"
+selected = "#26221c22"
+mark = "#b3321f40"
+radius = 3
+
+# Workspaces
+
+[[panel.element]]
+type = "button"
+rect = [-474, 12, 23, 24]
+action = "desktop:1"
+text = "1"
+align = "center"
+size = 13
+color = "$faint"
+selected_color = "$red"
+hover = "#26221c12"
+radius = 3
+
+[[panel.element]]
+type = "button"
+rect = [-449, 12, 23, 24]
+action = "desktop:2"
+text = "2"
+align = "center"
+size = 13
+color = "$faint"
+selected_color = "$red"
+hover = "#26221c12"
+radius = 3
+
+[[panel.element]]
+type = "button"
+rect = [-424, 12, 23, 24]
+action = "desktop:3"
+text = "3"
+align = "center"
+size = 13
+color = "$faint"
+selected_color = "$red"
+hover = "#26221c12"
+radius = 3
+
+[[panel.element]]
+type = "button"
+rect = [-399, 12, 23, 24]
+action = "desktop:4"
+text = "4"
+align = "center"
+size = 13
+color = "$faint"
+selected_color = "$red"
+hover = "#26221c12"
+radius = 3
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "tray"
+rect = [-368, 13, 154, 22]
+row = 22
+icon = 16
+hover = "#26221c14"
+
+[[panel.element]]
+type = "button"
+rect = [-212, 4, 18, 40]
+action = "drawer"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 9
+align = "center"
+color = "$ink"
+hover = "#26221c12"
+selected = "#26221c1c"
+radius = 3
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [-190, 4, 66, 40]
+action = "tasks"
+color = "$ink"
+hover = "#26221c12"
+selected = "#26221c1c"
+radius = 3
+
+[[panel.element]]
+type = "meter"
+rect = [-186, 8, 58, 32]
+color = "#26221ca0"
+dim = "$red"
+bars = 29
+gap = 1
+
+# Notifications and the time
+
+[[panel.element]]
+type = "button"
+rect = [-122, 4, 28, 40]
+action = "notifications"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$ink"
+hover = "#26221c12"
+selected = "#26221c1c"
+radius = 3
+
+[[panel.element]]
+type = "button"
+rect = [-92, 4, 88, 40]
+action = "calendar"
+color = "$ink"
+hover = "#26221c12"
+selected = "#26221c1c"
+radius = 3
+
+[[panel.element]]
+type = "text"
+rect = [-92, 5, 88, 21]
+text = "{time}"
+align = "center"
+size = 16
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [-92, 25, 88, 16]
+text = "{weekday} {day} {month}"
+align = "center"
+size = 11
+color = "$ink"
+weight = 400
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$paper"
+stroke = "#26221c80"
+radius = 4
+size = 12.5
+color = "$ink"
+hover = "#26221c1c"
+row = 30
+icon = 18

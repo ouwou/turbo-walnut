@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime};
 
@@ -41,16 +42,35 @@ pub fn offer_to_pin() -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Whether its search and its Task Manager can be opened with a text. Up to 0.9.0 it got lost if
-/// issai was running.
-pub fn takes_text() -> bool {
-    is_there() && installed(w!("DisplayVersion")).is_some_and(|v| is_after_0_9_0(&v))
+/// If it is this whip that was offered.
+pub fn no_more_pins(program: &Path) {
+    let key = w!(r"Software\issai\Pin");
+    let mut text = [0u16; 1024];
+    let mut size = size_of_val(&text) as u32;
+    let to = Some(text.as_mut_ptr().cast());
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, None, RRF_RT_REG_SZ, None, to, Some(&mut size)) };
+    let end = text.iter().position(|&u| u == 0).unwrap_or(0);
+    if read.is_ok() && String::from_utf16_lossy(&text[..end]).eq_ignore_ascii_case(&program.to_string_lossy()) {
+        let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key) };
+    }
 }
 
-fn is_after_0_9_0(version: &str) -> bool {
-    let mut parts = version.split('.').map(|p| p.parse().unwrap_or(0u32));
-    let mut next = || parts.next().unwrap_or(0);
-    [next(), next(), next()] > [0, 9, 0]
+/// Whether its search and its Task Manager can be opened with a text, which came together with the
+/// search that stays. Asked once for each version of the program.
+pub fn takes_text() -> bool {
+    type Known = Option<((PathBuf, Option<SystemTime>), bool)>;
+    static KNOWN: Mutex<Known> = Mutex::new(None);
+    let Some(program) = program("issai.exe").filter(|_| is_there()) else { return false };
+    let written = std::fs::metadata(&program).and_then(|m| m.modified()).ok();
+    let this = (program, written);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, does)) = known.as_ref().filter(|k| k.0 == this) {
+        return *does;
+    }
+    let help = Command::new(&this.0).args(["find", "--help"]).creation_flags(CREATE_NO_WINDOW.0).output();
+    let does = help.is_ok_and(|h| String::from_utf8_lossy(&h.stdout).contains("--serve"));
+    *known = Some((this, does));
+    does
 }
 
 fn program(name: &str) -> Option<PathBuf> {
@@ -217,12 +237,6 @@ mod tests {
         let read = |t: &str| serde_json::from_str::<Found>(t).unwrap().private;
         assert!(read(r#"{"path":"a"}"#) && read(r#"{"path":"a","private":true}"#));
         assert!(!read(r#"{"path":"a","private":false,"size":1}"#));
-    }
-
-    #[test]
-    fn compares_versions() {
-        assert!(["0.9.1", "0.10.0", "1.0"].iter().all(|v| is_after_0_9_0(v)));
-        assert!(!["0.9.0", "0.8.3", "", "x"].iter().any(|v| is_after_0_9_0(v)));
     }
 
     /// With WHIP_ISSAI as the program, or the installed one.

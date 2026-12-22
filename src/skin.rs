@@ -10,11 +10,14 @@ use serde::Deserialize;
 pub const DEFAULT: &str = "cde";
 
 /// Skins that are always there, even without a skins folder.
-const BUILT_IN: [(&str, &str); 4] = [
+const BUILT_IN: [(&str, &str); 7] = [
     ("amp", include_str!("../skins/amp/skin.toml")),
     (DEFAULT, include_str!("../skins/cde/skin.toml")),
     ("midnight", include_str!("../skins/midnight/skin.toml")),
+    ("next", include_str!("../skins/next/skin.toml")),
     ("ooze", include_str!("../skins/ooze/skin.toml")),
+    ("paper", include_str!("../skins/paper/skin.toml")),
+    ("phosphor", include_str!("../skins/phosphor/skin.toml")),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +67,8 @@ pub enum Kind {
     Windows,
     /// In the panel: the icons of running programs, in as many rows as fit.
     Tray,
+    /// In the panel: how busy the computer was lately, and a line for its memory.
+    Meter,
 }
 
 #[derive(Clone, Debug, Deserialize)]

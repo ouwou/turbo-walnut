@@ -6,7 +6,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -17,6 +17,7 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -25,18 +26,21 @@ use windows::core::*;
 
 use crate::apps::{self, App, Picture};
 use crate::audio::{Audio, BANDS};
+use crate::flyout::{About, Act, Flyout};
 use crate::paint::{Now, Painter, Task, View};
 use crate::panel::{self, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
 use crate::skin::{self, Kind, Skin};
 use crate::{Config, Place, home, now};
-use crate::{desktops, issai, takeover, tray, winkey};
+use crate::{desktops, issai, network, sound, takeover, tray, update, winkey};
 
 const CLASS: PCWSTR = w!("whip");
 /// Of WM_COPYDATA: pin something. One more is to unpin it.
 const PIN: usize = 0x7768_6970;
 const WM_EVENT: u32 = WM_APP + 1;
 const WM_SHOW: u32 = WM_APP + 2;
+/// Answers with 1 once everything is there.
+pub const WM_READY: u32 = WM_APP + 3;
 const HOTKEY: i32 = 1;
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER: usize = 1;
@@ -58,6 +62,12 @@ enum Event {
     Icon(String, Option<Picture>),
     /// Something about the icons beside the clock.
     Tray,
+    Sound(sound::Sound),
+    Network(network::Network),
+    /// A newer whip was downloaded. If it was asked for, it is installed at once.
+    Update(update::Installer, Vec<String>, bool),
+    /// An answer for who asked for updates.
+    Tell(String),
 }
 
 /// The channel, and a nudge for the window to look at it.
@@ -336,6 +346,9 @@ pub struct Window {
     /// What was in front before the menu.
     before: HWND,
     ticks: u32,
+    /// A newer whip, and what is new in it until that was shown.
+    newer: Option<update::Installer>,
+    news: Option<Vec<String>>,
 }
 
 thread_local! {
@@ -352,15 +365,23 @@ pub fn complain(text: &str) {
 }
 
 pub fn run(show: bool) -> Outcome<()> {
+    // To try what happens when a new version does not start.
+    if cfg!(debug_assertions) && std::env::var_os("WHIP_BROKEN").is_some() {
+        return Ok(());
+    }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        // Started again: the one that runs already is shown.
-        if let Ok(other) = FindWindowW(CLASS, None) {
-            let mut process = 0;
-            GetWindowThreadProcessId(other, Some(&mut process));
-            let _ = AllowSetForegroundWindow(process);
-            PostMessageW(Some(other), WM_SHOW, WPARAM(0), LPARAM(0))?;
-            return Ok(());
+        // Only one at a time, also of two that start in the same moment. Held until the process ends.
+        let only = CreateMutexW(None, false, w!(r"Local\whip"))?;
+        while WaitForSingleObject(only, 50) == WAIT_TIMEOUT {
+            // Started again: the one that runs already is shown.
+            if let Ok(other) = FindWindowW(CLASS, None) {
+                let mut process = 0;
+                GetWindowThreadProcessId(other, Some(&mut process));
+                let _ = AllowSetForegroundWindow(process);
+                PostMessageW(Some(other), WM_SHOW, WPARAM(0), LPARAM(0))?;
+                return Ok(());
+            }
         }
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         std::fs::create_dir_all(home().join("skins"))?;
@@ -418,8 +439,11 @@ pub fn run(show: bool) -> Outcome<()> {
             visible: false,
             before: HWND::default(),
             ticks: 0,
+            newer: None,
+            news: None,
         };
         window.read_apps();
+        look_for_updates(window.post.clone());
         WINDOW.with(|w| *w.borrow_mut() = Some(window));
         let _ = RegisterShellHookWindow(hwnd);
         SetTimer(Some(hwnd), PANEL_TIMER, 1000, None);
@@ -483,7 +507,17 @@ pub fn shot_panel(skin: &str, file: &Path) -> Outcome<()> {
     let tasks = [task(0, "Active window"), task(1, "Minimized"), task(2, "Look at me"), task(3, "A window")];
     let tray: Vec<String> = pinned.iter().cycle().take(9).cloned().collect();
     let language = "EN";
-    let view = View { now: clock(), pinned: &pinned, tasks: &tasks, tray: &tray, language, ..Default::default() };
+    let busy: Vec<f32> = (0..60).map(|i| 0.35 + 0.3 * (i as f32 * 0.31).sin() * (i as f32 * 0.17).cos()).collect();
+    let view = View {
+        now: clock(),
+        pinned: &pinned,
+        tasks: &tasks,
+        tray: &tray,
+        language,
+        busy: &busy,
+        memory: 0.55,
+        ..Default::default()
+    };
     let scale = 2.0;
     let width = if panel.size[0] > 0.0 { panel.size[0] } else { 1280.0 };
     painter.resize((width * scale) as i32, (panel.size[1] * scale) as i32)?;
@@ -546,6 +580,8 @@ fn file_finder(post: Post) -> Sender<(u64, String)> {
     let (sender, wanted) = channel::<(u64, String)>();
     thread::spawn(move || {
         let mut issai = issai::Issai::default();
+        // Takes a moment the first time.
+        issai::takes_text();
         while let Ok(mut last) = wanted.recv() {
             // Only the last of what is typed quickly.
             while let Ok(newer) = wanted.recv_timeout(issai.patience()) {
@@ -557,7 +593,75 @@ fn file_finder(post: Post) -> Sender<(u64, String)> {
     sender
 }
 
+/// A while after the start, and then once a day.
+fn look_for_updates(post: Post) {
+    // For tests.
+    let first = if cfg!(debug_assertions) && std::env::var_os("WHIP_RELEASES").is_some() { 8 } else { 90 };
+    if cfg!(debug_assertions) && first == 90 {
+        return;
+    }
+    thread::spawn(move || {
+        update::clean();
+        thread::sleep(Duration::from_secs(first));
+        loop {
+            if Config::load().updates
+                && let Ok(Some(release)) = update::check()
+                && let Ok(installer) = update::download(&release)
+            {
+                // It stays until it is installed.
+                return post.send(Event::Update(installer, release.summary(4), false));
+            }
+            thread::sleep(Duration::from_secs(24 * 3600));
+        }
+    });
+}
+
+/// Because someone asked for it.
+fn update_now(post: Post) {
+    thread::spawn(move || {
+        let found = update::check().and_then(|r| r.map(|r| update::download(&r).map(|i| (i, r))).transpose());
+        post.send(match found {
+            Ok(Some((installer, release))) => Event::Update(installer, release.summary(4), true),
+            Ok(None) => Event::Tell(format!("whip {} is the newest.", update::CURRENT)),
+            Err(e) => Event::Tell(e),
+        });
+    });
+}
+
 impl Window {
+    pub fn toggle_flyout(&mut self, about: About, panel: usize, over: panel::Hit) {
+        if self.panels.toggle_flyout(about, panel, over) {
+            self.read_flyout();
+        }
+    }
+
+    /// What the one that is open shows, or is about to.
+    pub fn read_flyout(&self) {
+        let Some(about) = self.panels.flyout_about().filter(|a| *a != About::Update) else { return };
+        let post = self.post.clone();
+        thread::spawn(move || {
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            match about {
+                About::Sound => {
+                    // Without any device there is nothing to turn.
+                    let none = sound::Sound { level: 0.0, muted: true, devices: vec![], programs: vec![] };
+                    post.send(Event::Sound(sound::read().unwrap_or(none)));
+                }
+                _ => post.send(Event::Network(network::read())),
+            }
+            unsafe { CoUninitialize() };
+        });
+    }
+
+    /// Once there is a panel to show it over.
+    fn announce_update(&mut self) {
+        if let (Some(newer), Some(news)) = (&self.newer, &self.news)
+            && self.panels.announce(&self.menu.skin, Flyout::of_update(&newer.version, news))
+        {
+            self.news = None;
+        }
+    }
+
     fn build_panels(&mut self) {
         if !self.menu.config.panel || self.menu.skin.panel.is_none() {
             return self.give_back();
@@ -609,6 +713,10 @@ impl Window {
     pub fn refresh_panels(&mut self) {
         self.panels.refresh(&self.menu.skin);
         self.ask_for_icons();
+        // Such as one that was away because of a film.
+        if self.panels.moves() {
+            self.run_panels();
+        }
     }
 
     pub fn reveal_panel(&mut self, monitor: isize) {
@@ -635,6 +743,9 @@ impl Window {
 
     /// Once a second, for the clock and what Windows says nothing about.
     fn panel_tick(&mut self) {
+        self.panels.meter.look();
+        self.read_flyout();
+        self.announce_update();
         self.menu.reload_skin();
         if self.menu.skin_changed || !self.panels.is_empty() && self.panels.outdated() {
             self.menu.skin_changed = false;
@@ -767,8 +878,9 @@ impl Window {
         }
     }
 
-    fn take_events(&mut self) {
+    fn take_events(&mut self) -> Option<String> {
         let mut panels = false;
+        let mut tell = None;
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::Apps(apps) => {
@@ -783,6 +895,19 @@ impl Window {
                 }
                 Event::Files(turn, files) if turn == self.menu.turn => self.menu.add_files(files),
                 Event::Files(..) => {}
+                Event::Sound(s) => {
+                    let new = Flyout::of_sound(&s, &self.menu.apps);
+                    self.panels.show_flyout(&self.menu.skin, new);
+                }
+                Event::Network(n) => self.panels.show_flyout(&self.menu.skin, Flyout::of_network(&n)),
+                Event::Update(newer, news, now) => {
+                    self.menu.note = format!("whip {} is ready", newer.version);
+                    if now && let Err(e) = newer.run() {
+                        tell = Some(e.to_string());
+                    }
+                    (self.newer, self.news) = (Some(newer), (!now).then_some(news));
+                }
+                Event::Tell(text) => tell = Some(text),
                 Event::Tray => {
                     self.tray_changed = true;
                     panels = true;
@@ -803,6 +928,7 @@ impl Window {
         if self.visible {
             self.refresh();
         }
+        tell
     }
 }
 
@@ -1022,6 +1148,63 @@ pub fn pin_from_outside(what: &str, on: bool) -> Outcome<()> {
     Ok(())
 }
 
+/// What a flyout was told to do.
+pub fn act(act: Act) {
+    let done = match &act {
+        Act::Level(of, level) => sound::set_level(of.as_deref(), *level),
+        Act::Mute(of, on) => sound::mute(of.as_deref(), *on),
+        Act::Device(id) => sound::use_device(id),
+        Act::Join(to) => {
+            network::join(to);
+            Ok(())
+        }
+        Act::Open(what) => {
+            with(|w| w.panels.close_popup());
+            return open(what);
+        }
+        Act::Later => {
+            with(|w| w.panels.close_popup());
+            return;
+        }
+        Act::Update => {
+            with(|w| w.panels.close_popup());
+            if let Some(Some(Err(e))) = with(|w| w.newer.as_ref().map(update::Installer::run)) {
+                complain(&e.to_string());
+            }
+            return;
+        }
+    };
+    if let Err(e) = done {
+        complain(&e.message());
+    }
+    if !matches!(act, Act::Level(..)) {
+        with(|w| w.read_flyout());
+    }
+}
+
+/// Whose jump list to show: its ids, the likeliest first, and its program.
+pub struct AppOf {
+    pub ids: Vec<String>,
+    pub program: String,
+}
+
+pub fn app_of_window(window: isize) -> Option<AppOf> {
+    let hwnd = HWND(window as _);
+    let own = apps::id_of_window(hwnd);
+    let app = with(|w| apps::app_of(hwnd, &w.menu.apps).map(|a| (a.id.clone(), a.target.clone()))).flatten();
+    let program = app.as_ref().map(|a| a.1.clone()).filter(|t| !t.is_empty()).or_else(|| apps::program_of_window(hwnd));
+    let ids: Vec<String> = own.into_iter().chain(app.map(|a| a.0)).collect();
+    (!ids.is_empty()).then(|| AppOf { ids, program: program.unwrap_or_default() })
+}
+
+pub fn app_of_pin(i: usize) -> Option<AppOf> {
+    with(|w| {
+        let app = w.panels.app_of_pin(i, &w.menu.apps)?;
+        Some(AppOf { ids: vec![app.id.clone()], program: app.target.clone() })
+    })
+    .flatten()
+}
+
 /// That of issai if it is there.
 pub fn task_manager() {
     if issai::open(issai::Part::Tasks, "").is_err() {
@@ -1078,9 +1261,34 @@ fn perform(action: Action, how: How) -> Outcome<()> {
             }
             Command::Autostart => {
                 let on = !apps::starts_with_windows();
-                apps::start_with_windows(on)?;
+                let program = std::env::current_exe()?;
+                apps::start_with_windows(on.then_some(&*program))?;
                 let text =
                     if on { w!("whip now starts with Windows.") } else { w!("whip no longer starts with Windows.") };
+                unsafe { MessageBoxW(None, text, w!("whip"), MB_ICONINFORMATION) };
+                Ok(())
+            }
+            Command::Update => {
+                // Already there, from today's look.
+                match with(|w| w.newer.as_ref().map(update::Installer::run)).flatten() {
+                    Some(done) => done?,
+                    None => {
+                        with(|w| update_now(w.post.clone()));
+                    }
+                }
+                Ok(())
+            }
+            Command::Updates => {
+                let on = with(|w| {
+                    w.menu.config.updates = !w.menu.config.updates;
+                    let _ = w.menu.config.save();
+                    w.menu.config.updates
+                });
+                let text = if on == Some(true) {
+                    w!("whip now looks for updates once a day.")
+                } else {
+                    w!("whip no longer looks for updates by itself.")
+                };
                 unsafe { MessageBoxW(None, text, w!("whip"), MB_ICONINFORMATION) };
                 Ok(())
             }
@@ -1329,6 +1537,7 @@ pub fn panel_action(action: &str) {
         "notifications" => winkey::combine(&[VK_LWIN], VK_A, 1),
         "language" => winkey::combine(&[VK_LWIN], VK_SPACE, 1),
         "next-skin" => key_skin(),
+        "tasks" => task_manager(),
         _ => {
             if let Some(n) = action.strip_prefix("desktop:").and_then(|n| n.parse().ok()) {
                 desktops::go_to(n);
@@ -1375,11 +1584,14 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             _ => show(),
         },
         WM_EVENT => {
-            with(Window::take_events);
+            if let Some(Some(text)) = with(Window::take_events) {
+                unsafe { MessageBoxW(None, &HSTRING::from(text), w!("whip"), MB_ICONINFORMATION | MB_SETFOREGROUND) };
+            }
         }
         WM_TIMER if wparam.0 == PANEL_TIMER => {
             with(Window::panel_tick);
         }
+        WM_READY => return LRESULT(with(|_| ()).is_some() as isize),
         WM_TIMER if wparam.0 == WATCH_TIMER => {
             with(|w| {
                 w.panels.watch(&w.menu.skin);

@@ -23,12 +23,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 use crate::apps::{self, App, Picture};
+use crate::flyout::{self, Act, Flyout};
+use crate::meter::Meter;
 use crate::paint::{Painter, Task, View, cells, slots};
 use crate::pins::Pins;
 use crate::skin::{Align, Element, Fill, Kind, Skin};
 use crate::tray::{self, Icon};
 use crate::window::{self, WM_MOUSELEAVE, clock, track_leaving, transfer, with};
-use crate::{desktops, issai, takeover};
+use crate::{desktops, issai, jumps, takeover};
 
 const CLASS: PCWSTR = w!("whip-panel");
 /// One line at the edge of the screen that brings a hidden panel back.
@@ -113,6 +115,8 @@ enum Inside {
     Tray(String),
     Window(isize),
     Close(isize),
+    /// Of a flyout, and only while the button is let go.
+    Act(Act),
 }
 
 #[derive(Clone, PartialEq)]
@@ -120,6 +124,7 @@ enum What {
     Tip(String),
     Previews(Vec<Task>),
     Drawer,
+    Flyout(Flyout),
 }
 
 struct Popup {
@@ -137,6 +142,8 @@ struct Popup {
     /// The window of the preview the mouse is on, and since when.
     on: Option<(isize, Instant)>,
     peeking: Option<isize>,
+    /// The slider that is being moved.
+    grabbed: Option<usize>,
     thumbnails: Vec<isize>,
     pictures: HashMap<String, u64>,
 }
@@ -178,6 +185,9 @@ pub struct Panels {
     moved: bool,
     /// Counts the icons that were read.
     pictures: usize,
+    pub meter: Meter,
+    /// The flyout that is open or on its way, and where it goes.
+    wants: Option<(flyout::About, usize, Hit)>,
     /// What was painted last.
     painted: Option<Seen>,
 }
@@ -200,6 +210,8 @@ struct Seen {
     drawer: bool,
     dragging: bool,
     pictures: usize,
+    busy: Vec<f32>,
+    memory: f32,
 }
 
 pub fn register() -> Result<()> {
@@ -345,10 +357,18 @@ impl Panels {
     /// Nothing of a panel is to be seen where a window fills the screen.
     fn cover(&mut self) {
         let front = unsafe { GetForegroundWindow() };
+        let mut open: Vec<HWND> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut open as *mut _ as isize)) };
+        let hides = self.hides;
         for p in &mut self.list {
-            let covered = fills(front, &p.screen);
+            // Also a film on one screen while something is done on another.
+            let on = |h: HWND| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize == p.screen.monitor;
+            let first = open.iter().copied().find(|&h| on(h) && !unsafe { IsIconic(h) }.as_bool() && is_task(h));
+            let covered = fills(front, &p.screen) || first.is_some_and(|h| fills(h, &p.screen));
             if covered != p.covered || !unsafe { IsWindowVisible(p.edge) }.as_bool() && !covered {
                 p.covered = covered;
+                // Nothing else brings back one that is always there.
+                p.wanted |= !covered && !hides;
                 let r = p.screen.rect;
                 let flags = SWP_NOACTIVATE | if covered { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW };
                 unsafe {
@@ -419,6 +439,14 @@ impl Panels {
         self.icons.iter().filter(|i| i.promoted == promoted).map(Icon::key).collect()
     }
 
+    /// The app of what is pinned at a place.
+    pub fn app_of_pin<'a>(&self, i: usize, apps: &'a [App]) -> Option<&'a App> {
+        let (item, name, target) = (self.pins.items.get(i)?, self.names.get(i)?, self.targets.get(i)?);
+        let id = item.strip_prefix(r"shell:AppsFolder\");
+        let by_name = |a: &&App| id.map_or(a.title.eq_ignore_ascii_case(name), |id| a.id == id);
+        apps.iter().find(by_name).or_else(|| apps.iter().find(|a| !target.is_empty() && a.program() == *target))
+    }
+
     fn drawer_open(&self) -> bool {
         self.popup.as_ref().is_some_and(|p| p.what == Some(What::Drawer))
     }
@@ -442,11 +470,14 @@ impl Panels {
             drawer,
             dragging: self.dragged.is_some(),
             pictures: self.pictures,
+            busy: self.meter.past.iter().copied().collect(),
+            memory: self.meter.memory,
         };
         if self.painted.as_ref() == Some(&seen) {
             return;
         }
         self.painted = Some(seen);
+        let busy: Vec<f32> = self.meter.past.iter().copied().collect();
         let on_popup = self.popup.as_ref().map_or(usize::MAX, |p| p.panel);
         let mut places = Vec::new();
         for (n, p) in self.list.iter_mut().enumerate().filter(|(_, p)| p.there > 0.0) {
@@ -468,6 +499,8 @@ impl Panels {
                 drawer_open: drawer && on_popup == n,
                 language: &self.language,
                 dragging: self.dragged.is_some(),
+                busy: &busy,
+                memory: self.meter.memory,
                 ..Default::default()
             };
             let (w, h) = (p.rect.right - p.rect.left, p.rect.bottom - p.rect.top);
@@ -556,10 +589,98 @@ impl Panels {
         if self.popup.as_ref().is_some_and(closed) {
             self.refresh(skin);
         }
+        self.close_if_left();
         self.follow(skin);
     }
 
     // ---- tips, previews and the drawer
+
+    /// The drawer or a flyout, which stay until something else is clicked.
+    fn stays_open(&self) -> bool {
+        self.popup.as_ref().is_some_and(|p| matches!(p.what, Some(What::Drawer | What::Flyout(_))))
+    }
+
+    /// Which flyout something opens.
+    fn flyout_of(&self, hit: &Hit) -> Option<flyout::About> {
+        match hit {
+            Hit::Action(a) if a == "volume" => Some(flyout::About::Sound),
+            Hit::Action(a) if a == "network" => Some(flyout::About::Network),
+            Hit::Tray(key) => self.icons.iter().find(|i| i.key() == *key)?.about(),
+            _ => None,
+        }
+    }
+
+    /// Opens one as soon as it was read, or closes it. True if it has to be read.
+    pub fn toggle_flyout(&mut self, about: flyout::About, panel: usize, over: Hit) -> bool {
+        let was = self.wants.take().is_some_and(|w| w.0 == about);
+        self.close_popup();
+        if !was {
+            self.quiet = true;
+            self.wants = Some((about, panel, over));
+        }
+        !was
+    }
+
+    pub fn flyout_about(&self) -> Option<flyout::About> {
+        let grabbed = self.popup.as_ref().is_some_and(|p| p.grabbed.is_some());
+        self.wants.as_ref().filter(|_| !grabbed).map(|w| w.0)
+    }
+
+    /// It was read.
+    pub fn show_flyout(&mut self, skin: &Skin, new: Flyout) {
+        let Some((about, panel, over)) = self.wants.clone() else { return };
+        let what = What::Flyout(new);
+        let Some(popup) = self.popup.as_ref().filter(|p| p.grabbed.is_none()) else { return };
+        if !matches!(&what, What::Flyout(f) if f.about == about) || popup.what.as_ref() == Some(&what) {
+            return;
+        }
+        let mouse = popup.mouse;
+        self.open_popup(skin, panel, what, &over);
+        if let Some(p) = &mut self.popup {
+            p.mouse = mouse;
+        }
+        self.wants = Some((about, panel, over));
+        self.paint_popup(skin);
+    }
+
+    /// Opens one by itself over the start button, if a panel is there and nothing else is open.
+    pub fn announce(&mut self, skin: &Skin, new: Flyout) -> bool {
+        let Some(panel) = self.list.iter().position(|p| p.there == 1.0) else { return false };
+        if self.stays_open() || self.busy || self.menu_on.is_some() {
+            return false;
+        }
+        self.wants = Some((new.about, panel, Hit::Action("menu".into())));
+        self.show_flyout(skin, new);
+        true
+    }
+
+    /// Moves the slider that was taken to where the mouse is.
+    fn slide_level(&mut self, skin: &Skin) -> Option<Act> {
+        let popup = self.popup.as_mut()?;
+        let (row, x) = (popup.grabbed?, popup.mouse?.0);
+        let Some(What::Flyout(f)) = &mut popup.what else { return None };
+        let act = f.slide(row, x)?;
+        let frame = popup.elements.first().cloned()?;
+        popup.elements = [frame].into_iter().chain(f.elements(&skin.panel.as_ref()?.popup)).collect();
+        self.paint_popup(skin);
+        Some(act)
+    }
+
+    /// Clicks elsewhere close what stays open.
+    fn close_if_left(&mut self) {
+        let pressed = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0 as i32) } != 0;
+        // Both are asked, as each forgets about clicks once it was.
+        let (left, right) = (pressed(VK_LBUTTON), pressed(VK_RBUTTON));
+        if !self.stays_open() || !(left || right) {
+            return;
+        }
+        let mut mouse = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut mouse) };
+        let on_popup = self.popup.as_ref().is_some_and(|p| p.grabbed.is_some() || inside(&p.rect, mouse));
+        if !on_popup && !self.list.iter().any(|p| inside(&p.rect, mouse)) {
+            self.close_popup();
+        }
+    }
 
     /// What there is to tell about something.
     fn about(&self, hit: &Hit) -> Option<What> {
@@ -572,6 +693,7 @@ impl Panels {
             ..t.clone()
         };
         match hit {
+            Hit::Action(a) if a == "tasks" => Some(What::Tip(self.meter.about())),
             Hit::Window(w, _) => {
                 self.tasks.iter().find(|t| t.0.window == *w).map(|t| What::Previews(vec![shown(&t.0)]))
             }
@@ -590,7 +712,7 @@ impl Panels {
     /// Tips and previews go where the mouse goes.
     fn follow(&mut self, skin: &Skin) {
         let pulls = self.dragged.is_some() || self.pulled.is_some();
-        if self.drawer_open() || self.busy || pulls || self.menu_on.is_some() {
+        if self.stays_open() || self.busy || pulls || self.menu_on.is_some() {
             return;
         }
         let Some(popup) = &mut self.popup else { return };
@@ -643,6 +765,7 @@ impl Panels {
     }
 
     pub fn close_popup(&mut self) {
+        self.wants = None;
         if let Some(p) = &mut self.popup {
             p.close();
         }
@@ -679,7 +802,7 @@ impl Panels {
         let drawer = self.keys(false).len();
         let Some(p) = self.list.get(panel) else { return };
         let anchor = p.on_screen(&anchor);
-        let (scale, screen, top) = (p.scale, p.screen.rect, p.rect.top);
+        let (scale, screen, bar, top) = (p.scale, p.screen.rect, p.rect, p.rect.top);
         let Some(popup) = &mut self.popup else { return };
         popup.clear();
         let high = style.size * 1.9;
@@ -732,12 +855,18 @@ impl Panels {
                 inner.rect = [7.0, 7.0, columns * style.row, rows * style.row];
                 [columns * style.row + 14.0, rows * style.row + 14.0]
             }
+            What::Flyout(f) => {
+                more = f.elements(&style);
+                f.size()
+            }
         };
         frame.rect = [0.0, 0.0, size[0], size[1]];
         popup.elements = vec![frame];
         popup.elements.extend(if more.is_empty() { vec![inner] } else { more });
         let [w, h] = size.map(|s| (s * scale).round() as i32);
-        let x = ((anchor.left + anchor.right - w) / 2).clamp(screen.left, (screen.right - w).max(screen.left));
+        // Not past the ends of the panel, unless it is wider than that.
+        let ends = if w <= bar.right - bar.left { bar } else { screen };
+        let x = ((anchor.left + anchor.right - w) / 2).clamp(ends.left, (ends.right - w).max(ends.left));
         let y = top - h - (3.0 * scale) as i32;
         popup.rect = RECT { left: x, top: y, right: x + w, bottom: y + h };
         popup.panel = panel;
@@ -909,6 +1038,7 @@ impl Panels {
                 let at = rects.iter().position(|[l, t, w, h]| x >= *l && x < l + w && y >= *t && y < t + h)?;
                 Some(Inside::Tray(keys[at].clone()))
             }
+            Some(What::Flyout(f)) => f.act_at(x, y).map(Inside::Act),
             Some(What::Previews(_)) => {
                 let window = p.window_at(x, y)?;
                 let close = p.elements.iter().any(|e| e.action == "close" && e.contains(x, y));
@@ -1096,6 +1226,7 @@ impl Popup {
             left: Instant::now(),
             on: None,
             peeking: None,
+            grabbed: None,
             thumbnails: vec![],
             pictures: HashMap::new(),
         })
@@ -1114,7 +1245,7 @@ impl Popup {
             let _ = unsafe { DwmUnregisterThumbnail(t) };
         }
         self.peek(None);
-        (self.mouse, self.on) = (None, None);
+        (self.mouse, self.on, self.grabbed) = (None, None, None);
     }
 
     fn peek(&mut self, window: Option<isize>) {
@@ -1321,10 +1452,21 @@ pub fn switch_to(window: isize, active: bool) {
 
 /// What a right click offers. `None` if nothing was chosen.
 pub fn choose(owner: HWND, entries: &[(usize, PCWSTR)]) -> Option<usize> {
+    let text = |t: &PCWSTR| unsafe { t.to_hstring() };
+    choose_from(owner, &entries.iter().map(|(id, t)| (*id, text(t))).collect::<Vec<_>>())
+}
+
+/// An id of 0 is a heading, or a line if it has no text.
+fn choose_from(owner: HWND, entries: &[(usize, HSTRING)]) -> Option<usize> {
     unsafe {
         let menu = CreatePopupMenu().ok()?;
-        for &(id, text) in entries {
-            let _ = AppendMenuW(menu, MF_STRING, id, text);
+        for (id, text) in entries {
+            let kind = match id {
+                0 if text.is_empty() => MF_SEPARATOR,
+                0 => MF_STRING | MF_GRAYED,
+                _ => MF_STRING,
+            };
+            let _ = AppendMenuW(menu, kind, *id, text);
         }
         let mut at = POINT::default();
         let _ = GetCursorPos(&mut at);
@@ -1337,6 +1479,50 @@ pub fn choose(owner: HWND, entries: &[(usize, PCWSTR)]) -> Option<usize> {
         let _ = DestroyMenu(menu);
         (chosen != 0).then_some(chosen)
     }
+}
+
+/// The jump list of an app above the other entries. What is chosen of it is opened here.
+fn choose_with_jumps(owner: HWND, app: Option<window::AppOf>, entries: &[(usize, PCWSTR)]) -> Option<usize> {
+    const RECENT: usize = 100;
+    const TASKS: usize = 200;
+    let lists = app.as_ref().map(|a| {
+        let all = a.ids.iter().map(|id| jumps::of(id));
+        all.into_iter().find(|j| !j.recent.is_empty() || !j.tasks.is_empty()).unwrap_or_default()
+    });
+    let lists = lists.unwrap_or_default();
+    let mut out = Vec::new();
+    for (from, name, list) in [(RECENT, "Recent", &lists.recent), (TASKS, "Tasks", &lists.tasks)] {
+        if !list.is_empty() {
+            out.push((0, HSTRING::from(name)));
+            out.extend(
+                list.iter().take(TASKS - RECENT).enumerate().map(|(i, j)| (from + i, HSTRING::from(short(&j.title)))),
+            );
+            out.push((0, HSTRING::new()));
+        }
+    }
+    out.extend(entries.iter().map(|(id, t)| (*id, unsafe { t.to_hstring() })));
+    let chosen = choose_from(owner, &out)?;
+    let list = match chosen {
+        RECENT..TASKS => lists.recent.get(chosen - RECENT),
+        TASKS..300 => lists.tasks.get(chosen - TASKS),
+        _ => return Some(chosen),
+    };
+    if let Some(Err(e)) = list.map(|j| jumps::open(j, &app.map(|a| a.program).unwrap_or_default())) {
+        window::complain(&e.message());
+    }
+    None
+}
+
+/// Fits into a menu, where a & would underline the next letter.
+fn short(title: &str) -> String {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    const MOST: usize = 50;
+    let cut = if title.chars().count() > MOST {
+        title.chars().take(MOST - 1).chain(['\u{2026}']).collect()
+    } else {
+        title.to_string()
+    };
+    cut.replace('&', "&&")
 }
 
 /// The icon of a window, of the app it belongs to, or of its program.
@@ -1397,7 +1583,7 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
                 entries.insert(last, (PIN, w!("Pin to the panel")));
             }
             let to = HWND(window as _);
-            match choose(hwnd, &entries) {
+            match choose_with_jumps(hwnd, window::app_of_window(window), &entries) {
                 Some(PIN) => window::pin(&pin.unwrap_or_default(), true),
                 Some(ABOUT) => {
                     let mut process = 0;
@@ -1423,7 +1609,7 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
             if !windows.is_empty() {
                 entries.push((3, if windows.len() == 1 { w!("Close") } else { w!("Close all windows") }));
             }
-            match choose(hwnd, &entries) {
+            match choose_with_jumps(hwnd, window::app_of_pin(i), &entries) {
                 Some(1) => window::open(&file),
                 Some(2) => window::pin(&file, false),
                 Some(3) => {
@@ -1456,6 +1642,10 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
 }
 
 fn click(n: usize, hit: Hit) {
+    if let Some(Some(about)) = with(|w| w.panels.flyout_of(&hit)) {
+        with(|w| w.toggle_flyout(about, n, hit));
+        return;
+    }
     match hit {
         Hit::Action(a) if a == "drawer" => {
             with(|w| w.panels.toggle_drawer(&w.menu.skin, n));
@@ -1537,10 +1727,14 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let hit = point(at, true);
-            if !matches!(&hit, Some((_, Hit::Action(a))) if a == "drawer") {
+            // Those close what they opened when they are let go.
+            let opens =
+                |h: &Hit| *h == Hit::Action("drawer".into()) || with(|w| w.panels.flyout_of(h)).flatten().is_some();
+            if !hit.as_ref().is_some_and(|h| opens(&h.1)) {
                 with(|w| w.panels.hush());
             }
             match hit {
+                Some((_, ref h @ Hit::Tray(_))) if opens(h) => {}
                 Some((_, Hit::Tray(key))) => tell(&key, msg),
                 Some((_, Hit::Window(window, _))) => {
                     with(|w| (w.panels.dragged, w.panels.moved) = (Some(window), false));
@@ -1582,9 +1776,25 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                 (Some((n, Hit::Window(window, active))), Some(d)) if window == d => {
                     click(n, Hit::Window(window, active));
                 }
-                (Some((_, Hit::Tray(key))), None) => tell(&key, WM_LBUTTONUP),
+                (Some((_, Hit::Tray(key))), None)
+                    if with(|w| w.panels.flyout_of(&Hit::Tray(key.clone()))).flatten().is_none() =>
+                {
+                    tell(&key, WM_LBUTTONUP);
+                }
                 (Some((n, hit)), None) => click(n, hit),
                 _ => {}
+            }
+        }
+        // Louder and quieter over the icon.
+        WM_MOUSEWHEEL => {
+            let by = (wparam.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32 * 0.02;
+            let on = with(|w| {
+                let n = w.panels.list.iter().position(|p| p.hwnd == hwnd)?;
+                w.panels.flyout_of(&w.panels.hit(n))
+            });
+            if on.flatten() == Some(flyout::About::Sound) {
+                let _ = crate::sound::change(by);
+                with(|w| w.read_flyout());
             }
         }
         // Another window of the same.
@@ -1646,14 +1856,50 @@ extern "system" fn popup_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             if let Some(Inside::Tray(key)) = point(at, wparam.0 & 1 != 0) {
                 tell(&key, msg);
             }
+            if let Some(Some(act)) = with(|w| w.panels.slide_level(&w.menu.skin)) {
+                window::act(act);
+            }
             track_leaving(hwnd);
         }
         WM_MOUSELEAVE if NO_MOUSE.get() && wparam.0 == 0 => {}
         WM_MOUSELEAVE => {
             point(None, false);
         }
+        WM_CAPTURECHANGED => {
+            with(|w| w.panels.popup.as_mut().map(|p| p.grabbed = None));
+        }
+        WM_LBUTTONUP if with(|w| w.panels.popup.as_mut()?.grabbed.take()).flatten().is_some() => {
+            let _ = unsafe { ReleaseCapture() };
+        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP => {
-            match (point(at, msg == WM_LBUTTONDOWN), msg) {
+            let hit = point(at, msg == WM_LBUTTONDOWN);
+            if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+                let took = with(|w| {
+                    let p = w.panels.popup.as_mut()?;
+                    let (x, y) = p.mouse?;
+                    let Some(What::Flyout(f)) = &p.what else { return None };
+                    p.grabbed = f.slider_at(x, y);
+                    p.grabbed?;
+                    w.panels.slide_level(&w.menu.skin)
+                });
+                if let Some(Some(act)) = took {
+                    unsafe { SetCapture(hwnd) };
+                    window::act(act);
+                }
+            }
+            let of_drawer = |key: &str| with(|w| w.panels.flyout_of(&Hit::Tray(key.into()))).flatten();
+            match (hit, msg) {
+                (Some(Inside::Act(act)), WM_LBUTTONUP) => window::act(act),
+                (Some(Inside::Act(_)), _) => {}
+                (Some(Inside::Tray(key)), WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) if of_drawer(&key).is_some() => {}
+                (Some(Inside::Tray(key)), WM_LBUTTONUP) if of_drawer(&key).is_some() => {
+                    let about = of_drawer(&key);
+                    with(|w| {
+                        let n = w.panels.popup.as_ref()?.panel;
+                        w.toggle_flyout(about?, n, Hit::Action("drawer".into()));
+                        Some(())
+                    });
+                }
                 (Some(Inside::Tray(key)), _) if msg != WM_MBUTTONUP => tell(&key, msg),
                 (Some(Inside::Window(window)), WM_LBUTTONUP) => {
                     // First, so that the others do not come back in between.

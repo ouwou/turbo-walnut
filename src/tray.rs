@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 use crate::apps::{self, Picture};
+use crate::flyout::About;
 use crate::takeover::main_bar;
 
 const SIGNATURE: u32 = 0x3475_3423;
@@ -48,6 +49,15 @@ pub struct Icon {
 impl Icon {
     pub fn key(&self) -> String {
         format!("tray:{}:{}", self.window, self.id)
+    }
+
+    /// Those of Windows that whip has something of its own for.
+    pub fn about(&self) -> Option<About> {
+        match self.guid.map(|g| u32::from_le_bytes([g[0], g[1], g[2], g[3]])) {
+            Some(0x7820_ae73) => Some(About::Sound),
+            Some(0x7820_ae74) => Some(About::Network),
+            _ => None,
+        }
     }
 }
 
@@ -333,6 +343,11 @@ unsafe fn read_toolbar(bar: HWND, promoted: bool, out: &mut Vec<Icon>) -> Option
                 if !read(long(&button, 16), &mut data) {
                     continue;
                 }
+                // Only those of Windows itself, as the place is not documented.
+                const GUID_AT: usize = 1092;
+                const WINDOWS: [u8; 7] = [0x78, 0xe3, 0x23, 0x29, 0x42, 0x82, 0xc1];
+                let mut guid = [0u8; 16];
+                read(long(&button, 16) + GUID_AT, &mut guid);
                 let blank = [0u8; 2];
                 let _ = WriteProcessMemory(explorer, memory, blank.as_ptr().cast(), 2, None);
                 ask(TEXT, number(&button, 4) as usize, memory as usize);
@@ -344,7 +359,7 @@ unsafe fn read_toolbar(bar: HWND, promoted: bool, out: &mut Vec<Icon>) -> Option
                 out.push(Icon {
                     window: long(&data, 0) as isize,
                     id: number(&data, 8),
-                    guid: None,
+                    guid: (guid[3..10] == WINDOWS).then_some(guid),
                     callback: number(&data, 12),
                     version: number(&data, 20),
                     tip: String::from_utf16_lossy(&units),
@@ -374,6 +389,7 @@ pub fn compare_with_explorer() -> bool {
                 Some(i) => {
                     changed |= s.icons[i].promoted != t.promoted;
                     s.icons[i].promoted = t.promoted;
+                    s.icons[i].guid = s.icons[i].guid.or(t.guid);
                 }
                 None => {
                     s.serial += 1;

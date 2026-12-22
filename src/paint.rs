@@ -50,6 +50,9 @@ pub struct View<'a> {
     pub language: &'a str,
     /// A window is being dragged, and can be dropped on a desktop.
     pub dragging: bool,
+    /// How busy the processor was, from 0 to 1, the newest last, and how full the memory is.
+    pub busy: &'a [f32],
+    pub memory: f32,
 }
 
 impl Default for View<'_> {
@@ -76,6 +79,8 @@ impl Default for View<'_> {
             drawer_open: false,
             language: "",
             dragging: false,
+            busy: &[],
+            memory: 0.0,
         }
     }
 }
@@ -288,6 +293,8 @@ impl Painter {
                         .replace("{month}", view.now.month)
                         .replace("{weekday}", view.now.weekday)
                         .replace("{language}", view.language)
+                        .replace("{cpu}", &format!("{:.0}", view.busy.last().unwrap_or(&0.0) * 100.0))
+                        .replace("{memory}", &format!("{:.0}", view.memory * 100.0))
                         .replace("{skin}", &skin.name)
                         .replace("{note}", view.note)
                         .replace("{count}", &view.items.len().to_string());
@@ -296,6 +303,7 @@ impl Painter {
                     self.text(&layout, e.rect[0], e.rect[1], self.color(skin, color, e.opacity)?)?;
                 }
                 Kind::Clock => self.clock(skin, e, view)?,
+                Kind::Meter => self.meter(skin, e, view)?,
                 Kind::Search => self.search(skin, e, view)?,
                 Kind::List => self.list(skin, e, view)?,
                 Kind::Visualizer => self.visualizer(skin, e, view)?,
@@ -393,6 +401,26 @@ impl Painter {
             self.target.DrawLine(at(hour, -0.1), at(hour, 0.48), &color, 2.4, None);
             self.target.DrawLine(at(minute, -0.1), at(minute, 0.74), &color, 1.5, None);
             self.target.SetAntialiasMode(before);
+            Ok(())
+        }
+    }
+
+    unsafe fn meter(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            let edge = if e.bevel.is_some() { e.bevel_width } else { 0.0 } + 1.0;
+            let [x, y, w, h] = [e.rect[0] + edge, e.rect[1] + edge, e.rect[2] - edge * 2.0, e.rect[3] - edge * 2.0];
+            let bars = e.bars.clamp(1, 60);
+            let step = w / bars as f32;
+            let brush = self.color(skin, e.color.as_deref(), e.opacity)?;
+            for (n, busy) in view.busy.iter().rev().take(bars).enumerate() {
+                let high = (busy * h).max(1.0);
+                let left = x + w - (n + 1) as f32 * step;
+                self.target.FillRectangle(&area([left, y + h - high, (step - e.gap).max(1.0), high]), &brush);
+            }
+            if view.memory > 0.0 {
+                let line = self.color(skin, e.dim.as_deref().or(e.color.as_deref()), e.opacity)?;
+                self.target.FillRectangle(&area([x, y + (1.0 - view.memory) * (h - 1.5), w, 1.5]), &line);
+            }
             Ok(())
         }
     }

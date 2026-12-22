@@ -1,0 +1,43 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 tests it, builds it and releases it. Every whip then offers it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # Leaves the build machine's folders out. Replaces the flags in .cargo/config.toml.
+      RUSTFLAGS: >-
+        -C target-feature=+crt-static
+        --remap-path-prefix=${{ github.workspace }}=whip
+        --remap-path-prefix=C:\Users\runneradmin\.cargo=cargo
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the version
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME does not match version $version" }
+      - run: rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - run: Copy-Item target\release\whip.exe whip-setup.exe
+      - name: Take what is new out of CHANGELOG.md
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $all = Get-Content CHANGELOG.md -Raw -Encoding utf8
+          $part = [regex]::Match($all, "(?ms)^## $([regex]::Escape($version))\s*?\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
+          if (!$part) { throw "CHANGELOG.md says nothing about $version" }
+          Set-Content notes.md $part -Encoding utf8
+      # Only seen once the setup is in it, so nobody is offered half a release.
+      - run: gh release create $env:GITHUB_REF_NAME whip-setup.exe --title $env:GITHUB_REF_NAME --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

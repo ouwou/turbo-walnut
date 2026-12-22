@@ -45,7 +45,7 @@ Whatever no element covers is not part of the window, so it can have any shape.
 | `visualizer` | `fill`, `bars` (up to 64), `gap`, `block` (height of LED blocks), `peak` |
 
 Types are `shape`, `image`, `text`, `button`, `search`, `list`, `clock` and `visualizer`, and in the
-panel also `windows`, `pinned` and `tray`.
+panel also `windows`, `pinned`, `tray` and `meter`.
 
 - Texts can have `{time}`, `{date}`, `{day}`, `{month}`, `{skin}`, `{count}` and `{note}` in them.
 - Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. A list of colors is a gradient.
@@ -58,7 +58,7 @@ With a `[panel]`, a skin takes the place of the taskbar too. Without one, the ta
 
 ```toml
 [panel]
-size = [944, 82]           # a width of 0 is that of the screen
+size = [1210, 82]          # a width of 0 is that of the screen
 
 [[panel.element]]
 type = "windows"
@@ -79,9 +79,12 @@ icon = 18
 - `windows` are the open ones: `selected` is the active one, `dim` a minimized one, and `mark` one
   that wants attention. `pinned` is what is pinned to the taskbar.
 - `tray` has the icons of running programs, in cells of the size `row`, in as many rows as fit.
-- `action` can also be `menu`, `drawer` (the other icons), `calendar`, `notifications`, `language`,
+- `meter` shows how busy the processor was, a bar for each second: `bars` (up to 60), `gap`, their
+  `color`, and `dim` for the line that says how full the memory is.
+- `action` can also be `tasks` (the Task Manager), `volume`, `network`, `menu`, `drawer` (the other icons), `calendar`, `notifications`, `language`,
   or `desktop:1` and so on. The button of the desktop that is shown gets `selected` and
   `selected_color`, and windows can be dropped on it.
-- Texts can also have `{language}` and `{weekday}` in them.
+- Texts can also have `{language}`, `{weekday}`, `{cpu}` and `{memory}` in them, the last two in percent.
+- `popup` is also how the volume and the network look, with rows of the height `row`.
 
 `whip --shot-panel NAME out.png` draws it into a file.

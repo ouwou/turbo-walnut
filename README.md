@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" align="right" alt="">
+
 # Turbo Walnut
 
 A start menu and taskbar for Windows that look however you want.

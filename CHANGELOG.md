@@ -1,5 +1,8 @@
 # What is new
 
+## 0.2.1
+- A walnut for an icon
+
 ## 0.2.0
 - The first release as Turbo Walnut
 - Updates itself: a click on "Update now", or type "check for updates"

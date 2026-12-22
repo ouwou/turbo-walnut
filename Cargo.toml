@@ -1,6 +1,6 @@
 [package]
 name = "turbo-walnut"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "A skinnable start menu and taskbar for Windows"
 license = "MIT"

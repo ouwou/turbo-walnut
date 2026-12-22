@@ -14,6 +14,7 @@ use crate::pages::PAGES;
 use crate::rank::{Name, Typed, fit};
 use crate::running;
 use crate::skin;
+use crate::store;
 
 const MOST_APPS: usize = 40;
 const MOST_FILES: usize = 12;
@@ -158,8 +159,7 @@ const ONCE: u64 = 60;
 
 impl Memory {
     pub fn load() -> Self {
-        let text = std::fs::read_to_string(crate::home().join("learned.toml")).unwrap_or_default();
-        let mut memory: Self = toml::from_str(&text).unwrap_or_default();
+        let mut memory: Self = store::load(&crate::home().join("learned.toml"));
         // Written before it was known which files are private.
         if !memory.files_are_public {
             memory.files_are_public = true;
@@ -173,10 +173,7 @@ impl Memory {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let path = crate::home().join("learned.toml");
-        let new = path.with_extension("new");
-        std::fs::write(&new, toml::to_string(self).map_err(std::io::Error::other)?)?;
-        std::fs::rename(new, path)
+        store::save(&crate::home().join("learned.toml"), self)
     }
 
     pub fn picked(&mut self, typed: &str, item: &Item, now: u64) {

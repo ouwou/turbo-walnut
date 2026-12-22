@@ -795,9 +795,9 @@ impl Panels {
         }
         let mouse = popup.mouse;
         self.open_popup(skin, panel, what, &over);
-        if let Some(p) = &mut self.popup {
-            p.mouse = mouse;
-        }
+        // What it belongs to may be gone.
+        let Some(p) = self.popup.as_mut().filter(|p| p.what.is_some()) else { return };
+        p.mouse = mouse;
         self.wants = Some((about, panel, over));
         self.paint_popup(skin);
     }
@@ -1720,8 +1720,9 @@ impl Popup {
 
     fn window_at(&self, x: f32, y: f32) -> Option<isize> {
         let Some(What::Previews(tasks, _)) = &self.what else { return None };
-        // The first one is the frame.
-        let on = self.elements.iter().skip(1).filter(|e| e.kind == Kind::Shape).position(|e| e.contains(x, y))?;
+        // The first one is the frame, and the last ones may be a slider.
+        let shown = self.elements.iter().skip(1).filter(|e| e.kind == Kind::Shape).take(self.fitting);
+        let on = shown.into_iter().position(|e| e.contains(x, y))?;
         tasks.get(on).map(|t| t.window)
     }
 

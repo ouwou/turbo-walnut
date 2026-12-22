@@ -16,10 +16,13 @@
 - The wheel turns the slider it is over
 - The output of your own commands on the panel
 - "Share this skin" makes a file of it, and opening a .walnut file adds the skin in it
-- Comments in config.toml stay when settings are saved. With a mistake in it, Turbo Walnut says where and leaves
-  the file alone, instead of starting over with its own settings
+- What you write into config.toml stays, comments and all. With a mistake in it, Turbo Walnut says where and
+  leaves the file alone, instead of starting over with its own settings
+- Settings survive a power cut while they are saved, and damaged files are kept as .bad
+- Skins from others are tried out before they are used, and refused if they could hang the panel
 - Needs less of the processor while nothing happens
 - Needs 4 to 11 MB less memory once the menu was open, depending on the skin
+- Maximized windows still end above the panel after Explorer was started again
 - The panel comes back when all screens were gone for a moment, such as after sleep
 - Only one process watches over the taskbar, however often it comes and goes
 

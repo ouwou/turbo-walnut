@@ -263,8 +263,7 @@ struct Own {
 
 impl Own {
     fn load() -> Self {
-        let text = std::fs::read_to_string(crate::home().join("tray.toml")).unwrap_or_default();
-        toml::from_str(&text).unwrap_or_default()
+        crate::store::load(&crate::home().join("tray.toml"))
     }
 
     fn beside(&self, name: &String) -> Option<bool> {
@@ -283,15 +282,12 @@ impl Own {
 
 /// Moves one beside the clock, or into the drawer, for good.
 pub fn put_beside_clock(key: &str, beside: bool) {
-    let text = state(|s| {
+    state(|s| {
         let name = s.icons.iter().find(|i| i.key() == key).map(|i| i.name.clone()).filter(|n| !n.is_empty())?;
         let own = s.own.get_or_insert_with(Own::load);
         own.put(&name, beside);
-        toml::to_string(own).ok()
+        crate::store::save(&crate::home().join("tray.toml"), own).ok()
     });
-    if let Some(text) = text {
-        let _ = std::fs::write(crate::home().join("tray.toml"), text);
-    }
 }
 
 pub fn marks() -> HashMap<isize, Mark> {

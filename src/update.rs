@@ -113,6 +113,8 @@ fn folder() -> PathBuf {
 /// What an update before left.
 pub fn clean() {
     let _ = fs::remove_dir_all(folder());
+    // Only goes if nothing else is in it.
+    let _ = folder().parent().map(fs::remove_dir);
 }
 
 pub fn download(release: &Release) -> Outcome<Installer> {

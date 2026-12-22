@@ -34,7 +34,13 @@ pub fn read() -> Vec<Light> {
     if let Some(level) = Laptop::open().and_then(|l| l.level()) {
         out.push((BUILT_IN, level));
     }
-    let known = screens().into_iter().filter_map(|id| Some((id, Outside::open(id)?.range()?.level())));
+    let known = screens().into_iter().filter_map(|id| {
+        Some((id, {
+            let screen = Outside::open(id)?;
+            // Some do not always hear it the first time.
+            screen.range().or_else(|| screen.range())?.level()
+        }))
+    });
     out.extend(known);
     let many = out.len() > 1;
     let name = |n: usize| if many { format!("Brightness {}", n + 1) } else { "Brightness".into() };

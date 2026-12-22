@@ -60,7 +60,12 @@ fn takes_number(key: VIRTUAL_KEY, up: bool) -> bool {
         }
         return held;
     }
-    if !NUMBERS.load(Ordering::Relaxed) || !down(&[VK_LWIN, VK_RWIN]) || down(&[VK_CONTROL, VK_MENU]) {
+    let windows = down(&[VK_LWIN, VK_RWIN]);
+    if !windows {
+        // It went up while nobody could hear it, such as when Windows asked for an administrator.
+        HELD.set(VIRTUAL_KEY(0));
+    }
+    if !NUMBERS.load(Ordering::Relaxed) || !windows || down(&[VK_CONTROL, VK_MENU]) {
         return false;
     }
     // It repeats while it is held.
@@ -105,6 +110,9 @@ unsafe extern "system" fn hook(code: i32, msg: WPARAM, data: LPARAM) -> LRESULT 
         let key = &*(data.0 as *const KBDLLHOOKSTRUCT);
         let (pressed, up) = (VIRTUAL_KEY(key.vkCode as u16), key.flags.contains(LLKHF_UP));
         let theirs = code == HC_ACTION as i32 && key.dwExtraInfo != OURS;
+        if theirs && !up && matches!(pressed, VK_LWIN | VK_RWIN) {
+            HELD.set(VIRTUAL_KEY(0));
+        }
         if theirs && takes_number(pressed, up) {
             ALONE.set(false);
             return LRESULT(1);

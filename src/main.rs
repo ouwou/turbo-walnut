@@ -28,6 +28,7 @@ mod setup;
 mod share;
 mod skin;
 mod sound;
+mod store;
 mod takeover;
 mod tray;
 mod update;
@@ -80,6 +81,9 @@ struct Config {
     /// Why the file could not be used. It is left alone then, for whoever wrote it.
     #[serde(skip)]
     mistake: Option<String>,
+    /// As it was read or saved last.
+    #[serde(skip)]
+    saved: toml::Table,
 }
 
 impl Default for Config {
@@ -95,61 +99,77 @@ impl Default for Config {
             updates: true,
             widgets: vec![],
             mistake: None,
+            saved: toml::Table::new(),
         }
     }
 }
 
 impl Config {
     fn load() -> Self {
-        let text = std::fs::read_to_string(home().join("config.toml")).unwrap_or_default();
-        let read = Self::read(&text);
-        Self { scale: if read.scale.is_finite() { read.scale.clamp(0.5, 4.0) } else { 1.0 }, ..read }
+        let mut read = match store::read(&Self::path()) {
+            Ok(text) => Self::read(&text),
+            Err(e) => Self { mistake: Some(e.to_string()), ..Self::default() },
+        };
+        read.scale = if read.scale.is_finite() { read.scale.clamp(0.5, 4.0) } else { 1.0 };
+        read.saved = read.table().unwrap_or_default();
+        read
+    }
+
+    fn path() -> PathBuf {
+        home().join("config.toml")
     }
 
     fn read(text: &str) -> Self {
-        // Notepad may put a mark there.
-        toml::from_str(text.trim_start_matches('\u{feff}'))
-            .unwrap_or_else(|e| Self { mistake: Some(e.to_string()), ..Self::default() })
+        toml::from_str(text).unwrap_or_else(|e| Self { mistake: Some(e.to_string()), ..Self::default() })
     }
 
-    fn save(&self) -> std::io::Result<()> {
+    /// Without the widgets, which are never changed here.
+    fn table(&self) -> Result<toml::Table, String> {
+        let mut table = toml::Table::try_from(self).map_err(|e| e.to_string())?;
+        table.remove("widget");
+        Ok(table)
+    }
+
+    fn save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.mistake.is_some() {
             return Ok(());
         }
-        let path = home().join("config.toml");
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
-        // Someone is writing in it right now.
-        if Self::read(&old).mistake.is_some() {
-            return Ok(());
+        let old = store::read(&Self::path())?;
+        let new = self.written_into(&old)?;
+        if new != old {
+            store::write(&Self::path(), &new)?;
         }
-        let new = self.written_into(&old).map_err(std::io::Error::other)?;
-        if new == old { Ok(()) } else { std::fs::write(path, new) }
+        self.saved = self.table()?;
+        Ok(())
     }
 
-    /// Only lines of what is another one now are changed, so that comments stay. Widgets are never
-    /// changed here.
-    fn written_into(&self, old: &str) -> Result<String, toml::ser::Error> {
-        // Notepad may put a mark there.
-        let old = old.trim_start_matches('\u{feff}');
-        let table = |c: &Self| toml::Table::try_from(Self { widgets: vec![], ..c.clone() });
-        let (now, before) = (table(self)?, table(&Self::read(old))?);
-        let there: toml::Table = toml::from_str(old).unwrap_or_default();
+    /// Only lines of what was changed in here are written. Comments stay, and so does what someone
+    /// has written there since it was read.
+    fn written_into(&self, old: &str) -> Result<String, String> {
+        let there: toml::Table = toml::from_str(old).map_err(|e| e.to_string())?;
+        let now = self.table()?;
         let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
+        let mut wanted = there.clone();
         // Behind that, keys are of something else.
         let mut end = lines.iter().position(|l| l.trim_start().starts_with('[')).unwrap_or(lines.len());
-        let key_of = |l: &str| Some(l.split_once('=')?.0.trim().trim_matches(['"', '\'']).to_string());
-        for key in before.keys().filter(|k| !now.contains_key(*k)) {
-            if let Some(at) = lines[..end].iter().position(|l| key_of(l).as_ref() == Some(key)) {
+        let at = |lines: &[String], key: &str| {
+            let of = |l: &String| l.split_once('=').is_some_and(|(k, _)| k.trim().trim_matches(['"', '\'']) == key);
+            lines.iter().position(of)
+        };
+        for key in self.saved.keys().filter(|k| !now.contains_key(*k)) {
+            wanted.remove(key);
+            if let Some(at) = at(&lines[..end], key) {
                 lines.remove(at);
                 end -= 1;
             }
         }
-        for (key, value) in now.iter().filter(|(k, _)| *k != "widget") {
-            if there.contains_key(key) && before.get(key) == Some(value) {
+        for (key, value) in &now {
+            if there.contains_key(key) && self.saved.get(key) == Some(value) {
                 continue;
             }
+            wanted.insert(key.clone(), value.clone());
             let line = format!("{key} = {value}");
-            if let Some(at) = lines[..end].iter().position(|l| key_of(l).as_ref() == Some(key)) {
+            if let Some(at) = at(&lines[..end], key) {
                 lines[at] = line;
                 continue;
             }
@@ -160,10 +180,11 @@ impl Config {
             end += 1;
         }
         let new = lines.join("\n") + "\n";
-        // Written by hand in a way that is not understood here, such as over several lines.
-        let read = Self::read(&new);
-        let same = read.mistake.is_none() && read.widgets == self.widgets && table(&read)? == now;
-        if same { Ok(new) } else { toml::to_string(self) }
+        // Something over several lines is not understood here. Then it is rather not saved.
+        match toml::from_str::<toml::Table>(&new) {
+            Ok(t) if t == wanted => Ok(new),
+            _ => Err("config.toml could not be changed".into()),
+        }
     }
 }
 
@@ -218,12 +239,17 @@ fn main() {
 mod tests {
     use super::*;
 
+    fn loaded(text: &str) -> Config {
+        let c = Config::read(text);
+        Config { saved: c.table().unwrap(), ..c }
+    }
+
     #[test]
     fn settings_keep_what_was_written_by_hand() {
         let old =
             "# mine\nskin = \"cde\" # the best\nscale = 1.5\n\n# Weather\n[[widget]]\nrun = 'echo \"a\"'\nskin = 1\n";
         // Something Turbo Walnut does not know is not its business.
-        let mut c = Config::read(old);
+        let mut c = loaded(old);
         assert_eq!((c.mistake.is_none(), c.widgets.len(), c.scale), (true, 1, 1.5));
         let same = c.written_into(old).unwrap();
         assert!(same.starts_with("# mine\nskin = \"cde\" # the best\nscale = 1.5\n"), "{same}");
@@ -231,19 +257,30 @@ mod tests {
         assert_eq!(c.written_into(&same).unwrap(), same);
         (c.skin, c.panel, c.autohide) = ("hi\"fi".into(), false, Some(true));
         let new = c.written_into(&same).unwrap();
-        let again = Config::read(&new);
+        let mut again = loaded(&new);
         assert_eq!((&*again.skin, again.panel, again.autohide, again.scale), ("hi\"fi", false, Some(true), 1.5));
         assert!(again.widgets == c.widgets && new.starts_with("# mine\n") && new.contains("# Weather"));
-        c.autohide = None;
-        assert_eq!(Config::read(&c.written_into(&new).unwrap()).autohide, None);
-        assert_eq!(Config::read(&c.written_into(&format!("\u{feff}{new}")).unwrap()).skin, "hi\"fi");
-        // Over several lines.
-        c.skin = "cde".into();
-        let odd = c.written_into("skin = \"\"\"\nhi\"\"\"\n").unwrap();
-        assert_eq!(Config::read(&odd).skin, "cde");
+        again.autohide = None;
+        assert_eq!(Config::read(&again.written_into(&new).unwrap()).autohide, None);
         // From nothing, and with a mistake.
         let new = Config::default().written_into("").unwrap();
         assert!(Config::read(&new).mistake.is_none() && new.contains("hotkey"));
         assert!(Config::read("skin = cde").mistake.unwrap().contains("line 1"));
+        assert!(c.written_into("skin = cde").is_err());
+    }
+
+    #[test]
+    fn what_was_written_since_stays() {
+        let old = Config::default().written_into("").unwrap();
+        let mut c = loaded(&old);
+        // While Turbo Walnut runs.
+        let new = old.replace("scale = 1.0", "scale = 2.0") + "other = 1\n\n# New\n[[widget]]\nrun = 'x'\n";
+        c.skin = "amp".into();
+        let saved = c.written_into(&new).unwrap();
+        let read = Config::read(&saved);
+        assert_eq!((&*read.skin, read.scale, read.widgets.len()), ("amp", 2.0, 1));
+        assert!(saved.contains("other = 1") && saved.contains("# New"));
+        // Over several lines, it is left alone rather than lost.
+        assert!(c.written_into("skin = \"\"\"\nhi\"\"\"\n[[widget]]\nrun = 'x'\n").is_err());
     }
 }

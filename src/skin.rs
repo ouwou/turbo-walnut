@@ -171,7 +171,43 @@ fn gap() -> f32 {
     1.0
 }
 
+/// In any direction. Far more than any screen, but still something that can be drawn.
+const FAR: f32 = 10_000.0;
+/// Elements, and corners of one.
+const MOST: usize = 500;
+
 impl Element {
+    /// A skin may come from anybody, and must not keep the computer busy for ever.
+    fn check(&self) -> Result<(), String> {
+        let far = -FAR..=FAR;
+        let numbers = [
+            ("angle", self.angle, -3600.0..=3600.0),
+            ("stroke_width", self.stroke_width, 0.0..=1000.0),
+            ("radius", self.radius, 0.0..=FAR),
+            ("bevel_width", self.bevel_width, 0.0..=100.0),
+            ("opacity", self.opacity, 0.0..=1.0),
+            ("size", self.size, 1.0..=1000.0),
+            ("weight", self.weight as f32, 1.0..=999.0),
+            ("row", self.row, 1.0..=1000.0),
+            ("icon", self.icon, 0.0..=1000.0),
+            ("gap", self.gap, 0.0..=1000.0),
+            ("block", if self.block == 0.0 { 1.0 } else { self.block }, 1.0..=1000.0),
+        ];
+        if let Some((name, _, range)) = numbers.iter().find(|(_, v, range)| !range.contains(v)) {
+            return Err(format!("{name} has to be between {} and {}", range.start(), range.end()));
+        }
+        let places = self.rect.iter().chain(self.points.as_flattened()).chain(self.slice.iter().flatten());
+        if !places.into_iter().all(|v| far.contains(v)) {
+            return Err("something is too far away, or too large".into());
+        }
+        let colors = [&self.fill, &self.hover, &self.selected].into_iter().flatten();
+        let most = colors.map(|f| if let Fill::Many(c) = f { c.len() } else { 1 }).max().unwrap_or(0);
+        if self.points.len().max(most) > MOST || self.text.len() > FAR as usize {
+            return Err("an element has too many points, colors or letters".into());
+        }
+        Ok(())
+    }
+
     pub fn contains(&self, x: f32, y: f32) -> bool {
         let [l, t, w, h] = self.rect;
         x >= l && x < l + w && y >= t && y < t + h
@@ -254,8 +290,15 @@ impl Skin {
         if skin.panel.as_ref().is_some_and(|p| !(20.0..=400.0).contains(&p.size[1])) {
             return Err("a panel has to be between 20 and 400 high".into());
         }
+        if skin.panel.as_ref().is_some_and(|p| !(0.0..=FAR).contains(&p.size[0])) {
+            return Err("this panel is too wide".into());
+        }
         let panel = skin.panel.iter().flat_map(|p| p.elements.iter().chain([&p.popup]));
+        if skin.elements.iter().chain(panel.clone()).count() > MOST {
+            return Err(format!("there are more than {MOST} elements"));
+        }
         for e in skin.elements.iter().chain(panel) {
+            e.check()?;
             let fills = [&e.fill, &e.hover, &e.selected].into_iter().flatten();
             let of_fills = fills.flat_map(|f| match f {
                 Fill::One(c) => std::slice::from_ref(c),
@@ -337,13 +380,16 @@ pub fn load(id: &str) -> Result<Skin, String> {
     if id.contains(['/', '\\', ':']) || id.contains("..") {
         return Err(format!("{id:?} is not a skin"));
     }
-    for folder in folders().iter().map(|f| f.join(id)) {
-        if let Ok(text) = std::fs::read_to_string(folder.join("skin.toml")) {
-            return Skin::parse(&text).map(|s| Skin { folder: Some(folder), ..s });
-        }
+    if let Some(folder) = folders().iter().map(|f| f.join(id)).find(|f| f.join("skin.toml").is_file()) {
+        return load_from(&folder);
     }
     let built_in = BUILT_IN.iter().find(|b| b.0 == id).ok_or_else(|| format!("there is no skin {id:?}"))?;
     Skin::parse(built_in.1).map(|s| Skin { files: built_in.2, ..s })
+}
+
+pub fn load_from(folder: &Path) -> Result<Skin, String> {
+    let text = std::fs::read_to_string(folder.join("skin.toml")).map_err(|e| e.to_string())?;
+    Skin::parse(&text).map(|s| Skin { folder: Some(folder.into()), ..s })
 }
 
 pub fn is_built_in(id: &str) -> bool {
@@ -394,6 +440,20 @@ mod tests {
                 panic!("{id}: {e}");
             }
         }
+    }
+
+    #[test]
+    fn numbers_nobody_can_draw_are_refused() {
+        let skin = |more: &str| {
+            let list = "[[element]]\ntype='list'\nrect=[0,0,9,9]\n";
+            Skin::parse(&format!("name='x'\nsize=[99,99]\n[[element]]\ntype='search'\nrect=[0,0,9,9]\n{list}{more}"))
+        };
+        assert!(skin("bevel_width=3\nblock=4").is_ok());
+        for odd in ["bevel_width=1e9", "block=1e-30", "size=nan", "opacity=inf", "points=[[1e30,0]]", "weight=0"] {
+            assert!(skin(odd).is_err(), "{odd}");
+        }
+        assert!(skin(&"[[element]]\ntype='shape'\nrect=[0,0,9,9]\n".repeat(600)).is_err());
+        assert!(skin("[[element]]\ntype='shape'\nrect=[0,0,1e30,9]").is_err());
     }
 
     #[test]

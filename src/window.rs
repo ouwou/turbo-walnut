@@ -6,7 +6,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -73,11 +73,12 @@ enum Event {
     Tray,
     Sound(sound::Sound),
     Network(network::Network),
-    Lights(Vec<Light>),
+    /// And when it was asked for.
+    Lights(Vec<Light>, Instant),
     /// The place of a command of the user, and what it said.
     Widget(usize, String),
     /// What is in a folder, the panel and what it was opened from. Or else it is opened itself.
-    Folder(Option<Folder>, String, usize, panel::Hit),
+    Folder(Folder, usize, panel::Hit, u64),
     /// All that plays.
     Media(Vec<Media>),
     /// The programs that can be heard.
@@ -349,6 +350,14 @@ pub struct Window {
     /// What was read last, as screens take longer than sounds.
     sound: Option<sound::Sound>,
     lights: Vec<Light>,
+    /// Whether screens are asked right now, and when a slider of one was moved last.
+    asking_lights: bool,
+    turned: Option<Instant>,
+    /// Whether sounds and networks are read right now, and whether to do it once more after that.
+    reading: [bool; 2],
+    read_again: bool,
+    /// Counts what was opened, as a folder may answer when something else is open already.
+    opened: u64,
     /// The month the calendar shows, from the current one.
     month: i32,
     hid_itself: Option<bool>,
@@ -357,6 +366,8 @@ pub struct Window {
     /// Explorer's taskbar, and for how many seconds more its icons are looked at. When it starts,
     /// some are sent before there is anyone else to send them to.
     bar: Option<HWND>,
+    /// The last one there was.
+    last_bar: Option<HWND>,
     settling: u32,
     /// What Windows sends when windows come, go or want attention.
     shell_hook: u32,
@@ -417,7 +428,7 @@ pub fn run(show: bool) -> Outcome<()> {
         if !cfg!(debug_assertions) {
             let _ = issai::offer_to_pin();
         }
-        let config = Config::load();
+        let mut config = Config::load();
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let class = WNDCLASSW {
             style: CS_DBLCLKS,
@@ -469,6 +480,7 @@ pub fn run(show: bool) -> Outcome<()> {
             hid_itself: None,
             tray_changed: false,
             bar: None,
+            last_bar: None,
             settling: 0,
             shell_hook: RegisterWindowMessageW(w!("SHELLHOOK")),
             audio: Audio::new(),
@@ -487,6 +499,11 @@ pub fn run(show: bool) -> Outcome<()> {
             widgets: None,
             sound: None,
             lights: vec![],
+            asking_lights: false,
+            turned: None,
+            reading: [false; 2],
+            read_again: false,
+            opened: 0,
         };
         window.read_apps();
         look_for_updates(window.post.clone());
@@ -713,8 +730,12 @@ fn update_now(post: Post) {
 
 impl Window {
     pub fn toggle_flyout(&mut self, about: About, panel: usize, over: panel::Hit) {
+        self.opened += 1;
         if self.panels.toggle_flyout(about, panel, over) {
             self.month = 0;
+            if about == About::Sound {
+                self.read_lights();
+            }
             self.read_flyout();
         }
     }
@@ -728,9 +749,10 @@ impl Window {
         if !matches!(about, About::Sound | About::Network) {
             return;
         }
-        if about == About::Sound {
-            let post = self.post.clone();
-            thread::spawn(move || post.send(Event::Lights(light::read())));
+        // One after the other, however slow they are.
+        if std::mem::replace(&mut self.reading[(about == About::Network) as usize], true) {
+            self.read_again = true;
+            return;
         }
         let post = self.post.clone();
         thread::spawn(move || {
@@ -745,6 +767,21 @@ impl Window {
             }
             unsafe { CoUninitialize() };
         });
+    }
+
+    fn was_read(&mut self, about: About) {
+        self.reading[(about == About::Network) as usize] = false;
+        if std::mem::take(&mut self.read_again) {
+            self.read_flyout();
+        }
+    }
+
+    /// Only once for each time the pop-up opens: some screens take long to answer.
+    fn read_lights(&mut self) {
+        if !std::mem::replace(&mut self.asking_lights, true) {
+            let (post, asked) = (self.post.clone(), Instant::now());
+            thread::spawn(move || post.send(Event::Lights(light::read(), asked)));
+        }
     }
 
     fn show_sound(&mut self) {
@@ -869,7 +906,9 @@ impl Window {
     /// Once a second, for the clock and what Windows says nothing about.
     fn panel_tick(&mut self) {
         self.panels.meter.look();
-        self.read_flyout();
+        if !self.reading.contains(&true) {
+            self.read_flyout();
+        }
         self.announce_update();
         self.menu.reload_skin();
         // For a moment there may be no screen at all, such as while they wake up.
@@ -888,6 +927,13 @@ impl Window {
             let bar = takeover::main_bar();
             if bar != self.bar {
                 (self.bar, self.settling) = (bar, 15);
+                // Explorer started again, and knows nothing of the room that is kept for the panel.
+                if bar.is_some() && std::mem::replace(&mut self.last_bar, bar).is_some_and(|l| Some(l) != bar) {
+                    if self.hid_itself == Some(false) {
+                        takeover::set_hides_itself(true);
+                    }
+                    return self.build_panels();
+                }
             }
             self.settling = self.settling.saturating_sub(1);
             // By now Explorer has decided where a new one goes.
@@ -1004,10 +1050,10 @@ impl Window {
         }
     }
 
-    /// Something to tell, and something to open, both of which other messages may come in between.
-    fn take_events(&mut self) -> (Option<String>, Option<String>) {
+    /// Something to tell may come out of it. Other messages can come in while it is read.
+    fn take_events(&mut self) -> Option<String> {
         let mut panels = false;
-        let (mut tell, mut to_open) = (None, None);
+        let mut tell = None;
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::Apps(apps) => {
@@ -1025,23 +1071,34 @@ impl Window {
                 Event::Sound(s) => {
                     self.sound = Some(s);
                     self.show_sound();
+                    self.was_read(About::Sound);
                 }
-                Event::Lights(l) => {
-                    self.lights = l;
+                Event::Lights(mut all, asked) => {
+                    self.asking_lights = false;
+                    if self.turned.is_some_and(|t| t > asked) {
+                        // What someone has set since then is right.
+                        for l in &mut all {
+                            l.level = self.lights.iter().find(|o| o.id == l.id).map_or(l.level, |o| o.level);
+                        }
+                    }
+                    self.lights = all;
                     self.show_sound();
                 }
                 Event::Widget(n, says) => panels |= self.panels.set_says(&self.menu.skin, n, says),
-                Event::Folder(Some(f), _, panel, over) => {
+                Event::Folder(_, _, _, turn) if turn != self.opened => {}
+                Event::Folder(f, panel, over, _) => {
                     self.panels.show_folder(&self.menu.skin, f, panel, &over);
                     self.ask_for_icons();
                 }
-                Event::Folder(None, path, ..) => to_open = Some(path),
                 Event::Media(all) => {
                     self.panels.set_media(&self.menu.skin, all);
                     panels = true;
                 }
                 Event::Sounds(all) => self.panels.set_sounds(all),
-                Event::Network(n) => self.panels.show_flyout(&self.menu.skin, Flyout::of_network(&n)),
+                Event::Network(n) => {
+                    self.panels.show_flyout(&self.menu.skin, Flyout::of_network(&n));
+                    self.was_read(About::Network);
+                }
                 Event::Update(newer, news, now) => {
                     self.menu.note = format!("Turbo Walnut {} is ready", newer.version);
                     if now && let Err(e) = newer.run() {
@@ -1070,7 +1127,7 @@ impl Window {
         if self.visible {
             self.refresh();
         }
-        (tell, to_open)
+        tell
     }
 }
 
@@ -1135,6 +1192,7 @@ fn show() {
         if front != w.hwnd {
             w.before = front;
         }
+        w.opened += 1;
         w.show();
         w.hwnd
     }) else {
@@ -1297,7 +1355,14 @@ fn tell_running(what: usize, text: &str) -> Option<Outcome<()>> {
         let _ = AllowSetForegroundWindow(process);
         let mut took = 0;
         let data = LPARAM(&data as *const _ as isize);
-        SendMessageTimeoutW(other, WM_COPYDATA, WPARAM(0), data, SMTO_ABORTIFHUNG, 3000, Some(&mut took));
+        for _ in 0..20 {
+            let sent =
+                SendMessageTimeoutW(other, WM_COPYDATA, WPARAM(0), data, SMTO_ABORTIFHUNG, 3000, Some(&mut took));
+            if sent.0 == 0 || took == 1 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
         Some(if took == 1 { Ok(()) } else { Err("Turbo Walnut did not answer".into()) })
     }
 }
@@ -1306,13 +1371,35 @@ fn tell_running(what: usize, text: &str) -> Option<Outcome<()>> {
 pub fn add_skin(file: &Path) -> Outcome<()> {
     let skins = home().join("skins");
     std::fs::create_dir_all(&skins)?;
-    let id = crate::share::unpack(file, &skins)?;
+    let id = crate::share::unpack(file, &skins, try_skin)?;
     if let Some(done) = tell_running(USE_SKIN, &id) {
         return done;
     }
     // One that is just starting looks at the settings.
     Config { skin: id, ..Config::load() }.save()?;
     run(true)
+}
+
+/// Draws one that somebody else made in this process, before the one with the panel does.
+fn try_skin(skin: Skin) -> std::result::Result<(), String> {
+    let (done, wait) = channel();
+    thread::spawn(move || {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let paint = |elements: &[skin::Element], [w, h]: [f32; 2]| -> windows::core::Result<()> {
+            let view = View { levels: [1.0; BANDS], peaks: [1.0; BANDS], busy: &[0.5; 60], ..Default::default() };
+            let mut painter = Painter::new()?;
+            painter.resize(w as i32, h as i32)?;
+            painter.paint(&skin, elements, &view, 1.0)
+        };
+        let menu = paint(&skin.elements, skin.size);
+        let panel = skin.panel.as_ref().map_or(Ok(()), |p| {
+            let wide = if p.size[0] > 0.0 { p.size[0] } else { 1920.0 };
+            paint(&p.laid_out(wide, true), [wide, p.size[1]])
+        });
+        let _ = done.send(menu.and(panel).map_err(|e| e.message()));
+    });
+    // The first time takes longest. No skin that is any use comes near to it.
+    wait.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err("It takes too long to draw this skin.".into()))
 }
 
 fn use_skin(id: &str) {
@@ -1351,7 +1438,10 @@ pub fn act(act: Act) {
         }
         Act::Light(id, level) => {
             light::set(*id, *level);
-            with(|w| w.lights.iter_mut().filter(|l| l.id == *id).for_each(|l| l.level = *level));
+            with(|w| {
+                w.turned = Some(Instant::now());
+                w.lights.iter_mut().filter(|l| l.id == *id).for_each(|l| l.level = *level);
+            });
             return;
         }
         Act::Bluetooth => {
@@ -1847,8 +1937,19 @@ pub fn go_to_folder(path: &str) {
 fn open_or_show_folder(path: &str, root: String, panel: usize, over: panel::Hit) {
     let path = path.to_string();
     with(|w| {
-        let post = w.post.clone();
-        thread::spawn(move || post.send(Event::Folder(folder::read(&path, &root), path, panel, over)));
+        w.opened += 1;
+        let (post, turn) = (w.post.clone(), w.opened);
+        thread::spawn(move || {
+            match folder::read(&path, &root) {
+                Some(f) => post.send(Event::Folder(f, panel, over, turn)),
+                // Windows knows better what to do with it. That may take as long, so it is done here.
+                None => {
+                    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                    open(&path);
+                    unsafe { CoUninitialize() };
+                }
+            }
+        });
     });
 }
 
@@ -1884,11 +1985,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             _ => show(),
         },
         WM_EVENT => {
-            let (tell, to_open) = with(Window::take_events).unwrap_or_default();
-            if let Some(path) = to_open {
-                open(&path);
-            }
-            if let Some(text) = tell {
+            if let Some(text) = with(Window::take_events).flatten() {
                 unsafe {
                     MessageBoxW(None, &HSTRING::from(text), w!("Turbo Walnut"), MB_ICONINFORMATION | MB_SETFOREGROUND)
                 };
@@ -1989,7 +2086,9 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         // From another Turbo Walnut that was started with --pin.
         WM_COPYDATA => {
             let sent = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
-            if (PIN..=USE_SKIN).contains(&sent.dwData) && !sent.lpData.is_null() && sent.cbData < 1 << 16 {
+            // While it is in use, nothing would happen. The other one asks again then.
+            let free = with(|_| ()).is_some();
+            if free && (PIN..=USE_SKIN).contains(&sent.dwData) && !sent.lpData.is_null() && sent.cbData < 1 << 16 {
                 let units: Vec<u16> = (0..sent.cbData as usize / 2)
                     .map(|i| unsafe { (sent.lpData as *const u16).add(i).read_unaligned() })
                     .collect();

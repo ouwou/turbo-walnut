@@ -262,7 +262,9 @@ impl Painter {
         self.scale = scale;
         let names = elements.iter().filter_map(|e| e.image.as_ref());
         for name in names.filter(|n| !self.images.contains_key(*n)).collect::<Vec<_>>() {
-            let bitmap = read_png(skin, name).and_then(|p| self.upload(&p).ok());
+            let used: u32 =
+                self.images.values().flatten().map(|b| unsafe { b.GetPixelSize() }).map(|s| s.width * s.height).sum();
+            let bitmap = read_png(skin, name, MOST_PIXELS - used).and_then(|p| self.upload(&p).ok());
             self.images.insert(name.clone(), bitmap);
         }
         unsafe {
@@ -931,12 +933,16 @@ fn area([x, y, w, h]: [f32; 4]) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
 
+/// Of all pictures of a skin together, which is 256 MB.
+pub const MOST_PIXELS: u32 = 1 << 26;
+
 /// Only from the folder of the skin itself.
-fn read_png(skin: &Skin, name: &str) -> Option<Picture> {
+fn read_png(skin: &Skin, name: &str, room: u32) -> Option<Picture> {
     let file = skin.file(name)?;
     let mut decoder = png::Decoder::new(std::io::Cursor::new(&file[..]));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;
+    reader.info().width.checked_mul(reader.info().height).filter(|&p| p <= room)?;
     let mut data = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut data).ok()?;
     let data = &data[..info.buffer_size()];

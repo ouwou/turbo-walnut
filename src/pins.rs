@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::apps;
+use crate::{apps, store};
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -22,15 +22,11 @@ fn has(all: &[String], item: &str) -> bool {
 
 impl Pins {
     pub fn load() -> Self {
-        let text = std::fs::read_to_string(crate::home().join("pins.toml")).unwrap_or_default();
-        toml::from_str(&text).unwrap_or_default()
+        store::load(&crate::home().join("pins.toml"))
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let path = crate::home().join("pins.toml");
-        let new = path.with_extension("new");
-        std::fs::write(&new, toml::to_string(self).map_err(std::io::Error::other)?)?;
-        std::fs::rename(new, path)
+        store::save(&crate::home().join("pins.toml"), self)
     }
 
     /// Whether anything changed since. COM has to be initialised.

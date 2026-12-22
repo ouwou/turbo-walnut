@@ -197,6 +197,7 @@ pub fn uninstall(quiet: bool) -> Outcome<()> {
     let all = !quiet && ask(text, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
     stop_running()?;
     let _ = apps::start_with_windows(None);
+    crate::update::clean();
     let _ = std::fs::remove_file(shortcut()?);
     let program = program()?;
     issai::no_more_pins(&program);

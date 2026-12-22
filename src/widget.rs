@@ -7,37 +7,56 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Globalization::{CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
+use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2};
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::JobObjects::*;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::{CREATE_NO_WINDOW, WaitForSingleObject};
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, w};
 
 use crate::skin::{Align, Element, Kind};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Widget {
+    /// Something of `KINDS` that needs no command.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub show: String,
     /// As it would be typed into a command prompt. The first line it prints is shown.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub run: String,
     /// Seconds between two times.
     pub every: u64,
     /// In units of the skin. It does not follow the text, so that nothing beside it moves.
     pub wide: f32,
     /// Opened by a click. Without one, a click runs the command again.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub open: String,
 }
 
 impl Default for Widget {
     fn default() -> Self {
-        Self { run: String::new(), every: 60, wide: 110.0, open: String::new() }
+        Self { show: String::new(), run: String::new(), every: 60, wide: 110.0, open: String::new() }
     }
 }
 
-const MOST: usize = 8;
+/// What can be shown without a command, what that is called, and how often to look.
+pub const KINDS: [(&str, &str, u64); 6] = [
+    ("network", "Network speed", 2),
+    ("memory", "Free memory", 5),
+    ("disk", "Free room on the disk", 60),
+    ("battery", "Battery", 30),
+    ("uptime", "Time since the start", 60),
+    ("week", "Week of the year", 600),
+];
+
+pub const MOST: usize = 8;
 const LONGEST: Duration = Duration::from_secs(30);
 /// Windows keep at least this much room.
 const FOR_WINDOWS: f32 = 200.0;
@@ -57,8 +76,10 @@ impl Runner {
             let (w, tell) = (w.clone(), tell.clone());
             // One that takes long is not in the way of the others.
             thread::spawn(move || {
+                let mut before = None;
                 loop {
-                    tell(n, say(&w.run, LONGEST).unwrap_or_else(|| "\u{2013}".into()));
+                    let says = if w.show.is_empty() { say(&w.run, LONGEST) } else { known(&w.show, &mut before) };
+                    tell(n, says.unwrap_or_else(|| "\u{2013}".into()));
                     match wanted.recv_timeout(Duration::from_secs(w.every.clamp(2, 86_400))) {
                         Err(RecvTimeoutError::Disconnected) => return,
                         // Many clicks are one.
@@ -74,6 +95,97 @@ impl Runner {
     pub fn again(&self, n: usize) {
         self.0.get(n).map(|w| w.send(()));
     }
+}
+
+/// When it was looked at, and how much had come and gone by then.
+type Traffic = (Instant, [u64; 2]);
+
+fn known(what: &str, before: &mut Option<Traffic>) -> Option<String> {
+    unsafe {
+        match what {
+            "battery" => {
+                let mut p = SYSTEM_POWER_STATUS::default();
+                GetSystemPowerStatus(&mut p).ok()?;
+                let plug = if p.ACLineStatus == 1 { "\u{26a1}" } else { "" };
+                // 255 is for none.
+                (p.BatteryLifePercent <= 100).then(|| format!("{plug}{} %", p.BatteryLifePercent))
+            }
+            "disk" => {
+                let mut free = 0;
+                GetDiskFreeSpaceExW(w!(r"C:\"), Some(&mut free), None, None).ok()?;
+                Some(format!("C: {}", amount(free)))
+            }
+            "memory" => {
+                let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+                GlobalMemoryStatusEx(&mut m).ok()?;
+                Some(format!("{} free", amount(m.ullAvailPhys)))
+            }
+            "uptime" => {
+                let minutes = GetTickCount64() / 60_000;
+                Some(match minutes / 1440 {
+                    0 => format!("{} h {:02} min", minutes / 60, minutes % 60),
+                    days => format!("{days} d {} h", minutes / 60 % 24),
+                })
+            }
+            "week" => {
+                let t = GetLocalTime();
+                Some(format!("Week {}", week(t.wYear as i64, t.wMonth as i64, t.wDay as i64)))
+            }
+            "network" => {
+                let (now, all) = (Instant::now(), traffic()?);
+                let last = before.replace((now, all));
+                let speed = |i: usize| {
+                    let (since, had) = last?;
+                    let seconds = (now - since).as_secs_f32().max(0.1);
+                    Some(amount((all[i].saturating_sub(had[i]) as f32 / seconds) as u64))
+                };
+                let [down, up] = [0, 1].map(|i| speed(i).unwrap_or_else(|| "0 KB".into()));
+                Some(format!("\u{2193} {down}  \u{2191} {up}"))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Everything that came and went since the start, of all that is plugged in or on.
+fn traffic() -> Option<[u64; 2]> {
+    unsafe {
+        let mut table = std::ptr::null_mut();
+        GetIfTable2(&mut table).ok().ok()?;
+        let all = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        // Real ones only: the others count the same again. That is the first bit.
+        let real = all.iter().filter(|i| i.InterfaceAndOperStatusFlags._bitfield & 1 != 0);
+        let sum = real.fold([0, 0], |a, i| [a[0] + i.InOctets, a[1] + i.OutOctets]);
+        FreeMibTable(table as *const _);
+        Some(sum)
+    }
+}
+
+/// Bytes, in three digits or so.
+fn amount(bytes: u64) -> String {
+    let mut value = bytes as f64 / 1024.0;
+    let mut units = ["KB", "MB", "GB", "TB"].into_iter();
+    let mut unit = units.next().unwrap_or_default();
+    while value >= 1000.0
+        && let Some(next) = units.next()
+    {
+        (value, unit) = (value / 1024.0, next);
+    }
+    if value < 9.95 && unit != "KB" { format!("{value:.1} {unit}") } else { format!("{value:.0} {unit}") }
+}
+
+/// As calendars count them: the first one has the first Thursday.
+fn week(year: i64, month: i64, day: i64) -> i64 {
+    // Days since the first of March of the year 0.
+    let days = |y: i64, m: i64, d: i64| {
+        let y = if m > 2 { y } else { y - 1 };
+        365 * y + y / 4 - y / 100 + y / 400 + (153 * ((m + 9) % 12) + 2) / 5 + d - 1
+    };
+    let today = days(year, month, day);
+    // That was a Wednesday. The Thursday of this week says which year it is of.
+    let thursday = today - (today + 2) % 7 + 3;
+    let of = [year + 1, year, year - 1].into_iter().find(|y| days(*y, 1, 1) <= thursday).unwrap_or(year);
+    (thursday - days(of, 1, 1)) / 7 + 1
 }
 
 /// Everything that is started in it ends with it.
@@ -185,6 +297,25 @@ fn button(windows: &Element, rect: [f32; 4], n: usize, texts: &[String]) -> Elem
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weeks_are_those_of_calendars() {
+        let all = [(2026, 12, 22, 52), (2027, 1, 1, 53), (2027, 1, 4, 1), (2024, 12, 30, 1), (2021, 1, 3, 53)];
+        for (y, m, d, wanted) in all.into_iter().chain([(2024, 2, 29, 9), (2023, 1, 1, 52), (2020, 12, 31, 53)]) {
+            assert_eq!(week(y, m, d), wanted, "{y}-{m}-{d}");
+        }
+    }
+
+    #[test]
+    fn some_need_no_command() {
+        assert_eq!([0, 5 << 10, 1 << 20, 57 << 30, 3 << 40].map(amount), ["0 KB", "5 KB", "1.0 MB", "57 GB", "3.0 TB"]);
+        let mut before = None;
+        for (kind, ..) in KINDS {
+            // Not every computer has a battery.
+            assert!(kind == "battery" || known(kind, &mut before).is_some_and(|s| !s.is_empty()), "{kind}");
+        }
+        assert!(before.is_some() && known("nothing", &mut before).is_none());
+    }
     use crate::side::Edge;
 
     #[test]

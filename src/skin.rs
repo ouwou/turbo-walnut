@@ -8,7 +8,9 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 
+use crate::shape::Shape;
 use crate::side::Side;
+use crate::tweak::Tweak;
 
 pub const DEFAULT: &str = "cde";
 
@@ -149,6 +151,9 @@ pub struct Element {
     /// What is in it goes from the top down.
     #[serde(skip)]
     pub column: bool,
+    /// Nothing of it is seen outside of this.
+    #[serde(skip)]
+    pub clip: Option<[f32; 4]>,
 }
 
 fn down() -> f32 {
@@ -236,6 +241,9 @@ pub struct Panel {
     pub popup: Element,
     /// How it looks at the left and the right.
     pub side: Option<Side>,
+    /// Nothing in the pictures behind it belongs to one of its parts, so that those can move.
+    #[serde(default)]
+    pub loose: bool,
 }
 
 impl Panel {
@@ -286,6 +294,9 @@ pub struct Skin {
     folder: Option<PathBuf>,
     #[serde(skip)]
     files: &'static [File],
+    /// Of its pictures. Its text has all changes in it already.
+    #[serde(skip)]
+    pub tweak: Tweak,
 }
 
 impl Skin {
@@ -341,16 +352,8 @@ impl Skin {
             Some(name) => self.colors.get(name)?,
             None => text,
         };
-        let hex = text.strip_prefix('#').filter(|h| h.is_ascii())?;
-        let long = if hex.len() == 3 { hex.chars().flat_map(|c| [c, c]).collect() } else { hex.to_string() };
-        if !matches!(long.len(), 6 | 8) {
-            return None;
-        }
-        let part = |i: usize| match long.get(i..i + 2) {
-            Some(p) => u8::from_str_radix(p, 16).ok().map(|v| v as f32 / 255.0),
-            None => Some(1.0),
-        };
-        Some(Color { r: part(0)?, g: part(2)?, b: part(4)?, a: part(6)? })
+        let [r, g, b, a] = crate::tweak::rgba(text)?.map(|v| v as f32 / 255.0);
+        Some(Color { r, g, b, a })
     }
 
     /// What is in one of its files.
@@ -396,15 +399,48 @@ pub fn all() -> Vec<String> {
 }
 
 pub fn load(id: &str) -> Result<Skin, String> {
+    load_as(id, &Tweak::default(), &Shape::default())
+}
+
+/// With what somebody changed about it, and the taskbar as they want it.
+pub fn load_as(id: &str, tweak: &Tweak, shape: &Shape) -> Result<Skin, String> {
+    let (text, folder, files) = source(id)?;
+    let mut skin = Skin::parse(&tweak.write_into(&text))?;
+    (skin.folder, skin.files, skin.tweak) = (folder, files, tweak.clone());
+    if let Some(panel) = &mut skin.panel {
+        shape.apply(panel);
+    }
+    Ok(skin)
+}
+
+/// The ids of all skins with their names.
+pub fn named() -> Vec<(String, String)> {
+    let name = |id: &str| {
+        let text = text_of(id).ok()?;
+        let line = text.lines().find(|l| l.split_once('=').is_some_and(|l| l.0.trim() == "name"))?;
+        toml::from_str::<toml::Table>(line).ok()?.get("name")?.as_str().map(str::to_string)
+    };
+    all().into_iter().map(|id| (name(&id).unwrap_or_else(|| id.clone()), id)).map(|(name, id)| (id, name)).collect()
+}
+
+/// What is in the file of a skin.
+pub fn text_of(id: &str) -> Result<String, String> {
+    source(id).map(|s| s.0.into_owned())
+}
+
+type Source = (Cow<'static, str>, Option<PathBuf>, &'static [File]);
+
+fn source(id: &str) -> Result<Source, String> {
     // An id is the name of a folder and nothing more.
     if id.contains(['/', '\\', ':']) || id.contains("..") {
         return Err(format!("{id:?} is not a skin"));
     }
     if let Some(folder) = folders().iter().map(|f| f.join(id)).find(|f| f.join("skin.toml").is_file()) {
-        return load_from(&folder);
+        let text = std::fs::read_to_string(folder.join("skin.toml")).map_err(|e| e.to_string())?;
+        return Ok((text.into(), Some(folder), &[]));
     }
     let built_in = BUILT_IN.iter().find(|b| b.0 == id).ok_or_else(|| format!("there is no skin {id:?}"))?;
-    Skin::parse(built_in.1).map(|s| Skin { files: built_in.2, ..s })
+    Ok((built_in.1.into(), None, built_in.2))
 }
 
 pub fn load_from(folder: &Path) -> Result<Skin, String> {
@@ -416,19 +452,33 @@ pub fn is_built_in(id: &str) -> bool {
     BUILT_IN.iter().any(|b| b.0 == id)
 }
 
-/// The text of a skin and the pictures it uses, by their names.
-pub fn files_of(id: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+/// The text of a skin and the pictures it uses, by their names, with all changes in them.
+pub fn files_of(id: &str, tweak: &Tweak) -> Result<Vec<(String, Vec<u8>)>, String> {
     let skin = load(id)?;
-    let text = match &skin.folder {
-        Some(folder) => std::fs::read(folder.join("skin.toml")).map_err(|e| e.to_string())?,
-        None => BUILT_IN.iter().find(|b| b.0 == id).map(|b| b.1.into()).unwrap_or_default(),
-    };
+    let text = tweak.write_into(&text_of(id)?).into_bytes();
     let panel = skin.panel.iter().flat_map(Panel::all);
     let mut names: Vec<&String> = skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()).collect();
     names.sort();
     names.dedup();
-    let pictures = names.into_iter().filter_map(|n| Some((n.clone(), skin.file(n)?.into_owned())));
+    let pictures = names.into_iter().filter_map(|n| Some((n.clone(), tinted(&skin.file(n)?, tweak))));
     Ok([("skin.toml".to_string(), text)].into_iter().chain(pictures).collect())
+}
+
+/// A PNG file in other colors.
+fn tinted(file: &[u8], tweak: &Tweak) -> Vec<u8> {
+    let new = || {
+        let mut p = crate::paint::decode_png(file, crate::paint::MOST_PIXELS)?;
+        tweak.tint_pixels(&mut p.pixels);
+        let mut out = Vec::new();
+        crate::paint::encode_png(&p.pixels, p.width, p.height, &mut out).ok()?;
+        Some(out)
+    };
+    if tweak.is_none() { None } else { new() }.unwrap_or_else(|| file.to_vec())
+}
+
+#[cfg(test)]
+pub fn built_in_ids() -> impl Iterator<Item = &'static str> {
+    BUILT_IN.iter().map(|b| b.0)
 }
 
 #[cfg(test)]

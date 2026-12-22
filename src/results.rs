@@ -34,9 +34,11 @@ pub enum Command {
     Autostart,
     Update,
     Updates,
+    Settings,
 }
 
-const COMMANDS: [(&str, &str, Command); 13] = [
+const COMMANDS: [(&str, &str, Command); 14] = [
+    ("Turbo Walnut settings", "Skins, colors, taskbar, widgets", Command::Settings),
     ("Lock", "Lock this computer", Command::Lock),
     ("Sleep", "Put this computer to sleep", Command::Sleep),
     ("Restart", "Restart this computer", Command::Restart),
@@ -98,6 +100,7 @@ impl Item {
     /// Shown where there is no icon.
     pub fn symbol(&self) -> &'static str {
         match &self.action {
+            Action::Command(Command::Settings) => "\u{E713}",
             Action::Command(_) => "\u{E7E8}",
             Action::Skin(_) => "\u{E790}",
             Action::Copy(_) => "\u{E8EF}",
@@ -214,6 +217,12 @@ impl Memory {
         }
     }
 
+    /// Also what Windows had counted, which is not read again.
+    pub fn forget_all(&mut self) {
+        (self.pick, self.open) = Default::default();
+        self.imported = true;
+    }
+
     pub fn forget(&mut self, item: &Item) {
         if let Some(key) = item.key() {
             self.pick.retain(|p| p.item != key);
@@ -326,16 +335,13 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
         out.extend(to_end(text).into_iter().map(|i| (99.0, i)));
         let skins = text.trim().to_lowercase();
         if let Some(rest) = skins.strip_prefix("skin") {
-            for id in
-                skin::all().into_iter().filter(|id| id.to_lowercase().contains(rest.trim_start_matches('s').trim()))
-            {
-                let item = Item {
-                    title: id.clone(),
-                    marks: vec![],
-                    about: "Skin".into(),
-                    action: Action::Skin(id),
-                    private: false,
-                };
+            let wanted = rest.trim_start_matches('s').trim();
+            for (id, name) in skin::named() {
+                if !id.to_lowercase().contains(wanted) && !name.to_lowercase().contains(wanted) {
+                    continue;
+                }
+                let action = Action::Skin(id);
+                let item = Item { title: name, marks: vec![], about: "Skin".into(), action, private: false };
                 out.push((99.0, item));
             }
         }

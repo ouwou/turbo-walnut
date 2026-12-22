@@ -373,6 +373,7 @@ align = "center"
 
 [panel]
 size = [1280, 84]
+loose = true             # nothing in the picture behind it belongs to a part
 
 # The front and the case
 

@@ -95,9 +95,26 @@ impl Default for View<'_> {
 pub struct Now {
     pub hour: u16,
     pub minute: u16,
+    /// If it is to be seen.
+    pub second: Option<u16>,
+    /// Hours begin again after noon.
+    pub twelve: bool,
     pub day: u16,
     pub weekday: &'static str,
     pub month: &'static str,
+}
+
+impl Now {
+    fn time(&self) -> String {
+        let hour = match self.hour % 12 {
+            _ if !self.twelve => format!("{:02}", self.hour),
+            0 => "12".into(),
+            h => h.to_string(),
+        };
+        let second = self.second.map_or(String::new(), |s| format!(":{s:02}"));
+        let half = if !self.twelve { "" } else { [" AM", " PM"][(self.hour >= 12) as usize] };
+        format!("{hour}:{:02}{second}{half}", self.minute)
+    }
 }
 
 /// An open window, as its button in the panel shows it.
@@ -173,8 +190,16 @@ pub struct Painter {
 
 impl Painter {
     pub fn new() -> Result<Self> {
+        Self::of(factory()?)
+    }
+
+    /// For what is not there for long. The factory all others share stays, with all it keeps.
+    pub fn alone() -> Result<Self> {
+        Self::of(unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? })
+    }
+
+    fn of(d2d: ID2D1Factory) -> Result<Self> {
         unsafe {
-            let d2d = factory()?;
             let dwrite = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let target = d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -246,7 +271,13 @@ impl Painter {
 
     /// Pictures of the skin before are of no use anymore.
     pub fn skin_changed(&mut self) {
-        self.images.clear();
+        self.images.retain(|name, _| name.contains(':'));
+    }
+
+    /// One that is not of the skin. There is a colon in its name, which files cannot have.
+    pub fn add_image(&mut self, name: String, picture: &Picture) {
+        let bitmap = self.upload(picture).ok();
+        self.images.insert(name, bitmap);
     }
 
     fn upload(&self, p: &Picture) -> Result<ID2D1Bitmap> {
@@ -271,6 +302,10 @@ impl Painter {
         self.scale = scale;
         let names = elements.iter().filter_map(|e| e.image.as_ref());
         for name in names.filter(|n| !self.images.contains_key(*n)).collect::<Vec<_>>() {
+            // Not there yet.
+            if name.contains(':') {
+                continue;
+            }
             let used: u32 =
                 self.images.values().flatten().map(|b| unsafe { b.GetPixelSize() }).map(|s| s.width * s.height).sum();
             let picture = match &**name {
@@ -298,7 +333,13 @@ impl Painter {
             self.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let mut drawn = Ok(());
             for e in elements.iter().filter(|e| part.is_none_or(|p| meet(p, e.rect))) {
+                if let Some(clip) = e.clip {
+                    self.target.PushAxisAlignedClip(&area(clip), D2D1_ANTIALIAS_MODE_ALIASED);
+                }
                 drawn = drawn.and(self.element(skin, e, view));
+                if e.clip.is_some() {
+                    self.target.PopAxisAlignedClip();
+                }
             }
             if part.is_some() {
                 self.target.PopAxisAlignedClip();
@@ -315,7 +356,8 @@ impl Painter {
                 Kind::Tray => return self.tray(skin, e, view),
                 _ => {}
             }
-            let hovered = view.mouse.is_some_and(|(x, y)| e.contains(x, y));
+            let there = |x, y| e.clip.is_none_or(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
+            let hovered = view.mouse.is_some_and(|(x, y)| e.contains(x, y) && there(x, y));
             let on = match &*e.action {
                 "menu" => view.menu_open,
                 "drawer" => view.drawer_open,
@@ -340,7 +382,7 @@ impl Painter {
                 Kind::Text | Kind::Button if !e.text.is_empty() => {
                     let text = e
                         .text
-                        .replace("{time}", &format!("{:02}:{:02}", view.now.hour, view.now.minute))
+                        .replace("{time}", &view.now.time())
                         .replace("{date}", &format!("{} {} {}", view.now.weekday, view.now.day, view.now.month))
                         .replace("{day}", &view.now.day.to_string())
                         .replace("{month}", view.now.month)
@@ -362,7 +404,10 @@ impl Painter {
                         _ => false,
                     });
                     let opacity = if faint { e.opacity * 0.35 } else { e.opacity };
-                    let layout = self.layout(skin, e, &text, e.size, e.rect[2], e.rect[3], e.align)?;
+                    // Skins leave room for five letters. More of them are smaller.
+                    let longer = e.text.contains("{time}") && (view.now.twelve || view.now.second.is_some());
+                    let by = if longer { (e.rect[2] / self.measure(skin, e, &text).max(1.0)).min(1.0) } else { 1.0 };
+                    let layout = self.layout(skin, e, &text, e.size * by, e.rect[2], e.rect[3], e.align)?;
                     let color = e.selected_color.as_deref().filter(|_| on).or(e.color.as_deref());
                     self.text(&layout, e.rect[0], e.rect[1], self.color(skin, color, opacity)?)?;
                 }
@@ -464,6 +509,15 @@ impl Painter {
             }
             let minute = view.now.minute as f32 / 60.0;
             let hour = ((view.now.hour % 12) as f32 + minute) / 12.0;
+            if let Some(second) = view.now.second {
+                self.target.DrawLine(
+                    at(second as f32 / 60.0, -0.15),
+                    at(second as f32 / 60.0, 0.8),
+                    &ticks,
+                    thick,
+                    None,
+                );
+            }
             self.target.DrawLine(at(hour, -0.1), at(hour, 0.48), &color, 2.4 * thick, None);
             self.target.DrawLine(at(minute, -0.1), at(minute, 0.74), &color, 1.5 * thick, None);
             self.target.SetAntialiasMode(before);
@@ -890,7 +944,7 @@ impl Painter {
         }
     }
 
-    fn has_font(&self, name: &str) -> bool {
+    pub fn has_font(&self, name: &str) -> bool {
         let (mut all, mut at, mut there) = (None, 0, windows::core::BOOL(0));
         unsafe {
             let _ = self.dwrite.GetSystemFontCollection(&mut all, false);
@@ -952,7 +1006,22 @@ pub const MOST_PIXELS: u32 = 1 << 26;
 
 /// Only from the folder of the skin itself.
 fn read_png(skin: &Skin, name: &str, room: u32) -> Option<Picture> {
-    decode_png(&skin.file(name)?, room)
+    let mut picture = decode_png(&skin.file(name)?, room)?;
+    skin.tweak.tint_pixels(&mut picture.pixels);
+    Some(picture)
+}
+
+/// Pixels as they are painted, into a PNG file.
+pub fn encode_png(pixels: &[u8], width: u32, height: u32, out: impl std::io::Write) -> std::io::Result<()> {
+    let straight = |p: &[u8]| {
+        let a = p[3] as u32;
+        let c = |v: u8| (v as u32 * 255).checked_div(a).unwrap_or(0).min(255) as u8;
+        [c(p[2]), c(p[1]), c(p[0]), p[3]]
+    };
+    let pixels: Vec<u8> = pixels.chunks_exact(4).flat_map(straight).collect();
+    let mut png = png::Encoder::new(out, width, height);
+    png.set_color(png::ColorType::Rgba);
+    Ok(png.write_header()?.write_image_data(&pixels)?)
 }
 
 /// Unless it has more pixels than there is room for.
@@ -991,6 +1060,16 @@ fn part_of_family(font: &str) -> Option<(&str, Option<i32>, DWRITE_FONT_STRETCH)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clocks_go_as_somebody_wants() {
+        let now = |hour, twelve, second| super::Now { hour, minute: 5, twelve, second, ..Default::default() }.time();
+        assert_eq!([now(0, false, None), now(17, false, Some(3))], ["00:05", "17:05:03"]);
+        assert_eq!(
+            [now(0, true, None), now(12, true, None), now(23, true, Some(9))],
+            ["12:05 AM", "12:05 PM", "11:05:09 PM"]
+        );
+    }
+
     use super::*;
 
     #[test]

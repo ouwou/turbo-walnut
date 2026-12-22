@@ -511,6 +511,7 @@ hover = "#c0107a"
 
 [panel]
 size = [0, 60]           # as wide as the screen
+loose = true             # nothing in the picture behind it belongs to a part
 
 # Dusk over a neon ground
 

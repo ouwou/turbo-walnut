@@ -67,6 +67,17 @@ pub fn save(path: &Path, all: &impl Serialize) -> Result<()> {
     write(path, &toml::to_string(all).map_err(Error::other)?)
 }
 
+/// Numbers as people would write them: 1.15, not 1.149999976158142.
+pub fn round(table: &mut toml::Table) {
+    for value in table.iter_mut().map(|v| v.1) {
+        match value {
+            toml::Value::Float(f) => *f = (*f * 1000.0).round() / 1000.0,
+            toml::Value::Table(inner) => round(inner),
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

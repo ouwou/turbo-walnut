@@ -11,18 +11,22 @@ A start menu and taskbar for Windows that look however you want.
 - **Skins** of any shape: a text file and some pictures. 17 come with it, and
   [SKINS.md](SKINS.md) says how to make one. "Share this skin" packs one into a file, and opening such
   a `.walnut` file adds it. There is nothing in a skin that could run.
+- **Everything can be changed** in the settings, which have the look of the skin too: every color of it, its
+  corners, text and font, what is on the taskbar, where that is and how large, widgets, keys. You see it
+  at once, and what you made can be saved as a skin of your own.
 - **Stays put.** Results that come in late go below what is there. They never move or replace
   what you selected, and the same text always gives the same order.
 - **Learns** what you pick after typing something, on this computer only.
 - **Files** come from [issai](https://github.com/ouwou/issai), if it is installed.
 - **Taskbar.** A skin can have a panel that takes its place on every screen: windows with previews,
   what is pinned, virtual desktops to drop windows on, and the icons of running programs. The one of
-  Windows is hidden meanwhile, and a second process brings it back should Turbo Walnut crash.
+  Windows is hidden meanwhile, and a second process brings it back should Turbo Walnut crash. Drag it by
+  any free place to another edge of the screen, or lock it with a right click.
 - **What plays** has its buttons on the panel, and below the previews of its app, with the volume of
   that app alone.
 - **Folders** that are pinned open as a menu, and icons beside the clock are dragged to where you
   want them. When the panel is full, the windows of an app share a button.
-- **Your own commands** can have their output on the panel. See below.
+- **Widgets**: the speed of the network, free memory, the battery, the weather, or what any command prints.
 - **Volume, brightness, network, Bluetooth and a calendar** open in the look of the skin, a right click on an app offers its recent
   files and tasks, and a small meter shows how busy the computer is.
 - **Updates itself.** See below.
@@ -43,7 +47,8 @@ Then press the Windows key, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>.
 | <kbd>Enter</kbd> | open |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | show in its folder |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | run as administrator |
-| <kbd>Ctrl</kbd>+<kbd>T</kbd> | next skin; or type "skin" |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> | next skin; or type "skin" and look through them with the arrows |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | settings |
 | <kbd>Esc</kbd> | clear, then close |
 | <kbd>Win</kbd>+<kbd>1</kbd> to <kbd>0</kbd> | what is at that place of the panel; with <kbd>Shift</kbd> another window of it |
 
@@ -51,15 +56,28 @@ The pages of the Windows Settings are found as well, by "wifi" or "dark mode", a
 of a name ends a program that hangs.
 
 It also calculates, and knows "lock", "sleep", "restart", "shut down" and "quit Turbo Walnut".
-"Windows key", "taskbar" and "start with Windows" turn each of these on or off. The hotkey, the
-place (`corner` or `center`) and the scale are in `%APPDATA%\Turbo Walnut\config.toml`, which is
-read at the start.
+"Windows key", "taskbar" and "start with Windows" turn each of these on or off.
 
-## Commands on the panel
+## Settings
 
-Whatever a command prints can be on the panel, in the look of the skin. In `config.toml`:
+Right-click the taskbar, press <kbd>Ctrl</kbd>+<kbd>,</kbd> in the menu, type "Turbo Walnut settings", or run
+`turbo-walnut --settings`. All of it can be used with the keyboard as well.
+
+What is set there is in `%APPDATA%\Turbo Walnut`, and can be written by hand while Turbo Walnut does not
+run. `config.toml` has the settings, `looks.toml` what was changed about each skin, and `skins` those that
+are your own.
+
+## Widgets
+
+A widget is something that Turbo Walnut knows itself, or whatever a command prints. There can be up to
+eight. In `config.toml` they look like this:
 
 ```toml
+[[widget]]
+show = "network"                    # or memory, disk, battery, uptime, week
+every = 2
+wide = 170
+
 [[widget]]
 run = "curl -s wttr.in/?format=3"   # as in a command prompt; its first line is shown
 every = 1800                        # seconds, 60 if it is left out
@@ -67,8 +85,8 @@ wide = 160                          # 110 if it is left out
 open = "https://wttr.in"            # what a click opens; without it, a click runs it again
 ```
 
-There can be up to eight. A command that takes longer than 30 seconds is ended. Commands only ever come
-from this file, never from a skin.
+A command that takes longer than 30 seconds is ended. Commands only ever come from this file or the settings,
+never from a skin.
 
 ## Updates
 

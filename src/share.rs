@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::paint::MOST_PIXELS;
 use crate::skin::{self, Skin};
+use crate::tweak::Tweak;
 
 const MOST_FILES: usize = 64;
 const MOST_BYTES: usize = 32 << 20;
@@ -16,8 +17,8 @@ const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
 type Files = Vec<(String, Vec<u8>)>;
 
 /// Writes a skin to a folder, never over anything, and says where.
-pub fn pack(id: &str, folder: &Path) -> Result<PathBuf, String> {
-    let files = skin::files_of(id)?;
+pub fn pack(id: &str, tweak: &Tweak, folder: &Path) -> Result<PathBuf, String> {
+    let files = skin::files_of(id, tweak)?;
     let path = (1..1000)
         .map(|n| folder.join(if n == 1 { format!("{id}.walnut") } else { format!("{id} ({n}).walnut") }))
         .find(|p| !p.exists())
@@ -69,6 +70,31 @@ pub fn unpack(file: &Path, skins: &Path, try_it: impl Fn(Skin) -> Result<(), Str
         return done.map(|()| id);
     }
     Err("There are too many skins of this name.".into())
+}
+
+/// Makes a skin of its own out of one and what was changed about it, and says what it is called there.
+pub fn copy_as(id: &str, tweak: &Tweak, name: &str, skins: &Path) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("It needs a name.".into());
+    }
+    let mut files = skin::files_of(id, tweak)?;
+    let text = String::from_utf8_lossy(&files[0].1).into_owned();
+    let named = |l: &str| l.split_once('=').is_some_and(|l| l.0.trim() == "name");
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let at = lines.iter().position(|l| named(l)).ok_or("The skin has no name.")?;
+    lines[at] = format!("name = {}", toml::Value::from(name));
+    files[0].1 = (lines.join("\n") + "\n").into_bytes();
+    let base = id_of(name);
+    let free = |id: &String| !skins.join(id).exists() && !skin::is_built_in(id);
+    let id = (1..1000).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(free);
+    let id = id.ok_or("There are too many skins of this name.")?;
+    let folder = skins.join(&id);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    for (name, bytes) in files {
+        std::fs::write(folder.join(name), bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(id)
 }
 
 fn has(folder: &Path, files: &Files) -> bool {
@@ -221,13 +247,13 @@ mod tests {
     fn a_skin_goes_there_and_back() {
         let at = folder("share");
         let skins = at.join("skins");
-        let file = pack("hifi", &at).unwrap();
-        assert_eq!(pack("hifi", &at).unwrap().file_name().unwrap(), "hifi (2).walnut");
+        let file = pack("hifi", &Tweak::default(), &at).unwrap();
+        assert_eq!(pack("hifi", &Tweak::default(), &at).unwrap().file_name().unwrap(), "hifi (2).walnut");
         // It is not put in place of the built-in one, and only added once.
         assert_eq!(unpack(&file, &skins, |_| Ok(())).unwrap(), "hi-fi");
         assert_eq!(unpack(&file, &skins, |_| Ok(())).unwrap(), "hi-fi");
         let there = std::fs::read_dir(skins.join("hi-fi")).unwrap().count();
-        assert_eq!(there, skin::files_of("hifi").unwrap().len());
+        assert_eq!(there, skin::files_of("hifi", &Tweak::default()).unwrap().len());
         let skin = |name: &str| {
             format!(
                 "name='{name}'\nsize=[99,99]\n[[element]]\ntype='search'\nrect=[0,0,9,4]\n[[element]]\ntype='list'\nrect=[0,4,9,5]"
@@ -254,6 +280,23 @@ mod tests {
         let three = skin("CDE") + "\n# a third";
         assert!(unpack(&write(&at, "5", &[(TEXT, three.as_bytes())]), &skins, |_| Err("no".into())).is_err());
         assert_eq!(std::fs::read_dir(&skins).unwrap().count(), 3);
+        std::fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_changed_skin_becomes_an_own_one() {
+        let at = folder("own");
+        let tweak = Tweak { hue: 120.0, ..Default::default() };
+        let id = copy_as("hifi", &tweak, "My \"best\"", &at).unwrap();
+        assert_eq!((&*id, &*copy_as("hifi", &tweak, "my best", &at).unwrap()), ("my-best", "my-best-2"));
+        let new = skin::load_from(&at.join(&id)).unwrap();
+        assert_eq!(new.name, "My \"best\"");
+        let files = skin::files_of("hifi", &Tweak::default()).unwrap();
+        for (name, bytes) in &files[1..] {
+            let now = std::fs::read(at.join(&id).join(name)).unwrap();
+            assert!(now != *bytes && crate::paint::decode_png(&now, MOST_PIXELS).is_some());
+        }
+        assert!(copy_as("hifi", &tweak, " ", &at).is_err());
         std::fs::remove_dir_all(&at).unwrap();
     }
 
@@ -285,7 +328,8 @@ mod tests {
 
     #[test]
     fn only_plain_names_are_taken() {
-        let png = skin::files_of("hifi").unwrap().into_iter().find(|f| f.0.ends_with(".png")).unwrap().1;
+        let png =
+            skin::files_of("hifi", &Tweak::default()).unwrap().into_iter().find(|f| f.0.ends_with(".png")).unwrap().1;
         let names = ["bg@2x.png", "a+b (1).png", "\u{e9}.png", "con.png", "LPT1.a.png", "x/y.png", "a?.png", ".a.png"];
         let all: Files =
             [(TEXT.to_string(), vec![])].into_iter().chain(names.map(|n| (n.into(), png.clone()))).collect();

@@ -20,7 +20,7 @@ const HOLD: Duration = Duration::from_millis(400);
 #[implement(IDropTarget)]
 struct Target {
     hwnd: HWND,
-    /// The strip at the bottom of the screen, which only brings the panel.
+    /// The strip at the edge of the screen, which only brings the panel.
     is_edge: bool,
     /// What it is held over since when, until that was brought up.
     over: RefCell<Option<(Hit, Option<Instant>)>>,

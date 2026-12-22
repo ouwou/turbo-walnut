@@ -10,9 +10,11 @@ mod desktops;
 mod drop;
 mod flyout;
 mod folder;
+mod form;
 mod issai;
 mod jumps;
 mod light;
+mod line;
 mod math;
 mod media;
 mod meter;
@@ -21,10 +23,13 @@ mod pages;
 mod paint;
 mod panel;
 mod pins;
+mod preview;
 mod rank;
 mod results;
 mod running;
+mod settings;
 mod setup;
+mod shape;
 mod share;
 mod side;
 mod skin;
@@ -32,6 +37,7 @@ mod sound;
 mod store;
 mod takeover;
 mod tray;
+mod tweak;
 mod update;
 mod widget;
 mod window;
@@ -53,7 +59,7 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Place {
     /// In the corner, over the start button.
@@ -62,7 +68,7 @@ enum Place {
     Center,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 struct Config {
     skin: String,
@@ -78,6 +84,23 @@ struct Config {
     edge: Edge,
     /// Whether it stays there when somebody drags it.
     locked: bool,
+    /// Of the size of the taskbar, besides that.
+    taskbar_scale: f32,
+    /// Parts of the taskbar that are left out, as in ["meter", "desktops"].
+    hide: Vec<String>,
+    /// Of the size of its icons, and of how wide the button of a window gets.
+    icons: f32,
+    buttons: f32,
+    /// Whether those buttons say what is on them.
+    titles: bool,
+    /// Whether clocks begin again after noon, and show seconds.
+    twelve_hours: bool,
+    seconds: bool,
+    /// What the search finds besides apps: files, with issai, and pages of the Windows Settings.
+    files: bool,
+    pages: bool,
+    /// Whether what is opened often comes first.
+    learn: bool,
     /// Whether the Windows key opens the menu.
     windows_key: bool,
     /// Whether to look for a newer Turbo Walnut once a day.
@@ -91,6 +114,8 @@ struct Config {
     /// As it was read or saved last.
     #[serde(skip)]
     saved: toml::Table,
+    #[serde(skip)]
+    saved_widgets: Vec<widget::Widget>,
 }
 
 impl Default for Config {
@@ -104,11 +129,22 @@ impl Default for Config {
             autohide: None,
             edge: Edge::Bottom,
             locked: false,
+            taskbar_scale: 1.0,
+            hide: vec![],
+            icons: 1.0,
+            buttons: 1.0,
+            titles: true,
+            twelve_hours: false,
+            seconds: false,
+            files: true,
+            pages: true,
+            learn: true,
             windows_key: true,
             updates: true,
             widgets: vec![],
             mistake: None,
             saved: toml::Table::new(),
+            saved_widgets: vec![],
         }
     }
 }
@@ -119,9 +155,22 @@ impl Config {
             Ok(text) => Self::read(&text),
             Err(e) => Self { mistake: Some(e.to_string()), ..Self::default() },
         };
-        read.scale = if read.scale.is_finite() { read.scale.clamp(0.5, 4.0) } else { 1.0 };
+        read.keep_in_bounds();
         read.saved = read.table().unwrap_or_default();
+        read.saved_widgets = read.widgets.clone();
         read
+    }
+
+    /// Whatever is written there, everything can still be used.
+    fn keep_in_bounds(&mut self) {
+        let all = [&mut self.scale, &mut self.taskbar_scale, &mut self.icons, &mut self.buttons];
+        for (v, most) in all.into_iter().zip([4.0, 3.0, 2.0, 3.0]) {
+            *v = if v.is_finite() { v.clamp(0.5, most) } else { 1.0 };
+        }
+    }
+
+    fn shape(&self) -> shape::Shape {
+        shape::Shape { hide: self.hide.clone(), icons: self.icons, buttons: self.buttons, titles: self.titles }
     }
 
     fn path() -> PathBuf {
@@ -132,10 +181,11 @@ impl Config {
         toml::from_str(text).unwrap_or_else(|e| Self { mistake: Some(e.to_string()), ..Self::default() })
     }
 
-    /// Without the widgets, which are never changed here.
+    /// Without the widgets, which are tables of their own.
     fn table(&self) -> Result<toml::Table, String> {
         let mut table = toml::Table::try_from(self).map_err(|e| e.to_string())?;
         table.remove("widget");
+        store::round(&mut table);
         Ok(table)
     }
 
@@ -149,6 +199,7 @@ impl Config {
             store::write(&Self::path(), &new)?;
         }
         self.saved = self.table()?;
+        self.saved_widgets = self.widgets.clone();
         Ok(())
     }
 
@@ -188,12 +239,64 @@ impl Config {
             lines.insert(at, line);
             end += 1;
         }
+        if self.widgets != self.saved_widgets {
+            self.write_widgets(&mut lines);
+            wanted.remove("widget");
+            if !self.widgets.is_empty() {
+                let all = self.widgets.iter().map(toml::Value::try_from).collect::<Result<Vec<_>, _>>();
+                wanted.insert("widget".into(), toml::Value::Array(all.map_err(|e| e.to_string())?));
+            }
+        }
         let new = lines.join("\n") + "\n";
         // Something over several lines is not understood here. Then it is rather not saved.
         match toml::from_str::<toml::Table>(&new) {
             Ok(t) if t == wanted => Ok(new),
+            Ok(_) if self.widgets != self.saved_widgets && Self::read(&new).widgets == self.widgets => Ok(new),
             _ => Err("config.toml could not be changed".into()),
         }
+    }
+
+    /// Those that stayed the same keep their lines, with the comments in and above them.
+    fn write_widgets(&self, lines: &mut Vec<String>) {
+        const HEAD: &str = "[[widget]]";
+        let mut old: Vec<(widget::Widget, Vec<String>)> = Vec::new();
+        let mut first = None;
+        while let Some(at) = lines.iter().position(|l| l.trim() == HEAD) {
+            let above = |l: &&String| l.trim_start().starts_with('#');
+            let from = at - lines[..at].iter().rev().take_while(above).count();
+            let next = lines[at + 1..].iter().position(|l| l.trim_start().starts_with('['));
+            let next = next.map_or(lines.len(), |n| at + 1 + n);
+            // What is right above the next one is about that.
+            let own = |l: &&String| l.trim().is_empty() || l.trim_start().starts_with('#');
+            let to = if next == lines.len() {
+                next
+            } else {
+                next - lines[at + 1..next].iter().rev().take_while(own).count()
+            };
+            let block: Vec<String> = lines.drain(from..to).collect();
+            let read = toml::from_str(&block[at - from + 1..].join("\n")).unwrap_or_default();
+            first.get_or_insert(from);
+            old.push((read, block));
+        }
+        while lines.last().is_some_and(|l| l.trim().is_empty()) {
+            lines.pop();
+        }
+        let mut new = Vec::new();
+        for w in &self.widgets {
+            new.push(String::new());
+            match old.iter().position(|o| o.0 == *w) {
+                Some(same) => new.extend(old.remove(same).1),
+                None => {
+                    new.push(HEAD.into());
+                    new.extend(toml::to_string(w).unwrap_or_default().lines().map(str::to_string));
+                }
+            }
+            while new.last().is_some_and(|l| l.trim().is_empty()) {
+                new.pop();
+            }
+        }
+        let at = first.unwrap_or(lines.len()).min(lines.len());
+        lines.splice(at..at, new);
     }
 }
 
@@ -220,6 +323,7 @@ fn main() {
         ),
         ["--guard", process] => takeover::guard(process),
         ["--show"] => window::run(true),
+        ["--settings"] => window::open_settings(),
         // For other programs. A path, or shell:AppsFolder\\ID.
         ["--pin", what] => window::pin_from_outside(what, true),
         ["--unpin", what] => window::pin_from_outside(what, false),
@@ -232,9 +336,13 @@ fn main() {
             let edge = edge.ok_or("the edge is bottom, top, left or right".into());
             edge.and_then(|e| window::shot_panel(skin, file.as_ref(), e))
         }
+        ["--shot-settings", skin, page, file, wide] => {
+            let wide = wide.parse().map_err(|_| "how wide is a number".into());
+            wide.and_then(|w| settings::shot(skin, page, file.as_ref(), w))
+        }
         ["--shot-popups", skin, file] => window::shot_popups(skin, file.as_ref()),
         _ => Err(
-            "usage: turbo-walnut [SKIN.walnut | --show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png [EDGE] | --shot-popups SKIN FILE.png]"
+            "usage: turbo-walnut [SKIN.walnut | --show | --settings | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png [EDGE] | --shot-popups SKIN FILE.png | --shot-settings SKIN PAGE FILE.png WIDTH]"
                 .into(),
         ),
     };
@@ -281,6 +389,29 @@ mod tests {
         assert!(Config::read(&new).mistake.is_none() && new.contains("hotkey"));
         assert!(Config::read("skin = cde").mistake.unwrap().contains("line 1"));
         assert!(c.written_into("skin = cde").is_err());
+    }
+
+    #[test]
+    fn widgets_are_written_too() {
+        let old = "skin = \"cde\"\n\n# Weather\n[[widget]]\nrun = 'a' # one\n\n# Disk\n[[widget]]\nshow = 'disk'\n\n[other]\nx = 1\n";
+        let mut c = loaded(old);
+        c.saved_widgets = c.widgets.clone();
+        c.widgets.push(widget::Widget { show: "week".into(), ..Default::default() });
+        let new = c.written_into(old).unwrap();
+        assert!(new.contains("# Weather\n[[widget]]\nrun = 'a' # one\n\n# Disk\n[[widget]]\nshow = 'disk'\n"), "{new}");
+        assert_eq!((Config::read(&new).widgets, new.contains("[other]\nx = 1")), (c.widgets.clone(), true));
+        c.widgets.remove(0);
+        c.widgets[0].wide = 200.0;
+        let new = c.written_into(old).unwrap();
+        assert!(
+            Config::read(&new).widgets == c.widgets && !new.contains("Weather") && new.contains("[other]"),
+            "{new}"
+        );
+        c.widgets.clear();
+        let none = c.written_into(&new).unwrap();
+        assert!(Config::read(&none).widgets.is_empty() && none.contains("[other]"));
+        c.widgets.push(widget::Widget::default());
+        assert_eq!(Config::read(&c.written_into("").unwrap()).widgets.len(), 1);
     }
 
     #[test]

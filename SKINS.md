@@ -101,6 +101,12 @@ icon = 18
 - Commands of the user go to the right end of `windows`, in its `fill`, `hover`, `color` and `radius`.
 - Where windows would get less than 84 wide, those of an app share a button.
 
+Everybody can take parts off the panel in the settings: the start button, what is pinned, the media, the
+desktops, the tray, the meter, the language, the notifications and the clock. What is on a part or around
+only that part goes with it, what is beside it moves up, and windows get the room. Where windows have a row of
+their own, the panel gets narrower instead. A picture that is behind several parts keeps them where they are,
+as it may have holes for them. If it does not, `loose = true` below `[panel]` says so.
+
 ### At the left and the right
 
 The panel can be dragged to any edge. At the sides, each part of it (the menu button with all that is drawn
@@ -133,4 +139,5 @@ Tips from those who drew the skins in [skins](skins):
 
 `turbo-walnut --shot-panel NAME out.png` draws it into a file, as it looks while something plays (with
 `left`, `right` or `top` after that, at another edge), and
-`--shot-popups` what opens over it. What is wrong with a skin is written to the command line then.
+`--shot-popups` what opens over it. `--shot-settings NAME skins out.png 880` draws the settings, whose look
+comes from `[panel.popup]`; the other pages are `colors`, `taskbar`, `menu`, `widgets` and `general`. What is wrong with a skin is written to the command line then.

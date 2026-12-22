@@ -1,6 +1,15 @@
 # What is new
 
 ## 0.3.0
+- Settings in the look of the skin: right-click the taskbar, or type "settings". Whatever you change is
+  seen at once
+- Change every color of a skin, or all of them together, its corners, its font and how large its text is. Keep
+  it as a skin of your own, and share that
+- Choose what is on the taskbar, how large it is, its icons and its buttons
+- Widgets without a command: network speed, free memory, free room on the disk, battery, time since the start
+  and week of the year
+- Seconds and twelve hours on every clock
+- Turn off files, pages of the Windows Settings or learning in the search
 - Drag the panel to any edge of the screen, or lock it in place with a right-click. At the left and the right,
   every skin stands up
 - Skins are tried on while you go through them in the search, and only stay if you pick one

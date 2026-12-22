@@ -90,6 +90,8 @@ struct Panel {
     edge: HWND,
     screen: Screen,
     at: Edge,
+    /// The side and the place that windows keep free.
+    room: Cell<Option<(u32, RECT)>>,
     /// Where it is when all of it is there.
     rect: RECT,
     painter: Painter,
@@ -204,6 +206,8 @@ pub struct Panels {
     desktop: usize,
     language: String,
     hooks: Vec<HWINEVENTHOOK>,
+    /// How large somebody wants them.
+    pub size: f32,
     /// The screen the menu is on.
     menu_on: Option<isize>,
     /// A menu of a panel is open, so the mouse may be elsewhere.
@@ -291,6 +295,10 @@ fn make(class: PCWSTR, style: WINDOW_EX_STYLE) -> Result<HWND> {
 }
 
 impl Panels {
+    pub fn of_size(size: f32) -> Self {
+        Self { size, ..Self::default() }
+    }
+
     /// Makes one for each screen. With `hides`, they are only there when they are needed.
     pub fn build(&mut self, skin: &Skin, hides: bool, edge: Edge) {
         self.clear();
@@ -303,7 +311,7 @@ impl Panels {
         self.pins.look();
         for screen in screens() {
             if let Ok(mut p) = Panel::new(screen) {
-                p.arrange(panel, edge, self.pins.items.len());
+                p.arrange(panel, edge, self.pins.items.len(), self.size);
                 if !hides {
                     p.keep_room();
                 }
@@ -361,7 +369,7 @@ impl Panels {
         let edge = self.edge;
         (self.painted, self.resting) = (None, None);
         for p in &mut self.list {
-            p.arrange(panel, edge, self.pins.items.len());
+            p.arrange(panel, edge, self.pins.items.len(), self.size);
             (p.mouse, p.pressed) = (None, false);
             if p.there > 0.0 {
                 p.there = 1.0;
@@ -375,10 +383,7 @@ impl Panels {
     /// They stay where they are now.
     pub fn settle(&self) {
         for p in &self.list {
-            p.give_room_back();
-            if !self.hides {
-                p.keep_room();
-            }
+            if self.hides { p.give_room_back() } else { p.keep_room() }
         }
     }
 
@@ -413,8 +418,12 @@ impl Panels {
         }
     }
 
-    pub fn set_widgets(&mut self, all: &[Widget]) {
-        (self.widgets, self.says) = (all.to_vec(), vec![String::new(); all.len()]);
+    /// With `same`, they still say what they did.
+    pub fn set_widgets(&mut self, all: &[Widget], same: bool) {
+        self.widgets = all.to_vec();
+        if !same {
+            self.says = vec![String::new(); all.len()];
+        }
     }
 
     /// A command said something. True if it is something new.
@@ -1689,6 +1698,7 @@ impl Panel {
             edge,
             screen,
             at: Edge::Bottom,
+            room: Cell::new(None),
             rect: RECT::default(),
             painter: Painter::new()?,
             elements: vec![],
@@ -1705,10 +1715,10 @@ impl Panel {
     }
 
     /// Where it is, and how large all of it is.
-    fn arrange(&mut self, panel: &crate::skin::Panel, edge: Edge, pins: usize) {
+    fn arrange(&mut self, panel: &crate::skin::Panel, edge: Edge, pins: usize, size: f32) {
         let r = self.screen.rect;
         let (across, down) = (r.right - r.left, r.bottom - r.top);
-        let mut scale = self.screen.dpi as f32 / 96.0;
+        let mut scale = self.screen.dpi as f32 / 96.0 * size;
         let long = panel.size[0];
         // On a small screen, all of it is smaller rather than cut off.
         if edge.is_side() {
@@ -1828,14 +1838,23 @@ impl Panel {
     /// So that windows filling the screen end where it begins.
     fn keep_room(&self) {
         let mut data = self.bar_data();
+        // All windows are told about it, which takes a while.
+        let before = self.room.replace(Some((data.uEdge, data.rc)));
+        if before == self.room.get() {
+            return;
+        }
         unsafe {
-            SHAppBarMessage(ABM_NEW, &mut data);
+            if before.is_none() {
+                SHAppBarMessage(ABM_NEW, &mut data);
+            }
             SHAppBarMessage(ABM_SETPOS, &mut data);
         }
     }
 
     fn give_room_back(&self) {
-        unsafe { SHAppBarMessage(ABM_REMOVE, &mut self.bar_data()) };
+        if self.room.take().is_some() {
+            unsafe { SHAppBarMessage(ABM_REMOVE, &mut self.bar_data()) };
+        }
     }
 }
 
@@ -2338,6 +2357,8 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
                 (2, w!("Hide the panel by itself")),
                 (3, w!("Next skin")),
                 (4, w!("Use the taskbar of Windows")),
+                (0, w!("")),
+                (6, w!("Turbo Walnut settings")),
             ]);
             match choose(hwnd, &entries) {
                 Some(1) => window::task_manager(),
@@ -2345,6 +2366,7 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
                 Some(3) => window::key_skin(),
                 Some(4) => window::toggle_panel(),
                 Some(5) => window::toggle_lock(),
+                Some(6) => crate::settings::open(Some(crate::settings::Page::Taskbar)),
                 Some(n) => {
                     if let Some(edge) = Edge::ALL.into_iter().find(|e| 10 + *e as usize == n) {
                         with(|w| {

@@ -171,6 +171,7 @@ bevel = ["$light", "$dark"]
 
 [panel]
 size = [0, 68]
+loose = true             # nothing in the picture behind it belongs to a part
 
 # Brushed metal, and the title bar along its top
 

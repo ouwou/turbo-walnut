@@ -1,0 +1,1729 @@
+//! The window where everything can be set. It has the look of the skin, and whatever is changed in it
+//! is seen at once.
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::*;
+
+use crate::apps::{self, Picture};
+use crate::form::{self, Look, Row, Spot};
+use crate::line::{Did, Line};
+use crate::paint::{Painter, View};
+use crate::preview::{self, Wanted};
+use crate::shape::PARTS;
+use crate::side::Edge;
+use crate::skin::{self, Element, Kind, Skin};
+use crate::tweak::{Tweak, colors_of, hex, hsv, of_hsv, rgba};
+use crate::widget::{KINDS, MOST, Widget};
+use crate::{Config, Place, home, update, window};
+
+const CLASS: PCWSTR = w!("TurboWalnut-settings");
+const WM_PICTURE: u32 = WM_APP + 1;
+/// Looks whether something was changed elsewhere.
+const TIMER: usize = 1;
+const EVERY: u32 = 500;
+/// In units of the skin.
+const SIZE: [f32; 2] = [880.0, 660.0];
+const LEAST: [f32; 2] = [330.0, 360.0];
+const TOP: f32 = 40.0;
+const SIDE: f32 = 176.0;
+const PAD: f32 = 20.0;
+/// Narrower than this, the pages are above, without their names.
+const NARROW: f32 = 600.0;
+/// How far from the edge the mouse takes hold of it.
+const EDGE: f32 = 6.0;
+const MOST_LETTERS: usize = 400;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Page {
+    Skins,
+    Colors,
+    Taskbar,
+    Menu,
+    Widgets,
+    General,
+}
+
+const PAGES: [(Page, &str, &str); 6] = [
+    (Page::Skins, "\u{E790}", "Skins"),
+    (Page::Colors, "\u{E771}", "Colors and shape"),
+    (Page::Taskbar, "\u{E90E}", "Taskbar"),
+    (Page::Menu, "\u{E700}", "Start menu"),
+    (Page::Widgets, "\u{E74C}", "Clock and widgets"),
+    (Page::General, "\u{E713}", "General"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Flag {
+    Panel,
+    Locked,
+    Autohide,
+    Titles,
+    Part(&'static str),
+    WindowsKey,
+    Files,
+    Pages,
+    Learn,
+    Twelve,
+    Seconds,
+    Updates,
+    Autostart,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Slide {
+    Scale,
+    TaskbarScale,
+    Icons,
+    Buttons,
+    Hue,
+    Strength,
+    Light,
+    Round,
+    Text,
+    /// Of the color that is open.
+    ColorHue,
+    ColorStrength,
+    ColorLight,
+    ColorSolid,
+    Wide(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Field {
+    Hotkey,
+    Font,
+    Color,
+    Name,
+    Run(usize),
+    Link(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Press {
+    Reset,
+    ResetColor,
+    CloseColor,
+    MakeOwn,
+    Share,
+    OpenFolder,
+    EditText,
+    DeleteSkin,
+    AddWidget(&'static str),
+    RemoveWidget(usize),
+    ShowMenu,
+    Forget,
+    CheckUpdates,
+    OpenConfig,
+    Website,
+    Quit,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Knob {
+    Close,
+    Minimize,
+    Page(Page),
+    Flag(Flag),
+    Slide(Slide),
+    Field(Field),
+    Press(Press),
+    Edge(Edge),
+    Place(Place),
+    Font(&'static str),
+    Skin(String),
+    Color(String),
+    Every(usize, u64),
+}
+
+const FONTS: [&str; 8] = ["", "Segoe UI", "Tahoma", "Verdana", "Georgia", "Consolas", "Bahnschrift", "Comic Sans MS"];
+const TIMES: [(u64, &str); 7] =
+    [(2, "2 s"), (10, "10 s"), (60, "1 min"), (300, "5 min"), (1800, "30 min"), (3600, "1 h"), (21_600, "6 h")];
+const WEATHER: &str = "curl -s \"https://wttr.in/?format=3\"";
+
+impl Slide {
+    /// From where to where it goes, and in which steps.
+    fn range(self) -> (f32, f32, f32) {
+        match self {
+            Self::Scale | Self::TaskbarScale => (0.5, 2.0, 0.05),
+            Self::Icons => (0.5, 1.6, 0.05),
+            Self::Buttons => (0.5, 2.5, 0.05),
+            Self::Hue => (-180.0, 180.0, 1.0),
+            Self::Strength => (0.0, 2.0, 0.05),
+            Self::Light => (-0.6, 0.6, 0.02),
+            Self::Round => (0.0, 3.0, 0.1),
+            Self::Text => (0.7, 1.4, 0.05),
+            Self::ColorHue => (0.0, 360.0, 1.0),
+            Self::ColorStrength | Self::ColorLight | Self::ColorSolid => (0.0, 1.0, 0.01),
+            Self::Wide(_) => (40.0, 400.0, 5.0),
+        }
+    }
+
+    fn at(self, value: f32) -> f32 {
+        let (from, to, _) = self.range();
+        ((value - from) / (to - from)).clamp(0.0, 1.0)
+    }
+
+    fn value(self, at: f32) -> f32 {
+        let (from, to, step) = self.range();
+        // Written out as people would.
+        ((((to - from) * at.clamp(0.0, 1.0) / step).round() * step + from) * 1000.0).round() / 1000.0
+    }
+
+    fn says(self, value: f32) -> String {
+        match self {
+            Self::Hue | Self::ColorHue => format!("{value:.0}\u{b0}"),
+            Self::Wide(_) => format!("{value:.0}"),
+            Self::Light => format!("{:+.0} %", value * 100.0),
+            _ => format!("{:.0} %", value * 100.0),
+        }
+    }
+}
+
+/// All that is shown and can be changed elsewhere too.
+#[derive(Clone, PartialEq)]
+struct Now {
+    config: Config,
+    tweak: Tweak,
+    /// The skin that is seen, which may only be tried on, and how often one was put on.
+    worn: (String, u32),
+    autohide: bool,
+    autostart: bool,
+}
+
+struct Settings {
+    hwnd: HWND,
+    /// How large it is if it is only drawn into a file.
+    drawn: Option<[f32; 2]>,
+    now: Now,
+    skin: Skin,
+    look: Look,
+    painter: Painter,
+    scale: f32,
+    page: Page,
+    scroll: f32,
+    /// How far the page goes.
+    long: f32,
+    elements: Vec<Element>,
+    spots: Vec<Spot<Knob>>,
+    mouse: Option<(f32, f32)>,
+    /// What the mouse went down on.
+    held: Option<Spot<Knob>>,
+    /// Changed with the keys, and not written down yet.
+    unsaved: Option<Instant>,
+    typing: Option<(Knob, Line)>,
+    selecting: bool,
+    /// What the Tab key has come to.
+    focus: Option<Knob>,
+    /// The color that is open, and what its sliders say. A gray has no hue, but the slider does.
+    color: Option<(String, [f32; 3], u8)>,
+    /// Asked about already.
+    sure: Option<Press>,
+    note: String,
+    name: String,
+    skins: Vec<(String, String)>,
+    wanted: Sender<Wanted>,
+    done: Receiver<(String, Picture)>,
+    /// What pictures were asked for, to do so only once for each look.
+    asked: Vec<(String, Tweak, u32)>,
+}
+
+thread_local! {
+    static SETTINGS: RefCell<Option<Settings>> = const { RefCell::new(None) };
+}
+
+/// The window, if it is open.
+static OPEN: AtomicIsize = AtomicIsize::new(0);
+
+fn with<T>(f: impl FnOnce(&mut Settings) -> T) -> Option<T> {
+    SETTINGS.with(|s| s.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+fn read_now() -> Option<(Now, Skin)> {
+    let autostart = apps::starts_with_windows();
+    window::with(|w| {
+        let config = w.menu.config.clone();
+        let now =
+            Now { tweak: w.menu.tweak_of(&config.skin), worn: w.menu.worn(), autohide: w.hides(), config, autostart };
+        (now, w.menu.skin.clone())
+    })
+}
+
+/// Opens it, or brings it to the front.
+pub fn open(page: Option<Page>) {
+    let there = HWND(OPEN.load(Ordering::Relaxed) as _);
+    if !there.is_invalid() {
+        if let Some(page) = page {
+            with(|s| s.turn_to(page));
+        }
+        unsafe {
+            if IsIconic(there).as_bool() {
+                let _ = ShowWindow(there, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(there);
+        }
+        return;
+    }
+    if let Err(e) = make(page.unwrap_or(Page::Skins)) {
+        window::complain(&e.message());
+    }
+}
+
+fn make(page: Page) -> Result<()> {
+    let Some((now, skin)) = read_now() else { return Ok(()) };
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        RegisterClassW(&WNDCLASSW {
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(procedure),
+            hInstance: instance,
+            lpszClassName: CLASS,
+            hIcon: LoadIconW(Some(instance), PCWSTR(1 as _)).unwrap_or_default(),
+            ..Default::default()
+        });
+        let mut mouse = POINT::default();
+        let _ = GetCursorPos(&mut mouse);
+        let monitor = MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(monitor, &mut info);
+        let (mut dpi, mut dpi_y) = (96, 96);
+        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
+        let scale = dpi as f32 / 96.0;
+        let r = info.rcWork;
+        let (across, down) = (r.right - r.left, r.bottom - r.top);
+        let w = ((SIZE[0] * scale) as i32).min(across * 9 / 10);
+        let h = ((SIZE[1] * scale) as i32).min(down * 9 / 10);
+        // It can be made larger and smaller, but nothing of that is painted by Windows.
+        let style = WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX;
+        let (x, y) = (r.left + (across - w) / 2, r.top + (down - h) / 2);
+        let (wanted, for_painter) = channel();
+        let (finished, done) = channel();
+        let painter = Painter::alone()?;
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_APPWINDOW,
+            CLASS,
+            w!("Turbo Walnut settings"),
+            style,
+            x,
+            y,
+            w,
+            h,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?;
+        let to = hwnd.0 as isize;
+        thread::spawn(move || {
+            preview::paint_all(for_painter, finished, move || {
+                let _ = PostMessageW(Some(HWND(to as _)), WM_PICTURE, WPARAM(0), LPARAM(0));
+            });
+        });
+        let mut new = Settings::new(hwnd, now, skin, painter, scale, page, wanted, done);
+        new.paint();
+        SETTINGS.with(|s| *s.borrow_mut() = Some(new));
+        OPEN.store(to, Ordering::Relaxed);
+        SetTimer(Some(hwnd), TIMER, EVERY, None);
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+    }
+    Ok(())
+}
+
+/// Draws a page into a file, as it is at first.
+pub fn shot(id: &str, page: &str, file: &Path, wide: f32) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let page = PAGES.iter().find(|p| format!("{:?}", p.0).eq_ignore_ascii_case(page)).ok_or("there is no such page")?.0;
+    let (scale, (finished, done)) = (1.5, channel());
+    let (mut s, for_painter) = made_up(id, page, wide, scale, done)?;
+    s.drawn = Some([wide, (s.long + SIZE[1] - s.content()[3]).max(300.0)]);
+    s.open_first_color();
+    s.arrange();
+    s.wanted = channel().0;
+    preview::paint_all(for_painter, finished, || {});
+    while let Ok((name, picture)) = s.done.recv() {
+        s.painter.add_image(name, &picture);
+    }
+    let [w, h] = s.size().map(|v| (v * scale) as i32);
+    s.painter.resize(w, h)?;
+    s.painter.paint(&s.skin, &s.elements, &View::default(), scale)?;
+    window::write_png(&s.painter, file)
+}
+
+type Made = (Settings, Receiver<Wanted>);
+
+/// Without a window, and with settings nobody has.
+fn made_up(
+    id: &str,
+    page: Page,
+    wide: f32,
+    scale: f32,
+    done: Receiver<(String, Picture)>,
+) -> std::result::Result<Made, Box<dyn std::error::Error>> {
+    let skin = skin::load(id)?;
+    let widget = |show: &str| Widget { show: show.into(), ..Default::default() };
+    let config = Config { skin: id.into(), widgets: vec![widget("network"), widget("")], ..Config::default() };
+    let now = Now { config, tweak: Tweak::default(), worn: (id.into(), 0), autohide: false, autostart: true };
+    let (wanted, for_painter) = channel();
+    let mut s = Settings::new(HWND::default(), now, skin, Painter::alone()?, scale, page, wanted, done);
+    s.drawn = Some([wide, SIZE[1]]);
+    s.arrange();
+    Ok((s, for_painter))
+}
+
+impl Settings {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        hwnd: HWND,
+        now: Now,
+        skin: Skin,
+        painter: Painter,
+        scale: f32,
+        page: Page,
+        wanted: Sender<Wanted>,
+        done: Receiver<(String, Picture)>,
+    ) -> Self {
+        let name = format!("My {}", skin.name);
+        Self {
+            hwnd,
+            drawn: None,
+            look: Look::of(&skin),
+            skin,
+            painter,
+            scale,
+            page,
+            scroll: 0.0,
+            long: 0.0,
+            elements: vec![],
+            spots: vec![],
+            mouse: None,
+            held: None,
+            unsaved: None,
+            typing: None,
+            selecting: false,
+            focus: None,
+            color: None,
+            sure: None,
+            note: String::new(),
+            name,
+            skins: skin::named(),
+            wanted,
+            done,
+            asked: vec![],
+            now,
+        }
+    }
+
+    fn open_first_color(&mut self) {
+        if self.page == Page::Colors {
+            self.color = self.colors().into_iter().next().map(|(key, c)| (key, hsv(c), c[3]));
+        }
+    }
+
+    fn turn_to(&mut self, page: Page) {
+        if self.page != page {
+            (self.page, self.scroll, self.color) = (page, 0.0, None);
+            (self.sure, self.typing, self.focus) = (None, None, None);
+            self.note.clear();
+        }
+        self.paint();
+    }
+
+    fn rows(&self) -> Vec<Row<Knob>> {
+        let (c, t) = (&self.now.config, &self.now.tweak);
+        let switch = |flag, text: &str, about: &str, on| Row::Switch {
+            knob: Knob::Flag(flag),
+            text: text.into(),
+            about: about.into(),
+            on,
+        };
+        let slider = |slide: Slide, text: &str, value: f32| Row::Slider {
+            knob: Knob::Slide(slide),
+            text: text.into(),
+            at: slide.at(value),
+            says: slide.says(value),
+            track: vec![],
+        };
+        let title = |text: &str| Row::Title(text.into());
+        let note = |text: &str| Row::Note(text.into());
+        let press = |press, text: &str| {
+            let sure = self.sure == Some(press);
+            (Knob::Press(press), if sure { format!("{text}: click again") } else { text.to_string() })
+        };
+        let mut out = Vec::new();
+        match self.page {
+            Page::Skins => {
+                out.push(note(
+                    "Click a skin to use it. Everything about it can be changed under \"Colors and shape\".",
+                ));
+                let picture = |(id, name): &(String, String)| {
+                    (Knob::Skin(id.clone()), name.clone(), format!("skin:{id}"), *id == c.skin)
+                };
+                out.push(Row::Gallery(self.skins.iter().map(picture).collect()));
+                let mut all =
+                    vec![press(Press::Share, "Share this skin"), press(Press::OpenFolder, "Open skins folder")];
+                if self.is_own() {
+                    all.push(press(Press::EditText, "Edit its file"));
+                    all.push(press(Press::DeleteSkin, "Delete this skin"));
+                }
+                out.push(Row::Buttons(all));
+                out.push(note("A skin somebody shared is a .walnut file. Open it, and it is added here."));
+            }
+            Page::Colors => {
+                out.push(Row::Picture("now:skin".into(), preview::HIGH));
+                out.push(title("All colors"));
+                let turned = |by: f32| {
+                    let color = self.key_color();
+                    let [h, s, v] = hsv(color);
+                    hex(of_hsv([h + by, s.max(0.5), v.max(0.6)], 255))
+                };
+                let hue = Slide::Hue;
+                out.push(Row::Slider {
+                    knob: Knob::Slide(hue),
+                    text: "Hue".into(),
+                    at: hue.at(t.hue),
+                    says: hue.says(t.hue),
+                    track: (0..=12).map(|i| turned(i as f32 * 30.0 - 180.0)).collect(),
+                });
+                out.push(slider(Slide::Strength, "Strength", t.strength));
+                out.push(slider(Slide::Light, "Brightness", t.light));
+                out.push(title("Shape and text"));
+                out.push(slider(Slide::Round, "Round corners", t.round));
+                out.push(slider(Slide::Text, "Text size", t.text));
+                let font = |f: &&'static str| {
+                    let name = if f.is_empty() { "That of the skin" } else { f };
+                    (Knob::Font(f), name.to_string(), t.font == **f)
+                };
+                let all = FONTS.iter().map(font).collect();
+                out.push(Row::Choice { text: "Font".into(), about: String::new(), all });
+                out.push(self.field(Field::Font, "Another font", &t.font, "Any font of this computer"));
+                out.push(title("Each color"));
+                out.push(note("Click one to change it."));
+                out.extend(self.color_rows());
+                out.push(title("Keep it"));
+                out.push(note(
+                    "Changes stay with this skin. As a skin of your own they get their own name and a file \
+                     that you can edit by hand, and share.",
+                ));
+                out.push(self.field(Field::Name, "Name", &self.name, "What to call it"));
+                let mut all = vec![press(Press::MakeOwn, "Make it a skin of my own"), press(Press::Share, "Share it")];
+                if !t.is_none() {
+                    all.push(press(Press::Reset, "Undo all changes"));
+                }
+                out.push(Row::Buttons(all));
+            }
+            Page::Taskbar => {
+                out.push(switch(Flag::Panel, "Use the taskbar of the skin", "Or else that of Windows stays", c.panel));
+                if !c.panel {
+                    return out;
+                }
+                out.push(title("Where it is"));
+                let edge = |e: Edge| (Knob::Edge(e), format!("{e:?}"), c.edge == e);
+                let all = Edge::ALL.into_iter().map(edge).collect();
+                out.push(Row::Choice { text: "Edge of the screen".into(), about: String::new(), all });
+                out.push(switch(Flag::Locked, "Lock it", "It cannot be dragged to another edge", c.locked));
+                out.push(switch(Flag::Autohide, "Hide it by itself", "Until the mouse gets there", self.now.autohide));
+                out.push(title("How large it is"));
+                out.push(slider(Slide::TaskbarScale, "All of it", c.taskbar_scale));
+                out.push(slider(Slide::Icons, "Icons", c.icons));
+                if c.titles {
+                    out.push(slider(Slide::Buttons, "Widest window button", c.buttons));
+                }
+                out.push(switch(Flag::Titles, "Names on window buttons", "Or only their icons", c.titles));
+                out.push(title("What is on it"));
+                for (part, name) in PARTS {
+                    out.push(switch(Flag::Part(part), name, "", !c.hide.iter().any(|h| h == part)));
+                }
+                out.push(note("Drag pinned apps, windows and icons to put them in another order. Drag an app onto the taskbar to pin it."));
+            }
+            Page::Menu => {
+                let place = |p, name: &str| (Knob::Place(p), name.to_string(), c.place == p);
+                let all = vec![place(Place::Corner, "By the start button"), place(Place::Center, "In the middle")];
+                out.push(Row::Choice { text: "Where it opens".into(), about: String::new(), all });
+                out.push(slider(Slide::Scale, "Size", c.scale));
+                out.push(Row::Buttons(vec![press(Press::ShowMenu, "Show it")]));
+                out.push(title("Keys"));
+                out.push(switch(Flag::WindowsKey, "Open it with the Windows key", "", c.windows_key));
+                out.push(self.field(Field::Hotkey, "Another hotkey", &c.hotkey, "Press the keys"));
+                out.push(title("What it finds"));
+                out.push(switch(
+                    Flag::Pages,
+                    "Pages of the Windows Settings",
+                    "Such as \"wifi\" or \"dark mode\"",
+                    c.pages,
+                ));
+                out.push(switch(
+                    Flag::Files,
+                    "Files and folders",
+                    "If issai is installed, which knows them all",
+                    c.files,
+                ));
+                out.push(switch(Flag::Learn, "Learn what I open", "What you open often comes first", c.learn));
+                out.push(Row::Buttons(vec![press(Press::Forget, "Forget what it learned")]));
+            }
+            Page::Widgets => {
+                out.push(title("Clock"));
+                out.push(switch(Flag::Twelve, "Twelve hours", "5:30 PM, not 17:30", c.twelve_hours));
+                out.push(switch(Flag::Seconds, "Seconds", "Takes a little more work every second", c.seconds));
+                out.push(title("Widgets"));
+                out.push(note("They are at the end of the windows on the taskbar, in the look of the skin."));
+                for (n, w) in c.widgets.iter().enumerate() {
+                    out.extend(self.widget_rows(n, w));
+                }
+                if c.widgets.len() < MOST {
+                    out.push(title("Add one"));
+                    let mut all: Vec<_> = KINDS.iter().map(|k| press(Press::AddWidget(k.0), k.1)).collect();
+                    all.push(press(Press::AddWidget("weather"), "Weather"));
+                    all.push(press(Press::AddWidget(""), "A command"));
+                    out.push(Row::Buttons(all));
+                    out.push(note(
+                        "The weather comes from wttr.in, which sees your internet address. A command can be anything \
+                         you could type into a command prompt; the first line it prints is shown.",
+                    ));
+                }
+            }
+            Page::General => {
+                out.push(switch(Flag::Autostart, "Start with Windows", "", self.now.autostart));
+                out.push(switch(
+                    Flag::Updates,
+                    "Look for updates",
+                    "Once a day, on GitHub. They are never installed without you",
+                    c.updates,
+                ));
+                out.push(Row::Buttons(vec![press(Press::CheckUpdates, "Update now")]));
+                out.push(title("About"));
+                out.push(note(&format!("Turbo Walnut {}", update::CURRENT)));
+                out.push(Row::Buttons(vec![
+                    press(Press::Website, "Open its page"),
+                    press(Press::OpenConfig, "Open the settings file"),
+                    press(Press::Quit, "Quit Turbo Walnut"),
+                ]));
+            }
+        }
+        out
+    }
+
+    fn field(&self, field: Field, text: &str, value: &str, hint: &str) -> Row<Knob> {
+        let knob = Knob::Field(field);
+        let typed = self.typing.as_ref().filter(|t| t.0 == knob);
+        let value = if field == Field::Hotkey && typed.is_some() { "" } else { value };
+        let value = typed.map_or_else(|| value.to_string(), |t| t.1.text());
+        Row::Field { knob, text: text.into(), value, hint: hint.into() }
+    }
+
+    fn widget_rows(&self, n: usize, w: &Widget) -> Vec<Row<Knob>> {
+        let known = KINDS.iter().find(|k| k.0 == w.show);
+        let mut out = vec![Row::Title(match known {
+            Some(k) => k.1.to_string(),
+            None if w.run == WEATHER => "Weather".into(),
+            None => "Command".into(),
+        })];
+        if known.is_none() {
+            out.push(self.field(Field::Run(n), "Command", &w.run, "echo hello"));
+            out.push(self.field(Field::Link(n), "Opens when clicked", &w.open, "A page, a file or a program"));
+        }
+        let time = |(s, name): &(u64, &str)| (Knob::Every(n, *s), name.to_string(), w.every == *s);
+        let all = TIMES.iter().map(time).collect();
+        out.push(Row::Choice { text: "How often".into(), about: String::new(), all });
+        let wide = Slide::Wide(n);
+        out.push(Row::Slider {
+            knob: Knob::Slide(wide),
+            text: "Width".into(),
+            at: wide.at(w.wide),
+            says: wide.says(w.wide),
+            track: vec![],
+        });
+        out.push(Row::Buttons(vec![(Knob::Press(Press::RemoveWidget(n)), "Remove".into())]));
+        out
+    }
+
+    /// What each color is now, by what it is known by.
+    fn colors(&self) -> Vec<(String, [u8; 4])> {
+        let text = skin::text_of(&self.now.config.skin).unwrap_or_default();
+        let now = |(key, color): (String, [u8; 4])| {
+            let own = self.now.tweak.colors.get(&key).and_then(|c| rgba(c));
+            (key, own.unwrap_or_else(|| self.now.tweak.tint(color)))
+        };
+        colors_of(&text).into_iter().map(now).collect()
+    }
+
+    /// One that stands for the skin, as strong as any.
+    fn key_color(&self) -> [u8; 4] {
+        let text = skin::text_of(&self.now.config.skin).unwrap_or_default();
+        let strong = |c: &[u8; 4]| {
+            let [_, s, v] = hsv(*c);
+            (s * v * 1000.0) as i32
+        };
+        colors_of(&text).into_iter().take(24).map(|c| c.1).max_by_key(strong).unwrap_or([200, 60, 60, 255])
+    }
+
+    fn color_rows(&self) -> Vec<Row<Knob>> {
+        /// More than that nobody goes through.
+        const MOST: usize = 60;
+        let open = self.color.as_ref().map(|c| &c.0);
+        let names = uses(&self.skin_as_it_was());
+        let shown = |(key, color): (String, [u8; 4])| {
+            let name = match key.strip_prefix('$') {
+                Some(own) => own.to_string(),
+                None => names.iter().find(|n| n.0 == key).map_or_else(|| key.clone(), |n| n.1.clone()),
+            };
+            let changed = if self.now.tweak.colors.contains_key(&key) { " \u{2022}" } else { "" };
+            let on = open == Some(&key);
+            (Knob::Color(key), format!("{name}{changed}"), hex(color), on)
+        };
+        let all: Vec<_> = self.colors().into_iter().take(MOST).map(shown).collect();
+        let mut out = vec![Row::Colors(all)];
+        let Some((key, [h, s, v], solid)) = &self.color else { return out };
+        let track = |of: &dyn Fn(f32) -> [u8; 4], steps: usize| {
+            (0..=steps).map(|i| hex(of(i as f32 / steps as f32))).collect::<Vec<_>>()
+        };
+        let slider = |slide: Slide, text: &str, value: f32, track| Row::Slider {
+            knob: Knob::Slide(slide),
+            text: text.into(),
+            at: slide.at(value),
+            says: slide.says(value),
+            track,
+        };
+        out.push(slider(Slide::ColorHue, "Hue", *h, track(&|i| of_hsv([i * 360.0, 1.0, 1.0], 255), 12)));
+        out.push(slider(Slide::ColorStrength, "Strength", *s, track(&|i| of_hsv([*h, i, v.max(0.3)], 255), 4)));
+        out.push(slider(Slide::ColorLight, "Brightness", *v, track(&|i| of_hsv([*h, *s, i], 255), 4)));
+        out.push(slider(Slide::ColorSolid, "Solid", *solid as f32 / 255.0, vec![]));
+        out.push(self.field(Field::Color, "As text", &hex(of_hsv([*h, *s, *v], *solid)), "#rrggbb"));
+        let mut all = vec![(Knob::Press(Press::CloseColor), "Done".to_string())];
+        if self.now.tweak.colors.contains_key(key) {
+            all.insert(0, (Knob::Press(Press::ResetColor), "As it was".into()));
+        }
+        out.push(Row::Buttons(all));
+        out
+    }
+
+    fn skin_as_it_was(&self) -> Skin {
+        skin::load(&self.now.config.skin).unwrap_or_else(|_| self.skin.clone())
+    }
+
+    /// In the folder of the user, not one that comes with Turbo Walnut.
+    fn is_own(&self) -> bool {
+        home().join("skins").join(&self.now.config.skin).join("skin.toml").is_file()
+    }
+
+    fn size(&self) -> [f32; 2] {
+        if let Some(size) = self.drawn {
+            return size;
+        }
+        let mut r = RECT::default();
+        let _ = unsafe { GetWindowRect(self.hwnd, &mut r) };
+        [(r.right - r.left) as f32 / self.scale, (r.bottom - r.top) as f32 / self.scale]
+    }
+
+    fn is_narrow(&self) -> bool {
+        self.size()[0] < NARROW
+    }
+
+    /// Where the rows are.
+    fn content(&self) -> [f32; 4] {
+        let [w, h] = self.size();
+        let (left, top) = if self.is_narrow() { (0.0, TOP + 42.0) } else { (SIDE, TOP) };
+        [left, top, w - left, h - top - 4.0]
+    }
+
+    fn arrange(&mut self) {
+        let [w, h] = self.size();
+        let look = &self.look;
+        let frame = Element { rect: [0.0, 0.0, w, h], ..look.frame.clone() };
+        let mut all = vec![frame];
+        let mut spots = Vec::new();
+        let spot = |knob, rect| Spot { knob, rect, track: None, field: false };
+        all.push(look.symbol([12.0, 6.0, 28.0, 30.0], "\u{E713}", 14.0));
+        all.push(look.label([44.0, 6.0, w - 130.0, 30.0], "Turbo Walnut settings", 13.0, 700, &look.text));
+        for (i, (knob, symbol)) in [(Knob::Close, "\u{E8BB}"), (Knob::Minimize, "\u{E921}")].into_iter().enumerate() {
+            let rect = [w - 42.0 * (i + 1) as f32, 5.0, 36.0, 28.0];
+            let button = look.button(rect, symbol, false);
+            all.push(Element { size: 10.0, font: look.symbol(rect, "", 1.0).font, fill: None, bevel: None, ..button });
+            spots.push(spot(knob, rect));
+        }
+        let narrow = self.is_narrow();
+        for (i, (page, symbol, name)) in PAGES.into_iter().enumerate() {
+            let on = page == self.page;
+            let rect = if narrow {
+                let wide = (w - PAD) / PAGES.len() as f32;
+                [PAD / 2.0 + i as f32 * wide, TOP, wide - 4.0, 34.0]
+            } else {
+                [10.0, TOP + 8.0 + i as f32 * 38.0, SIDE - 24.0, 34.0]
+            };
+            let plate = look.button(rect, "", on);
+            all.push(if on { plate } else { Element { fill: None, bevel: None, ..plate } });
+            let color = if on { &look.on_accent } else { &look.text };
+            let mut sign = look.symbol([rect[0] + 4.0, rect[1], 30.0, 34.0], symbol, 14.0);
+            if narrow {
+                sign.rect = rect;
+            } else {
+                let label = [rect[0] + 40.0, rect[1], rect[2] - 44.0, 34.0];
+                all.push(look.label(label, name, 12.5, 400, color));
+            }
+            sign.color = Some(color.clone());
+            all.push(sign);
+            spots.push(spot(Knob::Page(page), rect));
+        }
+        let content = self.content();
+        let room = [content[0] + PAD, content[1], content[2] - PAD * 2.0, content[3]];
+        let focus = self.typing.as_ref().map(|t| &t.0);
+        let painter = &self.painter;
+        let mut rows = self.rows();
+        if !self.note.is_empty() {
+            rows.insert(0, Row::Note(self.note.clone()));
+        }
+        let laid = form::lay_out(&rows, look, room[2], |e| painter.measure(&self.skin, e, &e.text), focus);
+        self.long = laid.high + 24.0;
+        self.scroll = self.scroll.clamp(0.0, (self.long - content[3]).max(0.0));
+        let by = [room[0], room[1] + 10.0 - self.scroll];
+        let shown = |r: [f32; 4]| r[1] + r[3] > content[1] && r[1] < content[1] + content[3];
+        for mut e in laid.elements {
+            (e.rect[0], e.rect[1], e.clip) = (e.rect[0] + by[0], e.rect[1] + by[1], Some(content));
+            if shown(e.rect) {
+                all.push(e);
+            }
+        }
+        for mut s in laid.spots {
+            for r in [Some(&mut s.rect), s.track.as_mut()].into_iter().flatten() {
+                (r[0], r[1]) = (r[0] + by[0], r[1] + by[1]);
+            }
+            spots.push(s);
+        }
+        if self.long > content[3] {
+            let high = (content[3] * content[3] / self.long).max(24.0);
+            let top = content[1] + (content[3] - high) * self.scroll / (self.long - content[3]);
+            let bar =
+                look.shape([w - 9.0, top, 4.0, high], &look.faint, if look.frame.radius > 0.0 { 2.0 } else { 0.0 });
+            all.push(Element { opacity: 0.6, ..bar });
+        }
+        if let Some(s) = self.focus.as_ref().and_then(|f| spots.iter().find(|s| s.knob == *f)) {
+            let [x, y, w, h] = s.rect;
+            let ring = look.shape([x - 2.0, y - 2.0, w + 4.0, h + 4.0], "#00000000", look.frame.radius.min(6.0));
+            let clip = matches!(s.knob, Knob::Page(_) | Knob::Close | Knob::Minimize);
+            all.push(Element {
+                stroke: Some(look.text.clone()),
+                stroke_width: 2.0,
+                clip: (!clip).then_some(content),
+                ..ring
+            });
+        }
+        (self.elements, self.spots) = (all, spots);
+        self.ask_for_pictures();
+    }
+
+    /// What is not there yet, or has another look by now.
+    fn ask_for_pictures(&mut self) {
+        let wanted: Vec<(String, String, Tweak, f32)> = match self.page {
+            Page::Skins => {
+                let one = |(id, _): &(String, String)| {
+                    let tweak = window::with(|w| w.menu.tweak_of(id)).unwrap_or_default();
+                    (format!("skin:{id}"), id.clone(), tweak, 230.0)
+                };
+                self.skins.iter().map(one).collect()
+            }
+            Page::Colors => {
+                let w = (self.content()[2] - PAD * 2.0).min(560.0);
+                vec![("now:skin".into(), self.now.config.skin.clone(), self.now.tweak.clone(), w)]
+            }
+            _ => return,
+        };
+        for (name, id, tweak, wide) in wanted {
+            let wide = (wide * self.scale) as u32;
+            // For another skin, the large one has another picture too.
+            let key = format!("{name}={id}");
+            if self.asked.iter().any(|a| a.0 == key && a.1 == tweak && a.2 == wide) {
+                continue;
+            }
+            self.asked.retain(|a| !a.0.starts_with(&format!("{name}=")));
+            self.asked.push((key, tweak.clone(), wide));
+            let shape = self.now.config.shape();
+            let _ = self.wanted.send(Wanted { name, id, tweak, shape, wide });
+        }
+    }
+
+    fn paint(&mut self) {
+        self.arrange();
+        let [w, h] = self.size().map(|v| (v * self.scale).round() as i32);
+        if w <= 0 || h <= 0 || self.painter.resize(w, h).is_err() {
+            return;
+        }
+        let line = self.typing.as_ref().map(|t| t.1.clone()).unwrap_or_default();
+        let (text, (from, to)) = (line.text(), line.marked());
+        let view = View {
+            text: &text,
+            caret: line.units(line.caret),
+            marked: (line.units(from), line.units(to)),
+            mouse: self.mouse.filter(|_| !self.selecting && self.held.as_ref().is_none_or(|h| h.track.is_none())),
+            pressed: self.held.is_some(),
+            ..Default::default()
+        };
+        if self.painter.paint(&self.skin, &self.elements, &view, self.scale).is_ok() {
+            let all = RECT { left: 0, top: 0, right: w, bottom: h };
+            window::transfer(self.hwnd, &self.painter, all, None);
+        }
+    }
+
+    /// Takes over what was changed, here or elsewhere.
+    fn follow(&mut self, now: Now, skin: Skin) {
+        if self.now.config.skin != now.config.skin {
+            self.color = None;
+            self.name = format!("My {}", skin.name);
+        }
+        self.now = now;
+        self.look = Look::of(&skin);
+        self.skin = skin;
+        self.painter.skin_changed();
+        self.paint();
+    }
+
+    fn spot_at(&self, (x, y): (f32, f32)) -> Option<&Spot<Knob>> {
+        let [cx, cy, cw, ch] = self.content();
+        let inside = |[l, t, w, h]: [f32; 4]| x >= l && y >= t && x < l + w && y < t + h;
+        self.spots.iter().find(|s| {
+            let fixed = matches!(s.knob, Knob::Page(_) | Knob::Close | Knob::Minimize);
+            inside(s.rect) && (fixed || inside([cx, cy, cw, ch]))
+        })
+    }
+
+    /// Where in the text of a field the mouse is.
+    fn letter_at(&self, x: f32) -> Option<usize> {
+        let (_, line) = self.typing.as_ref()?;
+        let e = self.elements.iter().find(|e| e.kind == Kind::Search)?;
+        let at = self.painter.text_at(&self.skin, e, &line.text(), line.units(line.caret), x).ok()?;
+        Some(line.letter(at))
+    }
+
+    /// The value of a slider now.
+    fn value_of(&self, slide: Slide) -> f32 {
+        let (c, t) = (&self.now.config, &self.now.tweak);
+        let color = self.color.as_ref().map_or(([0.0; 3], 255), |c| (c.1, c.2));
+        match slide {
+            Slide::Scale => c.scale,
+            Slide::TaskbarScale => c.taskbar_scale,
+            Slide::Icons => c.icons,
+            Slide::Buttons => c.buttons,
+            Slide::Hue => t.hue,
+            Slide::Strength => t.strength,
+            Slide::Light => t.light,
+            Slide::Round => t.round,
+            Slide::Text => t.text,
+            Slide::ColorHue => color.0[0],
+            Slide::ColorStrength => color.0[1],
+            Slide::ColorLight => color.0[2],
+            Slide::ColorSolid => color.1 as f32 / 255.0,
+            Slide::Wide(n) => c.widgets.get(n).map_or(110.0, |w| w.wide),
+        }
+    }
+
+    /// Scrolls until it is in view.
+    fn reveal(&mut self, what: &Knob) {
+        let [_, top, _, high] = self.content();
+        if matches!(what, Knob::Page(_) | Knob::Close | Knob::Minimize) {
+            return;
+        }
+        let Some(s) = self.spots.iter().find(|s| s.knob == *what) else { return };
+        let (from, to) = (s.rect[1] - 12.0, s.rect[1] + s.rect[3] + 12.0);
+        if from < top {
+            self.scroll -= top - from;
+        } else if to > top + high {
+            self.scroll += to - top - high;
+        }
+    }
+}
+
+/// What literal colors are used for, by the first place where each is.
+fn uses(skin: &Skin) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |color: Option<&String>, what: String| {
+        if let Some(c) = color.filter(|c| c.starts_with('#')).and_then(|c| rgba(c)) {
+            let key = hex(c);
+            if !out.iter().any(|o| o.0 == key) {
+                // Different ones are told apart.
+                let count = out.iter().filter(|o| o.1 == what || o.1.starts_with(&format!("{what} "))).count();
+                out.push((key, if count > 0 { format!("{what} {}", count + 1) } else { what }));
+            }
+        }
+    };
+    let parts = [("Menu", &skin.elements[..]), ("Taskbar", skin.panel.as_ref().map_or(&[], |p| &p.elements[..]))];
+    let popup = skin.panel.iter().map(|p| ("Pop-up", std::slice::from_ref(&p.popup)));
+    for (place, elements) in parts.into_iter().chain(popup) {
+        for e in elements {
+            let of = match (e.kind, &*e.action) {
+                (Kind::List, _) => "list",
+                (Kind::Search, _) => "search",
+                (Kind::Clock, _) => "clock",
+                (Kind::Windows, _) => "windows",
+                (Kind::Pinned, _) => "pinned",
+                (Kind::Tray, _) => "tray",
+                (Kind::Meter, _) => "meter",
+                (Kind::Visualizer, _) => "music",
+                (Kind::Text, _) => "text",
+                (_, "") => "",
+                _ => "button",
+            };
+            let name =
+                |part: &str| [place, of, part].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+            for (fill, part) in [(&e.fill, ""), (&e.selected, "selected"), (&e.hover, "hover")] {
+                match fill {
+                    Some(skin::Fill::One(c)) => add(Some(c), name(part)),
+                    Some(skin::Fill::Many(all)) => all.iter().for_each(|c| add(Some(c), name(part))),
+                    None => {}
+                }
+            }
+            add(e.color.as_ref(), name(if e.kind == Kind::Text { "" } else { "text" }));
+            add(e.selected_color.as_ref(), name("selected text"));
+            add(e.dim.as_ref(), name("faint"));
+            add(e.mark.as_ref(), name("mark"));
+            add(e.peak.as_ref(), name("peak"));
+            add(e.stroke.as_ref(), name("line"));
+            for c in e.bevel.iter().flatten() {
+                add(Some(c), name("edge"));
+            }
+        }
+    }
+    out
+}
+
+/// Whatever was changed is shown, and written down unless more of it is to come.
+fn change(keep: bool, f: impl FnOnce(&mut Config, &mut Tweak)) {
+    window::change(keep, f);
+    follow();
+}
+
+fn follow() {
+    if let Some((now, skin)) = read_now() {
+        with(|s| s.follow(now, skin));
+    }
+}
+
+fn say(text: impl Into<String>) {
+    with(|s| {
+        s.note = text.into();
+        s.scroll = 0.0;
+        s.paint();
+    });
+}
+
+fn flip(flag: Flag) {
+    let Some(now) = with(|s| s.now.clone()) else { return };
+    match flag {
+        Flag::Autostart => {
+            let program = std::env::current_exe().ok().filter(|_| !now.autostart);
+            if let Err(e) = apps::start_with_windows(program.as_deref()) {
+                return say(e.to_string());
+            }
+            follow();
+        }
+        _ => change(true, |c, _| {
+            let on = match flag {
+                Flag::Panel => &mut c.panel,
+                Flag::Locked => &mut c.locked,
+                Flag::Titles => &mut c.titles,
+                Flag::WindowsKey => &mut c.windows_key,
+                Flag::Files => &mut c.files,
+                Flag::Pages => &mut c.pages,
+                Flag::Learn => &mut c.learn,
+                Flag::Twelve => &mut c.twelve_hours,
+                Flag::Seconds => &mut c.seconds,
+                Flag::Updates => &mut c.updates,
+                Flag::Autohide => {
+                    c.autohide = Some(!now.autohide);
+                    return;
+                }
+                Flag::Part(part) => {
+                    let before = c.hide.len();
+                    c.hide.retain(|h| h != part);
+                    if c.hide.len() == before {
+                        c.hide.push(part.into());
+                    }
+                    return;
+                }
+                Flag::Autostart => return,
+            };
+            *on = !*on;
+        }),
+    }
+}
+
+fn slide(slide: Slide, value: f32, keep: bool) {
+    if matches!(slide, Slide::ColorHue | Slide::ColorStrength | Slide::ColorLight | Slide::ColorSolid) {
+        let set = with(|s| {
+            let (key, [h, st, v], solid) = s.color.as_mut()?;
+            match slide {
+                Slide::ColorHue => *h = value,
+                Slide::ColorStrength => *st = value,
+                Slide::ColorLight => *v = value,
+                _ => *solid = (value * 255.0).round() as u8,
+            }
+            Some((key.clone(), hex(of_hsv([*h, *st, *v], *solid))))
+        });
+        if let Some(Some((key, color))) = set {
+            change(keep, |_, t| {
+                t.colors.insert(key, color);
+            });
+        }
+        return;
+    }
+    change(keep, |c, t| {
+        let to = match slide {
+            Slide::Scale => &mut c.scale,
+            Slide::TaskbarScale => &mut c.taskbar_scale,
+            Slide::Icons => &mut c.icons,
+            Slide::Buttons => &mut c.buttons,
+            Slide::Hue => &mut t.hue,
+            Slide::Strength => &mut t.strength,
+            Slide::Light => &mut t.light,
+            Slide::Round => &mut t.round,
+            Slide::Text => &mut t.text,
+            Slide::Wide(n) => match c.widgets.get_mut(n) {
+                Some(w) => &mut w.wide,
+                None => return,
+            },
+            _ => return,
+        };
+        *to = value;
+    });
+}
+
+/// What was typed into a field, once somebody is done with it.
+fn typed(field: Field, text: String) {
+    let text = text.trim().to_string();
+    match field {
+        Field::Hotkey => {}
+        Field::Name => {
+            with(|s| s.name = text);
+        }
+        Field::Font => {
+            if !text.is_empty() && with(|s| s.painter.has_font(&text)) == Some(false) {
+                return say(format!("There is no font called \"{text}\"."));
+            }
+            change(true, |_, t| t.font = text);
+        }
+        Field::Color => {
+            let Some(color) = rgba(&if text.starts_with('#') { text.clone() } else { format!("#{text}") }) else {
+                return say(format!("\"{text}\" is not a color. They look like #ff8800."));
+            };
+            let key = with(|s| {
+                let (key, now, solid) = s.color.as_mut()?;
+                (*now, *solid) = (hsv(color), color[3]);
+                Some(key.clone())
+            });
+            if let Some(Some(key)) = key {
+                change(true, |_, t| {
+                    t.colors.insert(key, hex(color));
+                });
+            }
+        }
+        Field::Run(n) | Field::Link(n) => change(true, |c, _| {
+            if let Some(w) = c.widgets.get_mut(n) {
+                *if matches!(field, Field::Run(_)) { &mut w.run } else { &mut w.open } = text;
+            }
+        }),
+    }
+}
+
+/// Ends typing. What was typed counts, unless it is given up.
+fn done_typing(counts: bool) {
+    let Some(Some((knob, line))) = with(|s| s.typing.take()) else { return };
+    if let (Knob::Field(field), true) = (knob, counts) {
+        typed(field, line.text());
+    }
+    with(Settings::paint);
+}
+
+fn press(press: Press) {
+    // Those that cannot be undone are asked about.
+    if matches!(press, Press::DeleteSkin | Press::Reset | Press::Forget)
+        && with(|s| {
+            let first = s.sure != Some(press);
+            s.sure = first.then_some(press);
+            s.paint();
+            first
+        }) != Some(false)
+    {
+        return;
+    }
+    let Some((id, tweak, name)) = with(|s| (s.now.config.skin.clone(), s.now.tweak.clone(), s.name.clone())) else {
+        return;
+    };
+    match press {
+        Press::Reset => {
+            with(|s| s.color = None);
+            change(true, |_, t| *t = Tweak::default());
+        }
+        Press::ResetColor => {
+            let key = with(|s| s.color.as_ref().map(|c| c.0.clone())).flatten().unwrap_or_default();
+            change(true, |_, t| {
+                t.colors.remove(&key);
+            });
+            open_color(key);
+        }
+        Press::CloseColor => {
+            with(|s| {
+                s.color = None;
+                s.paint();
+            });
+        }
+        Press::MakeOwn => match crate::share::copy_as(&id, &tweak, &name, &home().join("skins")) {
+            Ok(new) => {
+                with(|s| s.skins = skin::named());
+                // The changes are in the new one, so the old one is as it was.
+                change(true, |_, t| *t = Tweak::default());
+                change(true, |c, _| c.skin = new.clone());
+                say(format!("\"{}\" is yours now. Its file is in the skins folder, under {new}.", name.trim()));
+            }
+            Err(e) => say(e),
+        },
+        Press::Share => window::share_skin(),
+        Press::OpenFolder => window::open(&home().join("skins").to_string_lossy()),
+        Press::EditText => {
+            let file = home().join("skins").join(&id).join("skin.toml");
+            let _ = std::process::Command::new("notepad.exe").arg(file).spawn();
+            say("It is read again whenever you save it.");
+        }
+        Press::DeleteSkin => {
+            let next = with(|s| s.skins.iter().map(|k| k.0.clone()).find(|k| *k != id)).flatten();
+            if let Err(e) = window::into_the_bin(&home().join("skins").join(&id)) {
+                return say(e.to_string());
+            }
+            with(|s| s.skins = skin::named());
+            // One of its name may come with Turbo Walnut.
+            let there = with(|s| s.skins.iter().any(|k| k.0 == id)) == Some(true);
+            change(true, |c, t| {
+                *t = Tweak::default();
+                c.skin = if there { id } else { next.unwrap_or_else(|| skin::DEFAULT.into()) };
+            });
+            say("It is in the recycle bin.");
+        }
+        Press::AddWidget(kind) => {
+            let new = match (kind, KINDS.iter().find(|k| k.0 == kind)) {
+                (_, Some((show, _, every))) => {
+                    let wide = if *show == "network" { 170.0 } else { 110.0 };
+                    Widget { show: show.to_string(), every: *every, wide, ..Default::default() }
+                }
+                ("weather", _) => Widget {
+                    run: WEATHER.into(),
+                    every: 1800,
+                    wide: 170.0,
+                    open: "https://wttr.in".into(),
+                    ..Default::default()
+                },
+                _ => Widget::default(),
+            };
+            change(true, |c, _| c.widgets.push(new));
+        }
+        Press::RemoveWidget(n) => change(true, |c, _| {
+            if n < c.widgets.len() {
+                c.widgets.remove(n);
+            }
+        }),
+        Press::ShowMenu => window::show_menu(),
+        Press::Forget => {
+            window::forget_all();
+            say("Everything it learned is forgotten.");
+        }
+        Press::CheckUpdates => {
+            say("Looking for updates\u{2026}");
+            window::update_now_or_look();
+        }
+        Press::OpenConfig => window::open(&home().join("config.toml").to_string_lossy()),
+        Press::Website => window::open("https://github.com/ouwou/turbo-walnut"),
+        Press::Quit => unsafe { PostQuitMessage(0) },
+    }
+}
+
+fn open_color(key: String) {
+    with(|s| {
+        let color = s.colors().into_iter().find(|c| c.0 == key).map(|c| c.1);
+        s.color = color.map(|c| (key, hsv(c), c[3]));
+        s.arrange();
+        // Its sliders are below all colors.
+        s.reveal(&Knob::Press(Press::CloseColor));
+        s.paint();
+    });
+}
+
+/// What a click or the Enter key does.
+fn act(knob: Knob) {
+    if !matches!(knob, Knob::Press(_)) {
+        with(|s| s.sure = None);
+    }
+    match knob {
+        Knob::Close => {
+            if let Some(hwnd) = with(|s| s.hwnd) {
+                let _ = unsafe { DestroyWindow(hwnd) };
+            }
+        }
+        Knob::Minimize => {
+            if let Some(hwnd) = with(|s| s.hwnd) {
+                let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+            }
+        }
+        Knob::Page(page) => {
+            with(|s| s.turn_to(page));
+        }
+        Knob::Flag(flag) => flip(flag),
+        Knob::Slide(_) => {}
+        Knob::Field(field) => {
+            with(|s| {
+                let value = match field {
+                    Field::Hotkey => String::new(),
+                    Field::Font => s.now.tweak.font.clone(),
+                    Field::Color => s.color.as_ref().map(|c| hex(of_hsv(c.1, c.2))).unwrap_or_default(),
+                    Field::Name => s.name.clone(),
+                    Field::Run(n) => s.now.config.widgets.get(n).map(|w| w.run.clone()).unwrap_or_default(),
+                    Field::Link(n) => s.now.config.widgets.get(n).map(|w| w.open.clone()).unwrap_or_default(),
+                };
+                s.typing = Some((Knob::Field(field), Line::of(&value)));
+                s.paint();
+            });
+        }
+        Knob::Press(p) => press(p),
+        Knob::Edge(edge) => change(true, |c, _| c.edge = edge),
+        Knob::Place(place) => change(true, |c, _| c.place = place),
+        Knob::Font(font) => change(true, |_, t| t.font = font.into()),
+        Knob::Skin(id) => {
+            with(|s| s.note.clear());
+            change(true, |c, _| c.skin = id);
+        }
+        Knob::Color(key) => {
+            let open = with(|s| s.color.as_ref().is_some_and(|c| c.0 == key));
+            if open == Some(true) { press(Press::CloseColor) } else { open_color(key) }
+        }
+        Knob::Every(n, every) => change(true, |c, _| {
+            if let Some(w) = c.widgets.get_mut(n) {
+                w.every = every;
+            }
+        }),
+    }
+}
+
+/// The keys somebody holds down, if they can be a hotkey.
+fn hotkey_of(key: VIRTUAL_KEY) -> Option<String> {
+    let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+    let name = match key {
+        VK_SPACE => "space".to_string(),
+        VK_OEM_3 => "`".into(),
+        VIRTUAL_KEY(k @ (0x30..=0x39 | 0x41..=0x5A)) => (k as u8 as char).to_ascii_lowercase().to_string(),
+        VIRTUAL_KEY(k) if (VK_F1.0..=VK_F24.0).contains(&k) => format!("f{}", k - VK_F1.0 + 1),
+        _ => return None,
+    };
+    let held = [(VK_CONTROL, "ctrl"), (VK_MENU, "alt"), (VK_SHIFT, "shift"), (VK_LWIN, "win"), (VK_RWIN, "win")];
+    let mut all: Vec<&str> = held.iter().filter(|h| down(h.0)).map(|h| h.1).collect();
+    all.dedup();
+    // With shift alone it would be a letter.
+    all.iter().any(|k| *k != "shift").then(|| format!("{}+{name}", all.join("+")))
+}
+
+fn key(key: VIRTUAL_KEY) -> bool {
+    let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+    let (ctrl, shift) = (down(VK_CONTROL) && !down(VK_MENU), down(VK_SHIFT));
+    let typing = with(|s| s.typing.as_ref().map(|t| t.0.clone())).flatten();
+    if typing == Some(Knob::Field(Field::Hotkey)) {
+        if key == VK_ESCAPE {
+            done_typing(false);
+        } else if let Some(keys) = hotkey_of(key) {
+            with(|s| s.typing = None);
+            match window::set_hotkey(&keys) {
+                Ok(()) => follow(),
+                Err(e) => say(e),
+            }
+        }
+        return true;
+    }
+    if typing.is_some() {
+        match key {
+            VK_RETURN => done_typing(true),
+            VK_ESCAPE => done_typing(false),
+            VK_TAB => {
+                done_typing(true);
+                with(|s| {
+                    s.focus = typing;
+                    s.step(shift);
+                });
+            }
+            VK_C | VK_X if ctrl => {
+                let marked = with(|s| {
+                    let line = &mut s.typing.as_mut()?.1;
+                    let text = line.marked_text();
+                    if key == VK_X && !text.is_empty() {
+                        let (from, to) = line.marked();
+                        line.erase(from, to);
+                    }
+                    s.paint();
+                    Some(text)
+                });
+                if let Some(Some(text)) = marked.filter(|m| m.as_ref().is_some_and(|t| !t.is_empty())) {
+                    let _ = window::copy(&text);
+                }
+            }
+            VK_V if ctrl => {
+                if let Some(text) = window::pasted() {
+                    put(&text);
+                }
+            }
+            _ => {
+                with(|s| {
+                    if s.typing.as_mut().is_some_and(|t| t.1.key(key, ctrl, shift) != Did::Nothing) {
+                        s.paint();
+                    }
+                });
+            }
+        }
+        return true;
+    }
+    let focus = with(|s| s.focus.clone()).flatten();
+    match key {
+        VK_ESCAPE => act(Knob::Close),
+        VK_TAB if ctrl => {
+            with(|s| {
+                let at = PAGES.iter().position(|p| p.0 == s.page).unwrap_or(0);
+                let next = if shift { at + PAGES.len() - 1 } else { at + 1 };
+                s.turn_to(PAGES[next % PAGES.len()].0);
+            });
+        }
+        VK_TAB => {
+            with(|s| s.step(shift));
+        }
+        VK_RETURN | VK_SPACE => {
+            if let Some(knob) = focus {
+                act(knob);
+            }
+        }
+        VK_LEFT | VK_RIGHT => {
+            if let Some(Knob::Slide(of)) = focus {
+                let now = with(|s| s.value_of(of)).unwrap_or_default();
+                let by = of.range().2 * if key == VK_LEFT { -1.0 } else { 1.0 };
+                slide(of, of.value(of.at(now + by)), false);
+                with(|s| s.unsaved = Some(Instant::now()));
+            }
+        }
+        VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_HOME | VK_END => {
+            with(|s| {
+                let page = s.content()[3] - 40.0;
+                s.scroll += match key {
+                    VK_UP => -40.0,
+                    VK_DOWN => 40.0,
+                    VK_PRIOR => -page,
+                    VK_NEXT => page,
+                    VK_HOME => -s.long,
+                    _ => s.long,
+                };
+                s.paint();
+            });
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn put(text: &str) {
+    with(|s| {
+        if let Some((_, line)) = &mut s.typing {
+            line.put(text, MOST_LETTERS);
+            s.paint();
+        }
+    });
+}
+
+impl Settings {
+    /// To the next thing that can be set, or the one before.
+    fn step(&mut self, back: bool) {
+        let count = self.spots.len();
+        let at = self.focus.as_ref().and_then(|f| self.spots.iter().position(|s| s.knob == *f));
+        let next = match at {
+            Some(at) if back => (at + count - 1) % count,
+            Some(at) => (at + 1) % count,
+            // What the page begins with.
+            None => (2 + PAGES.len()).min(count - 1),
+        };
+        let next = self.spots[next].knob.clone();
+        self.reveal(&next);
+        self.focus = Some(next);
+        self.paint();
+    }
+
+    fn zone(&self, x: f32, y: f32) -> u32 {
+        let [w, h] = self.size();
+        let (left, right, top, bottom) = (x < EDGE, x >= w - EDGE, y < EDGE, y >= h - EDGE);
+        match (left, right, top, bottom) {
+            (true, _, true, _) => HTTOPLEFT,
+            (_, true, true, _) => HTTOPRIGHT,
+            (true, _, _, true) => HTBOTTOMLEFT,
+            (_, true, _, true) => HTBOTTOMRIGHT,
+            (true, ..) => HTLEFT,
+            (_, true, ..) => HTRIGHT,
+            (_, _, true, _) => HTTOP,
+            (_, _, _, true) => HTBOTTOM,
+            // Where nothing is, it can be moved by.
+            _ if self.spot_at((x, y)).is_none() && (y < TOP || !self.is_narrow() && x < SIDE) => HTCAPTION,
+            _ => HTCLIENT,
+        }
+    }
+}
+
+fn drag_slider(spot: &Spot<Knob>, x: f32, keep: bool) {
+    if let (Knob::Slide(of), Some([left, _, wide, _])) = (&spot.knob, spot.track) {
+        let value = of.value((x - left) / wide.max(1.0));
+        if keep || with(|s| s.value_of(*of)) != Some(value) {
+            slide(*of, value, keep);
+        }
+    }
+}
+
+extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let point = || {
+        let (x, y) = (lparam.0 as i16 as f32, (lparam.0 >> 16) as i16 as f32);
+        with(|s| (x / s.scale, y / s.scale))
+    };
+    match msg {
+        // All of it is painted here.
+        WM_NCCALCSIZE if wparam.0 != 0 => return LRESULT(0),
+        WM_NCPAINT | WM_ERASEBKGND => return LRESULT(1),
+        WM_NCACTIVATE => return LRESULT(1),
+        WM_NCHITTEST => {
+            let (x, y) = (lparam.0 as i16 as i32, (lparam.0 >> 16) as i16 as i32);
+            let mut r = RECT::default();
+            let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+            let zone = with(|s| s.zone((x - r.left) as f32 / s.scale, (y - r.top) as f32 / s.scale));
+            return LRESULT(zone.unwrap_or(HTCLIENT) as isize);
+        }
+        WM_GETMINMAXINFO => {
+            if let Some(scale) = with(|s| s.scale) {
+                let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
+                let [w, h] = LEAST.map(|v| (v * scale) as i32);
+                info.ptMinTrackSize = POINT { x: w, y: h };
+            }
+            return LRESULT(0);
+        }
+        WM_SIZE if wparam.0 as u32 != SIZE_MINIMIZED => {
+            with(Settings::paint);
+        }
+        WM_DPICHANGED => {
+            let r = unsafe { *(lparam.0 as *const RECT) };
+            with(|s| s.scale = (wparam.0 & 0xffff) as f32 / 96.0);
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let _ = unsafe { SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
+            with(Settings::paint);
+        }
+        WM_PICTURE => {
+            with(|s| {
+                while let Ok((name, picture)) = s.done.try_recv() {
+                    s.painter.add_image(name, &picture);
+                }
+                s.paint();
+            });
+        }
+        WM_TIMER => {
+            let calm = |t: &mut Instant| t.elapsed() > Duration::from_millis(400);
+            if with(|s| s.unsaved.take_if(calm)).flatten().is_some() {
+                change(true, |_, _| {});
+            }
+            // Somebody may have picked another skin in the menu, or saved its file.
+            if let Some((now, skin)) = read_now()
+                && let Some(true) = with(|s| s.now != now)
+            {
+                with(|s| s.follow(now, skin));
+            }
+        }
+        WM_SETCURSOR if (lparam.0 & 0xffff) as u32 == HTCLIENT => {
+            let field = with(|s| s.mouse.and_then(|m| s.spot_at(m)).is_some_and(|s| s.field)) == Some(true);
+            unsafe { SetCursor(LoadCursorW(None, if field { IDC_IBEAM } else { IDC_ARROW }).ok()) };
+            return LRESULT(1);
+        }
+        WM_MOUSEMOVE => {
+            let Some(at) = point() else { return LRESULT(0) };
+            let held = with(|s| {
+                s.mouse = Some(at);
+                if s.selecting
+                    && let Some(to) = s.letter_at(at.0)
+                    && let Some((_, line)) = &mut s.typing
+                {
+                    line.go(to, true);
+                }
+                s.held.clone()
+            });
+            match held.flatten() {
+                Some(spot) if spot.track.is_some() && !spot.field => drag_slider(&spot, at.0, false),
+                _ => {
+                    with(Settings::paint);
+                }
+            }
+            window::track_leaving(hwnd);
+        }
+        window::WM_MOUSELEAVE => {
+            with(|s| {
+                s.mouse = None;
+                s.paint();
+            });
+        }
+        WM_MOUSEWHEEL => {
+            let by = (wparam.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32 * 60.0;
+            with(|s| {
+                s.scroll -= by;
+                s.paint();
+            });
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            let Some(at) = point() else { return LRESULT(0) };
+            let spot = with(|s| s.spot_at(at).cloned()).flatten();
+            let typing = with(|s| s.typing.as_ref().map(|t| t.0.clone())).flatten();
+            if typing.is_some() && spot.as_ref().map(|s| &s.knob) != typing.as_ref() {
+                done_typing(true);
+            }
+            with(|s| {
+                (s.focus, s.held, s.mouse) = (None, spot.clone(), Some(at));
+            });
+            unsafe { SetCapture(hwnd) };
+            match spot {
+                Some(s) if s.field => {
+                    let again = typing.as_ref() == Some(&s.knob);
+                    if !again {
+                        act(s.knob);
+                    } else {
+                        with(|s| {
+                            if let Some(to) = s.letter_at(at.0)
+                                && let Some((_, line)) = &mut s.typing
+                            {
+                                line.go(to, unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0);
+                                if msg == WM_LBUTTONDBLCLK {
+                                    line.mark_all();
+                                }
+                                s.selecting = msg != WM_LBUTTONDBLCLK;
+                            }
+                            s.paint();
+                        });
+                    }
+                }
+                Some(s) if s.track.is_some() => drag_slider(&s, at.0, false),
+                _ => {
+                    with(Settings::paint);
+                }
+            }
+        }
+        WM_LBUTTONUP => {
+            let at = point();
+            let held = with(|s| {
+                s.selecting = false;
+                s.held.take()
+            });
+            let _ = unsafe { ReleaseCapture() };
+            if let (Some(Some(spot)), Some(at)) = (held, at) {
+                if spot.field {
+                    with(Settings::paint);
+                } else if spot.track.is_some() {
+                    drag_slider(&spot, at.0, true);
+                } else if with(|s| s.spot_at(at).is_some_and(|s| s.knob == spot.knob)) == Some(true) {
+                    act(spot.knob);
+                } else {
+                    with(Settings::paint);
+                }
+            }
+        }
+        WM_CAPTURECHANGED => {
+            with(|s| (s.held, s.selecting) = (None, false));
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            if key(VIRTUAL_KEY(wparam.0 as u16)) {
+                return LRESULT(0);
+            }
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        }
+        WM_CHAR => {
+            let units = [wparam.0 as u16];
+            if let Some(Ok(c)) = char::decode_utf16(units).next()
+                && !c.is_control()
+                && with(|s| matches!(&s.typing, Some((k, _)) if *k != Knob::Field(Field::Hotkey))) == Some(true)
+            {
+                put(c.encode_utf8(&mut [0; 4]));
+            }
+        }
+        // What was typed counts, whatever somebody goes on to.
+        WM_KILLFOCUS => done_typing(true),
+        WM_CLOSE => {
+            let _ = unsafe { DestroyWindow(hwnd) };
+        }
+        WM_DESTROY => {
+            if with(|s| s.unsaved.take()).flatten().is_some() {
+                change(true, |_, _| {});
+            }
+            OPEN.store(0, Ordering::Relaxed);
+            // Not from inside of it: then it is dropped by the next one.
+            SETTINGS.with(|s| s.try_borrow_mut().map(|mut s| s.take())).ok();
+        }
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+    LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sliders_go_there_and_back() {
+        let all = [Slide::Scale, Slide::Hue, Slide::Light, Slide::Text, Slide::ColorHue, Slide::Wide(0)];
+        for s in all {
+            let (from, to, step) = s.range();
+            assert_eq!((s.value(0.0), s.value(1.0)), (from, to));
+            for i in 0..=((to - from) / step) as i32 {
+                let v = s.value(s.at(from + i as f32 * step));
+                assert_eq!(s.value(s.at(v)), v);
+            }
+        }
+        // What is there before anybody touches it can be reached again.
+        for (s, v) in
+            [(Slide::Scale, 1.0), (Slide::Hue, 0.0), (Slide::Light, 0.0), (Slide::Buttons, 1.0), (Slide::Round, 1.0)]
+        {
+            assert_eq!(s.value(s.at(v)), v);
+        }
+    }
+
+    #[test]
+    fn everything_can_be_reached_with_the_keys() {
+        for (page, ..) in PAGES {
+            for wide in [LEAST[0], 880.0] {
+                let (mut s, _wanted) = made_up("cde", page, wide, 1.0, channel().1).unwrap();
+                let all: Vec<_> = s.spots.iter().map(|s| s.knob.clone()).collect();
+                s.step(false);
+                assert_eq!(s.focus.as_ref(), all.get(2 + PAGES.len()), "{page:?}");
+                for i in 1..all.len() {
+                    s.step(false);
+                    assert_eq!(s.focus.as_ref(), all.get((2 + PAGES.len() + i) % all.len()), "{page:?}");
+                    // Two of the same could not be told apart.
+                    assert_eq!(
+                        all.iter().filter(|k| Some(*k) == s.focus.as_ref()).count(),
+                        1,
+                        "{page:?} {:?}",
+                        s.focus
+                    );
+                    // And it can be seen.
+                    let spot = s.spots.iter().find(|k| Some(&k.knob) == s.focus.as_ref()).unwrap();
+                    assert!(spot.rect[1] >= 0.0 && spot.rect[1] < SIZE[1], "{page:?} {:?}", spot.rect);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn colors_have_names() {
+        for s in skin::built_in() {
+            let all = uses(&s);
+            let mut names: Vec<_> = all.iter().map(|a| &a.1).collect();
+            let count = names.len();
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), count, "{}", s.name);
+        }
+    }
+}

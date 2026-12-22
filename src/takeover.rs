@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::os::windows::process::CommandExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::*;
@@ -52,13 +53,17 @@ fn note() -> std::path::PathBuf {
 
 /// Whether it hid itself before any Turbo Walnut changed that, which is also written down.
 pub fn hid_itself() -> bool {
-    let hid = match std::fs::read_to_string(note()).as_deref() {
-        Ok("hides") => true,
-        Ok("stays") => false,
-        _ => hides_itself(),
-    };
+    let hid = noted().unwrap_or_else(hides_itself);
     let _ = std::fs::write(note(), if hid { "hides" } else { "stays" });
     hid
+}
+
+fn noted() -> Option<bool> {
+    match std::fs::read_to_string(note()).as_deref() {
+        Ok("hides") => Some(true),
+        Ok("stays") => Some(false),
+        _ => None,
+    }
 }
 
 fn hides_itself() -> bool {
@@ -91,32 +96,35 @@ pub fn bring_back(hid_itself: bool) {
     let _ = std::fs::remove_file(note());
 }
 
-/// Starts the process that brings the taskbar back should this one not get to it.
-pub fn start_guard(hid_itself: bool) -> std::io::Result<()> {
-    std::process::Command::new(std::env::current_exe()?)
-        .args(["--guard", &std::process::id().to_string(), if hid_itself { "hides" } else { "stays" }])
-        .creation_flags(CREATE_NO_WINDOW.0 | CREATE_BREAKAWAY_FROM_JOB.0)
-        .spawn()
-        .or_else(|_| {
-            // Not every job lets go of its processes.
-            std::process::Command::new(std::env::current_exe()?)
-                .args(["--guard", &std::process::id().to_string(), if hid_itself { "hides" } else { "stays" }])
-                .creation_flags(CREATE_NO_WINDOW.0)
-                .spawn()
-        })
-        .map(|_| ())
+/// Starts the process that brings the taskbar back should this one not get to it. One is enough,
+/// however often the taskbar goes and comes.
+pub fn start_guard() -> std::io::Result<()> {
+    static GUARDED: AtomicBool = AtomicBool::new(false);
+    if GUARDED.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let start = |flags: PROCESS_CREATION_FLAGS| {
+        std::process::Command::new(std::env::current_exe()?)
+            .args(["--guard", &std::process::id().to_string()])
+            .creation_flags(flags.0)
+            .spawn()
+    };
+    // Not every job lets go of its processes.
+    start(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| start(CREATE_NO_WINDOW))?;
+    GUARDED.store(true, Ordering::Relaxed);
+    Ok(())
 }
 
-pub fn guard(process: &str, hid_itself: bool) -> std::result::Result<(), Box<dyn Error>> {
+pub fn guard(process: &str) -> std::result::Result<(), Box<dyn Error>> {
     unsafe {
         if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, process.parse()?) {
             WaitForSingleObject(handle, INFINITE);
             let _ = CloseHandle(handle);
         }
         crate::panel::live_preview(None, HWND::default());
-        // Another Turbo Walnut may have taken over already.
+        // Another Turbo Walnut may have taken over already. Without a note, nothing was changed.
         if FindWindowW(w!("TurboWalnut"), None).is_err() {
-            bring_back(hid_itself);
+            bring_back(noted().unwrap_or(true));
         }
     }
     Ok(())

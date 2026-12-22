@@ -25,12 +25,12 @@ use windows::core::*;
 use crate::apps::{self, App, Picture};
 use crate::flyout::{self, Act, Flyout};
 use crate::meter::Meter;
-use crate::paint::{Painter, Task, View, cells, slots};
+use crate::paint::{Painter, Task, View, busy_part, cells, slots};
 use crate::pins::Pins;
 use crate::skin::{Align, Element, Fill, Kind, Skin};
 use crate::tray::{self, Icon};
 use crate::window::{self, WM_MOUSELEAVE, clock, track_leaving, transfer, with};
-use crate::{desktops, issai, jumps, takeover};
+use crate::{desktops, drop, issai, jumps, takeover};
 
 const CLASS: PCWSTR = w!("TurboWalnut-panel");
 /// One line at the edge of the screen that brings a hidden panel back.
@@ -51,6 +51,8 @@ const CROSSING: Duration = Duration::from_millis(250);
 const GRACE: Duration = Duration::from_millis(400);
 /// How long the mouse has to be on a preview until the window is shown in its place.
 const PEEK: Duration = Duration::from_millis(200);
+/// How long one that hides comes out for when a window wants attention.
+const CALL: Duration = Duration::from_secs(4);
 /// Of previews, in units of the skin, and the least they are wide.
 const PREVIEW: [f32; 2] = [230.0, 140.0];
 const NARROW: f32 = 110.0;
@@ -88,6 +90,8 @@ struct Panel {
     mouse: Option<(f32, f32)>,
     pressed: bool,
     left_at: Option<Instant>,
+    /// A window wants attention, so it is there until then.
+    called: Option<Instant>,
     /// Serials of the pictures its painter has.
     pictures: HashMap<String, u64>,
 }
@@ -105,7 +109,7 @@ pub enum Hit {
 
 impl Hit {
     /// The same place, even if the window there became the active one.
-    fn same(&self, other: &Hit) -> bool {
+    pub fn same(&self, other: &Hit) -> bool {
         matches!((self, other), (Hit::Window(a, _), Hit::Window(b, _)) if a == b) || self == other
     }
 }
@@ -281,6 +285,8 @@ impl Panels {
         }
         for p in self.list.drain(..) {
             p.give_room_back();
+            drop::refuse(p.hwnd);
+            drop::refuse(p.edge);
             unsafe {
                 let _ = DestroyWindow(p.hwnd);
                 let _ = DestroyWindow(p.edge);
@@ -302,8 +308,19 @@ impl Panels {
         self.menu_on = monitor;
     }
 
+    /// A window wants attention. One that hides comes out for it, but only the first time.
     pub fn flash(&mut self, window: isize) {
-        self.flashing.insert(window);
+        let hwnd = HWND(window as _);
+        if unsafe { GetForegroundWindow() } == hwnd || !self.flashing.insert(window) || !self.hides || !is_task(hwnd) {
+            return;
+        }
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }.0 as isize;
+        let mode = tasks_on();
+        for (n, p) in self.list.iter_mut().enumerate() {
+            if !p.covered && shows_all(mode, n == 0) | (p.screen.monitor == monitor) {
+                (p.wanted, p.called) = (true, Some(Instant::now() + CALL));
+            }
+        }
     }
 
     /// Where the panel of a screen is once it is there: its left and its top.
@@ -343,6 +360,10 @@ impl Panels {
     /// Reads what is open, and paints. Costs nothing while no panel is there.
     pub fn refresh(&mut self, skin: &Skin) {
         self.cover();
+        // Nobody watches one that is always there, and it has to go too.
+        self.decide();
+        // Seen, also while no panel is there.
+        self.flashing.remove(&(unsafe { GetForegroundWindow() }.0 as isize));
         if !self.list.iter().any(|p| p.there > 0.0) {
             return;
         }
@@ -382,7 +403,6 @@ impl Panels {
 
     fn read_tasks(&mut self) {
         let active = unsafe { GetForegroundWindow() }.0 as isize;
-        self.flashing.remove(&active);
         let mut open: Vec<HWND> = Vec::new();
         let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut open as *mut _ as isize)) };
         open.retain(|&h| is_task(h));
@@ -476,6 +496,9 @@ impl Panels {
         if self.painted.as_ref() == Some(&seen) {
             return;
         }
+        // Usually nothing but the meter is another one.
+        let only_busy =
+            self.painted.take().is_some_and(|old| Seen { busy: seen.busy.clone(), memory: seen.memory, ..old } == seen);
         self.painted = Some(seen);
         let busy: Vec<f32> = self.meter.past.iter().copied().collect();
         let on_popup = self.popup.as_ref().map_or(usize::MAX, |p| p.panel);
@@ -503,15 +526,23 @@ impl Panels {
                 memory: self.meter.memory,
                 ..Default::default()
             };
+            let part = busy_part(&p.elements);
+            if only_busy && part.is_none() {
+                continue;
+            }
+            let part = part.filter(|_| only_busy);
             let (w, h) = (p.rect.right - p.rect.left, p.rect.bottom - p.rect.top);
-            if p.painter.resize(w, h).is_ok() && p.painter.paint(skin, &p.elements, &view, p.scale).is_ok() {
-                p.put();
+            if p.painter.resize(w, h).is_ok() && p.painter.paint_part(skin, &p.elements, &view, p.scale, part).is_ok() {
+                part.map_or_else(|| p.put(), |part| p.put_part(part));
             }
             if let Some(e) = p.elements.iter().find(|e| e.kind == Kind::Tray).filter(|_| n == 0) {
                 places = tray.iter().cloned().zip(cells(e, tray.len()).iter().map(|c| p.on_screen(c))).collect();
             }
         }
-        tray::set_places(places);
+        // The icons are where they were.
+        if !only_busy {
+            tray::set_places(places);
+        }
     }
 
     /// Icons that no panel has yet.
@@ -547,7 +578,8 @@ impl Panels {
         for (n, p) in self.list.iter_mut().enumerate() {
             let on_popup = popup.is_some_and(|(of, rect, on)| of == n && (on.is_some() || inside(&rect, mouse)));
             let near = inside(&p.rect, mouse) && p.wanted || on_popup;
-            let needed = near || self.busy || pulls || self.menu_on == Some(p.screen.monitor);
+            p.called = p.called.filter(|until| *until > Instant::now());
+            let needed = near || self.busy || pulls || p.called.is_some() || self.menu_on == Some(p.screen.monitor);
             p.wanted = stays(p.wanted, self.hides, p.covered, needed, &mut p.left_at, Instant::now());
         }
     }
@@ -570,9 +602,14 @@ impl Panels {
         self.list.iter().any(|p| p.wanted != (p.there == 1.0) || p.there != 0.0 && p.there != 1.0)
     }
 
-    /// Whether the mouse has to be watched.
-    pub fn is_there(&self) -> bool {
+    fn is_there(&self) -> bool {
         self.list.iter().any(|p| p.wanted || p.there > 0.0)
+    }
+
+    /// Whether the mouse has to be watched. Not for one that is always there while the mouse is elsewhere.
+    pub fn watches(&self) -> bool {
+        let open = self.popup.as_ref().is_some_and(|p| p.what.is_some());
+        open || self.resting.is_some() || self.hides && self.is_there()
     }
 
     pub fn watch(&mut self, skin: &Skin) {
@@ -1022,10 +1059,48 @@ impl Panels {
 
     /// What is pinned at a place, and the window a click goes to if it has one already.
     fn pinned_at(&self, i: usize) -> Option<(String, Option<(isize, bool)>)> {
-        // The one after the active one, so that more clicks go through all of them.
-        let all: Vec<_> = self.windows_of(i).map(|t| (t.window, t.active)).collect();
-        let next = all.iter().position(|w| w.1).map_or(0, |at| (at + 1) % all.len());
-        Some((self.pins.items.get(i)?.clone(), all.get(next).copied()))
+        Some((self.pins.items.get(i)?.clone(), next_of(self.windows_of(i))))
+    }
+
+    /// What the Windows key and a number are for: first what is pinned, then the other apps in
+    /// their order. What to open it by, unless only its windows are known, and which of those is next.
+    pub fn numbered(&mut self, i: usize) -> (Option<String>, Option<(isize, bool)>) {
+        self.read_tasks();
+        self.of_number(i)
+    }
+
+    fn of_number(&self, i: usize) -> (Option<String>, Option<(isize, bool)>) {
+        let Some(i) = i.checked_sub(self.pins.items.len()) else {
+            return self.pinned_at(i).map_or((None, None), |(item, window)| (Some(item), window));
+        };
+        let program = |t: &Task| self.programs.get(&t.icon).filter(|p| !p.is_empty());
+        let mut others: Vec<Vec<&Task>> = Vec::new();
+        for t in self.tasks.iter().map(|t| &t.0) {
+            let own = program(t);
+            if own.is_some_and(|p| self.targets.contains(p)) {
+                continue;
+            }
+            match others.iter_mut().find(|o| own.is_some() && program(o[0]) == own) {
+                Some(same) => same.push(t),
+                None => others.push(vec![t]),
+            }
+        }
+        (None, others.get(i).and_then(|o| next_of(o.iter().copied())))
+    }
+
+    /// Something from elsewhere is held over a panel, or left it.
+    pub fn drag_over(&mut self, hwnd: HWND, at: Option<POINT>, skin: &Skin) -> Hit {
+        // As it is now, since it may still be sliding.
+        let inside = at.map(|mut p| {
+            let _ = unsafe { ScreenToClient(hwnd, &mut p) };
+            (p.x, p.y)
+        });
+        let Some(n) = self.point(hwnd, inside, false) else { return Hit::Nothing };
+        // Previews would only be in the way.
+        self.quiet = true;
+        self.close_popup();
+        self.paint(skin);
+        self.hit(n)
     }
 
     fn popup_hit(&self) -> Option<Inside> {
@@ -1047,6 +1122,13 @@ impl Panels {
             _ => None,
         }
     }
+}
+
+/// The one after the active one, so that more clicks go through all of them.
+fn next_of<'a>(windows: impl Iterator<Item = &'a Task>) -> Option<(isize, bool)> {
+    let all: Vec<_> = windows.map(|t| (t.window, t.active)).collect();
+    let next = all.iter().position(|w| w.1).map_or(0, |at| (at + 1) % all.len());
+    all.get(next).copied()
 }
 
 /// How long the mouse has to be on something until it is told about, while a tip or preview of
@@ -1118,8 +1200,12 @@ fn add_picture(
 }
 
 /// As the taskbar settings say: 0 is every window everywhere, 1 also all of them on the first.
+fn shows_all(mode: u32, first: bool) -> bool {
+    mode == 0 || mode == 1 && first
+}
+
 fn shown_on(tasks: &[(Task, isize)], mode: u32, first: bool, monitor: isize) -> Vec<Task> {
-    let all = mode == 0 || mode == 1 && first;
+    let all = shows_all(mode, first);
     tasks.iter().filter(|t| all || t.1 == monitor).map(|t| t.0.clone()).collect()
 }
 
@@ -1139,12 +1225,16 @@ impl Panel {
         }
         let wide = if w > 0.0 { (w * scale).round() as i32 } else { r.right - r.left };
         let left = r.left + (r.right - r.left - wide) / 2;
-        let top = r.bottom - (h * scale).round() as i32;
+        let high = (h * scale).round() as i32;
+        let (left, top) = place_for_tests().unwrap_or((left, r.bottom - high));
+        let (hwnd, edge) = (make(CLASS, WS_EX_LAYERED)?, make(EDGE, WS_EX_LAYERED)?);
+        drop::accept(hwnd, false);
+        drop::accept(edge, true);
         Ok(Self {
-            hwnd: make(CLASS, WS_EX_LAYERED)?,
-            edge: make(EDGE, WS_EX_LAYERED)?,
+            hwnd,
+            edge,
             screen,
-            rect: RECT { left, top, right: left + wide, bottom: r.bottom },
+            rect: RECT { left, top, right: left + wide, bottom: top + high },
             painter: Painter::new()?,
             elements: panel.laid_out(wide as f32 / scale),
             scale,
@@ -1154,6 +1244,7 @@ impl Panel {
             mouse: None,
             pressed: false,
             left_at: None,
+            called: None,
             pictures: HashMap::new(),
         })
     }
@@ -1181,10 +1272,26 @@ impl Panel {
             }
             let y = self.rect.bottom - visible;
             if self.painter.height > 0 {
-                transfer(self.hwnd, &self.painter, visible);
+                transfer(self.hwnd, &self.painter, visible, None);
             }
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), self.rect.left, y, 0, 0, flags);
         }
+    }
+
+    /// The same if only a part of the picture is another one.
+    fn put_part(&self, [x, y, w, h]: [f32; 4]) {
+        if self.there < 1.0 {
+            return self.put();
+        }
+        let [left, top] = [x, y].map(|v| (v * self.scale).floor() as i32);
+        let (right, bottom) = (((x + w) * self.scale).ceil() as i32, ((y + h) * self.scale).ceil() as i32);
+        let part = RECT {
+            left: left.max(0),
+            top: top.max(0),
+            right: right.min(self.painter.width),
+            bottom: bottom.min(self.painter.height),
+        };
+        transfer(self.hwnd, &self.painter, self.painter.height, Some(part));
     }
 
     fn bar_data(&self) -> APPBARDATA {
@@ -1298,6 +1405,13 @@ impl Popup {
             let _ = DwmUpdateThumbnailProperties(thumbnail, &properties);
         }
     }
+}
+
+/// Tests never move the mouse, so the panel is put to where it is.
+fn place_for_tests() -> Option<(i32, i32)> {
+    let at = std::env::var("WALNUT_PLACE").ok().filter(|_| cfg!(debug_assertions))?;
+    let (x, y) = at.split_once(',')?;
+    Some((x.parse().ok()?, y.parse().ok()?))
 }
 
 /// The main one first.
@@ -1447,6 +1561,31 @@ pub fn switch_to(window: isize, active: bool) {
             let _ = ShowWindowAsync(hwnd, SW_RESTORE);
         }
         let _ = SetForegroundWindow(GetLastActivePopup(hwnd));
+    }
+}
+
+/// Brings up what something from elsewhere is held over. Who drags it stays active, as the drag
+/// would end otherwise, and only the active program could make another one active anyway.
+pub fn bring_up(hit: &Hit) {
+    let window = match hit {
+        Hit::Window(window, _) => Some(*window),
+        Hit::Pinned(i) => with(|w| w.panels.pinned_at(*i)).flatten().and_then(|p| p.1).map(|w| w.0),
+        Hit::Action(a) if a.starts_with("desktop:") => return window::panel_action(a),
+        _ => None,
+    };
+    let Some(hwnd) = window.map(|w| HWND(w as _)) else { return };
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+        }
+        if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+            return;
+        }
+        // Over all others, the active one too, which is only allowed by way of the topmost ones.
+        let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS;
+        for place in [HWND_TOPMOST, HWND_NOTOPMOST] {
+            let _ = SetWindowPos(hwnd, Some(place), 0, 0, 0, 0, flags);
+        }
     }
 }
 
@@ -1701,6 +1840,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             let n = w.panels.point(hwnd, at, pressed)?;
             w.panels.follow(&w.menu.skin);
             w.panels.paint(&w.menu.skin);
+            w.run_panels();
             Some((n, w.panels.hit(n)))
         })
         .flatten()
@@ -1954,6 +2094,22 @@ mod tests {
         assert_eq!(rest(Some(&Hit::Window(2, true)), &window), Duration::ZERO);
         assert_eq!(rest(Some(&Hit::Pinned(0)), &window), CROSSING);
         assert!(window.same(&Hit::Window(1, true)) && !window.same(&Hit::Window(2, false)));
+    }
+
+    #[test]
+    fn numbers_are_for_pins_and_then_for_other_apps() {
+        let mut p = Panels { targets: vec!["x".into(), "y".into()], ..Panels::default() };
+        p.pins.items = vec!["x.lnk".into(), "y.lnk".into()];
+        for (window, app) in [(1, "x"), (2, "z"), (3, "x"), (4, ""), (5, "z"), (6, "")] {
+            p.programs.insert(window.to_string(), app.into());
+            p.tasks.push((Task { icon: window.to_string(), active: window == 5, ..task(window) }, 0));
+        }
+        let of = |i| p.of_number(i);
+        assert_eq!(of(0), (Some("x.lnk".into()), Some((1, false))));
+        assert_eq!(of(1), (Some("y.lnk".into()), None));
+        assert_eq!((of(2).1, of(3).1, of(4).1, of(5).1), (Some((2, false)), Some((4, false)), Some((6, false)), None));
+        p.tasks.iter_mut().for_each(|t| t.0.active = t.0.window == 1);
+        assert_eq!(p.of_number(0).1, Some((3, false)));
     }
 
     #[test]

@@ -5,17 +5,20 @@
 mod apps;
 mod audio;
 mod desktops;
+mod drop;
 mod flyout;
 mod issai;
 mod jumps;
 mod math;
 mod meter;
 mod network;
+mod pages;
 mod paint;
 mod panel;
 mod pins;
 mod rank;
 mod results;
+mod running;
 mod setup;
 mod skin;
 mod sound;
@@ -114,7 +117,7 @@ fn main() {
         ["--update"] => update::check().and_then(|r| r.map(|r| update::download(&r)).transpose()).map_err(Into::into).and_then(
             |i| i.map_or(Ok(()), |i| i.run().map_err(Into::into)),
         ),
-        ["--guard", process, hides] => takeover::guard(process, hides == "hides"),
+        ["--guard", process] => takeover::guard(process),
         ["--show"] => window::run(true),
         // For other programs. A path, or shell:AppsFolder\\ID.
         ["--pin", what] => window::pin_from_outside(what, true),

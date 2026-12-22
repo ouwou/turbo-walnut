@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::apps::App;
 use crate::issai::{Found, Issai};
 use crate::math;
+use crate::pages::PAGES;
 use crate::rank::{Name, Typed, fit};
+use crate::running;
 use crate::skin;
 
 const MOST_APPS: usize = 40;
@@ -30,13 +32,6 @@ pub enum Command {
     Autostart,
     Update,
     Updates,
-}
-
-impl Command {
-    /// Too much would be lost if it was picked by mistake.
-    pub fn asks_first(self) -> bool {
-        matches!(self, Self::Restart | Self::ShutDown | Self::Sleep)
-    }
 }
 
 const COMMANDS: [(&str, &str, Command); 12] = [
@@ -62,8 +57,19 @@ pub enum Action {
     Command(Command),
     Skin(String),
     Copy(String),
+    /// A page of the Settings app.
+    Page(&'static str),
+    /// Ends all processes of a program.
+    End(String),
     /// More files for a text, in issai.
     More(String),
+}
+
+impl Action {
+    /// Too much would be lost if it was picked by mistake.
+    pub fn asks_first(&self) -> bool {
+        matches!(self, Self::End(_) | Self::Command(Command::Restart | Command::ShutDown | Command::Sleep))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -92,6 +98,8 @@ impl Item {
             Action::Command(_) => "\u{E7E8}",
             Action::Skin(_) => "\u{E790}",
             Action::Copy(_) => "\u{E8EF}",
+            Action::Page(_) => "\u{E713}",
+            Action::End(_) => "\u{E711}",
             Action::More(_) => "\u{E721}",
             _ => "\u{E8A5}",
         }
@@ -101,6 +109,7 @@ impl Item {
         match &self.action {
             Action::App(id, _) => Some(id.to_lowercase()),
             Action::Command(c) => Some(format!("command:{c:?}")),
+            Action::Page(id) => Some(format!("page:{id}")),
             // Not the path, as nobody else has to know which files are opened.
             Action::File(path) if !self.private => Some(format!("file:{:016x}", hash(&path.to_lowercase()))),
             _ => None,
@@ -303,6 +312,16 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
                 out.push((f.score - 8.0 + more(&item.key().unwrap_or_default()), item));
             }
         }
+        for p in PAGES.iter() {
+            // Not what only has the letters somewhere in it, as there are many.
+            if let Some(f) = fit(&typed, &p.name, &p.others).filter(|f| f.score > 55.0) {
+                let action = Action::Page(p.id);
+                let item =
+                    Item { title: p.title.into(), marks: f.marks, about: "Settings".into(), action, private: false };
+                out.push((f.score - 10.0 + more(&item.key().unwrap_or_default()), item));
+            }
+        }
+        out.extend(to_end(text).into_iter().map(|i| (99.0, i)));
         let skins = text.trim().to_lowercase();
         if let Some(rest) = skins.strip_prefix("skin") {
             for id in
@@ -337,6 +356,21 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
         );
     }
     out
+}
+
+/// What runs, for "kill" and a part of its name.
+fn to_end(text: &str) -> Vec<Item> {
+    let text = text.trim_start().to_lowercase();
+    let Some(name) = text.strip_prefix("kill ").map(str::trim) else { return vec![] };
+    let fits = running::programs().into_iter().filter(|(program, _)| program.to_lowercase().contains(name));
+    let item = |(program, count): (String, usize)| Item {
+        title: format!("Kill {program}"),
+        marks: vec![],
+        about: if count == 1 { "1 process".into() } else { format!("{count} processes") },
+        action: Action::End(program),
+        private: true,
+    };
+    fits.map(item).collect()
 }
 
 /// Asks issai, which has an index of every file name. Without issai there are no files.
@@ -508,6 +542,36 @@ mod tests {
             let names: Vec<_> = found.iter().take(5).map(|i| &*i.title).collect();
             println!("{text:>5}: {}", names.join(" | "));
         }
+    }
+
+    #[test]
+    fn finds_pages_of_the_settings_after_apps() {
+        let apps = [app("Sound Recorder", "a")];
+        let memory = Memory::default();
+        let found = find("sound", &apps, &memory, 0);
+        assert!(found[0].icon().is_some() && found.iter().any(|i| i.action == Action::Page("sound")));
+        for (text, page) in [
+            ("bluetooth", "bluetooth"),
+            ("wifi", "network-wifi"),
+            ("wallpaper", "personalization-background"),
+            ("dark mode", "personalization-colors"),
+            ("uninstall", "appsfeatures"),
+            ("resolution", "display"),
+        ] {
+            assert_eq!(find(text, &[], &memory, 0)[0].action, Action::Page(page), "{text}");
+        }
+    }
+
+    #[test]
+    fn kills_only_when_asked() {
+        // This test itself, by its name.
+        let own = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().into_owned();
+        let of = |text: String| find(&text, &[], &Memory::default(), 0);
+        let ends = |i: &Item| matches!(i.action, Action::End(_));
+        let found = of(format!("kill {}", own.to_uppercase()));
+        assert!(found[0].action == Action::End(own.clone()) && found[0].action.asks_first());
+        assert!(!of(own).iter().any(ends) && !of("kill".into()).iter().any(ends));
+        assert!(!of("kill explorer".into()).iter().any(ends));
     }
 
     #[test]

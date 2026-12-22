@@ -1,5 +1,13 @@
 # What is new
 
+## 0.3.0
+- A panel that hides comes out when a window wants your attention
+- Hold a file over a button to bring up its window
+- The Windows key and a number open what is at that place of the panel
+- Settings of Windows in the search, and "kill" for programs that hang
+- Needs less of the processor while nothing happens
+- Only one process watches over the taskbar, however often it comes and goes
+
 ## 0.2.1
 - It has an icon now
 

@@ -38,6 +38,10 @@ Then press the Windows key, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>.
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | run as administrator |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | next skin; or type "skin" |
 | <kbd>Esc</kbd> | clear, then close |
+| <kbd>Win</kbd>+<kbd>1</kbd> to <kbd>0</kbd> | what is at that place of the panel; with <kbd>Shift</kbd> another window of it |
+
+The pages of the Windows Settings are found as well, by "wifi" or "dark mode", and "kill" with a part
+of a name ends a program that hangs.
 
 It also calculates, and knows "lock", "sleep", "restart", "shut down" and "quit Turbo Walnut".
 "Windows key", "taskbar" and "start with Windows" turn each of these on or off. The hotkey, the

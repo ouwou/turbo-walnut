@@ -227,6 +227,18 @@ impl Painter {
     }
 
     pub fn paint(&mut self, skin: &Skin, elements: &[Element], view: &View, scale: f32) -> Result<()> {
+        self.paint_part(skin, elements, view, scale, None)
+    }
+
+    /// Only what is in a rectangle. The rest stays as it was.
+    pub fn paint_part(
+        &mut self,
+        skin: &Skin,
+        elements: &[Element],
+        view: &View,
+        scale: f32,
+        part: Option<[f32; 4]>,
+    ) -> Result<()> {
         self.scale = scale;
         let names = elements.iter().filter_map(|e| e.image.as_ref());
         for name in names.filter(|n| !self.images.contains_key(*n)).collect::<Vec<_>>() {
@@ -238,6 +250,9 @@ impl Painter {
             self.target.BindDC(self.dc, &all)?;
             self.target.BeginDraw();
             self.target.SetTransform(&Matrix3x2::scale(scale, scale));
+            if let Some(part) = part {
+                self.target.PushAxisAlignedClip(&area(part), D2D1_ANTIALIAS_MODE_ALIASED);
+            }
             self.target.Clear(Some(&D2D1_COLOR_F::default()));
             self.target.SetAntialiasMode(if skin.pixels {
                 D2D1_ANTIALIAS_MODE_ALIASED
@@ -247,8 +262,11 @@ impl Painter {
             // ClearType needs to know what is behind it, which is the desktop here.
             self.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let mut drawn = Ok(());
-            for e in elements {
+            for e in elements.iter().filter(|e| part.is_none_or(|p| meet(p, e.rect))) {
                 drawn = drawn.and(self.element(skin, e, view));
+            }
+            if part.is_some() {
+                self.target.PopAxisAlignedClip();
             }
             self.target.EndDraw(None, None)?;
             drawn
@@ -845,6 +863,21 @@ fn pixel_format() -> D2D1_PIXEL_FORMAT {
     D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }
 }
 
+/// Also if they only touch, as lines are drawn on the edge.
+fn meet(a: [f32; 4], b: [f32; 4]) -> bool {
+    (0..2).all(|i| a[i] <= b[i] + b[i + 2] && b[i] <= a[i] + a[i + 2])
+}
+
+/// Around everything that shows how busy the computer is, which changes every second.
+pub fn busy_part(elements: &[Element]) -> Option<[f32; 4]> {
+    let busy = |e: &&Element| e.kind == Kind::Meter || ["{cpu}", "{memory}"].iter().any(|t| e.text.contains(t));
+    let around = |a: [f32; 4], b: [f32; 4]| {
+        let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+        [x, y, (a[0] + a[2]).max(b[0] + b[2]) - x, (a[1] + a[3]).max(b[1] + b[3]) - y]
+    };
+    elements.iter().filter(busy).map(|e| e.rect).reduce(around)
+}
+
 fn area([x, y, w, h]: [f32; 4]) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
@@ -868,4 +901,38 @@ fn read_png(skin: &Skin, name: &str) -> Option<Picture> {
         _ => return None,
     };
     Some(Picture { width: info.width, height: info.height, pixels })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_looks_as_if_all_was_painted() {
+        for id in crate::skin::all() {
+            let skin = crate::skin::load(&id).unwrap();
+            let Some(panel) = &skin.panel else { continue };
+            for scale in [1.0, 1.25] {
+                let elements = panel.laid_out(1600.0);
+                let paint = |p: &mut Painter, all: &[f32], part| {
+                    let view = View { busy: all, memory: all[0], ..Default::default() };
+                    p.paint_part(&skin, &elements, &view, scale, part).unwrap();
+                };
+                let (before, after) = ([0.2, 0.9, 0.4], [0.9, 0.4, 0.7]);
+                let [mut whole, mut partly] = [(); 2].map(|_| {
+                    let mut p = Painter::new().unwrap();
+                    p.resize((1600.0 * scale) as i32, (panel.size[1] * scale) as i32).unwrap();
+                    p
+                });
+                paint(&mut whole, &after, None);
+                paint(&mut partly, &before, None);
+                let part = busy_part(&elements);
+                assert_eq!(part.is_some(), whole.pixels() != partly.pixels(), "{id}");
+                if part.is_some() {
+                    paint(&mut partly, &after, part);
+                    assert!(whole.pixels() == partly.pixels(), "{id} at {scale}");
+                }
+            }
+        }
+    }
 }

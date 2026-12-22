@@ -14,7 +14,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::*;
-use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Ole::{CF_UNICODETEXT, OleInitialize};
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
@@ -32,7 +32,7 @@ use crate::panel::{self, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
 use crate::skin::{self, Kind, Skin};
 use crate::{Config, Place, home, now};
-use crate::{desktops, issai, network, sound, takeover, tray, update, winkey};
+use crate::{desktops, issai, network, running, sound, takeover, tray, update, winkey};
 
 const CLASS: PCWSTR = w!("TurboWalnut");
 /// Of WM_COPYDATA: pin something. One more is to unpin it.
@@ -42,6 +42,8 @@ const WM_SHOW: u32 = WM_APP + 2;
 /// Answers with 1 once everything is there.
 pub const WM_READY: u32 = WM_APP + 3;
 const HOTKEY: i32 = 1;
+/// One more is with Shift.
+const NUMBERS: i32 = 3;
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER: usize = 1;
 const PANEL_TIMER: usize = 2;
@@ -107,7 +109,7 @@ pub struct Menu {
     peaks: [f32; BANDS],
     note: String,
     /// Asked about already.
-    sure: Option<Command>,
+    sure: Option<Action>,
     /// Counts the texts, to tell late answers.
     turn: u64,
 }
@@ -343,6 +345,8 @@ pub struct Window {
     post: Post,
     scale: f32,
     visible: bool,
+    /// Whether the timers that watch and slide the panels run.
+    running: [bool; 2],
     /// What was in front before the menu.
     before: HWND,
     ticks: u32,
@@ -383,7 +387,8 @@ pub fn run(show: bool) -> Outcome<()> {
                 return Ok(());
             }
         }
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        // Also for what is dragged from other programs.
+        OleInitialize(None)?;
         std::fs::create_dir_all(home().join("skins"))?;
         // Not one that is being worked on.
         if !cfg!(debug_assertions) {
@@ -415,6 +420,9 @@ pub fn run(show: bool) -> Outcome<()> {
         let _ = config.save();
         // Without it the other hotkey still works.
         let _ = RegisterHotKey(Some(hwnd), HOTKEY + 1, MOD_WIN | MOD_NOREPEAT, winkey::SIGNAL.0 as u32);
+        let number = winkey::NUMBER.0 as u32;
+        let _ = RegisterHotKey(Some(hwnd), NUMBERS, MOD_WIN | MOD_NOREPEAT, number);
+        let _ = RegisterHotKey(Some(hwnd), NUMBERS + 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, number);
         winkey::set(config.windows_key);
         winkey::start();
 
@@ -438,6 +446,7 @@ pub fn run(show: bool) -> Outcome<()> {
             post,
             scale: 1.0,
             visible: false,
+            running: [false; 2],
             before: HWND::default(),
             ticks: 0,
             newer: None,
@@ -672,7 +681,7 @@ impl Window {
             None => {
                 let hid_itself = takeover::hid_itself();
                 // Before anything changes, so that there is always a way back.
-                if takeover::start_guard(hid_itself).is_err() {
+                if takeover::start_guard().is_err() {
                     return;
                 }
                 let post = self.post.clone();
@@ -688,12 +697,14 @@ impl Window {
         takeover::put_away();
         self.panels.build(&self.menu.skin, self.menu.config.autohide.unwrap_or(hid_itself));
         self.panels.set_programs(&self.menu.apps);
+        winkey::set_numbers(true);
         self.run_panels();
         self.refresh_panels();
     }
 
     /// The taskbar is as it was before.
     fn give_back(&mut self) {
+        winkey::set_numbers(false);
         self.panels.clear();
         self.host = None;
         if let Some(hid_itself) = self.hid_itself.take() {
@@ -726,20 +737,28 @@ impl Window {
         self.run_panels();
     }
 
-    /// The timers only run while a panel is there.
-    fn run_panels(&self) {
-        unsafe {
-            if self.panels.is_there() {
-                SetTimer(Some(self.hwnd), WATCH_TIMER, panel::WATCH, None);
-            } else {
-                let _ = KillTimer(Some(self.hwnd), WATCH_TIMER);
-            }
-            if self.panels.moves() {
-                SetTimer(Some(self.hwnd), SLIDE_TIMER, panel::SLIDE, None);
-            } else {
-                let _ = KillTimer(Some(self.hwnd), SLIDE_TIMER);
+    /// The timers only run while they are needed. One that runs is left alone, as it would start over.
+    pub fn run_panels(&mut self) {
+        let wanted =
+            [(WATCH_TIMER, panel::WATCH, self.panels.watches()), (SLIDE_TIMER, panel::SLIDE, self.panels.moves())];
+        for ((id, every, on), runs) in wanted.into_iter().zip(&mut self.running) {
+            if *runs != on {
+                *runs = on;
+                unsafe {
+                    if on {
+                        SetTimer(Some(self.hwnd), id, every, None);
+                    } else {
+                        let _ = KillTimer(Some(self.hwnd), id);
+                    }
+                }
             }
         }
+    }
+
+    pub fn drag_over(&mut self, hwnd: HWND, at: Option<POINT>) -> panel::Hit {
+        let hit = self.panels.drag_over(hwnd, at, &self.menu.skin);
+        self.run_panels();
+        hit
     }
 
     /// Once a second, for the clock and what Windows says nothing about.
@@ -850,7 +869,7 @@ impl Window {
         if self.menu.paint(self.scale).is_err() {
             return;
         }
-        transfer(self.hwnd, &self.menu.painter, self.menu.painter.height);
+        transfer(self.hwnd, &self.menu.painter, self.menu.painter.height, None);
     }
 
     fn typed(&mut self) {
@@ -933,8 +952,8 @@ impl Window {
     }
 }
 
-/// Shows what was painted, or only so much from the top.
-pub fn transfer(hwnd: HWND, painter: &Painter, height: i32) {
+/// Shows what was painted, or only so much from the top. With `part`, nothing else has changed.
+pub fn transfer(hwnd: HWND, painter: &Painter, height: i32, part: Option<RECT>) {
     let size = SIZE { cx: painter.width, cy: height.min(painter.height) };
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
@@ -944,9 +963,18 @@ pub fn transfer(hwnd: HWND, painter: &Painter, height: i32) {
     };
     let from = POINT::default();
     unsafe {
-        let dc = Some(painter.dc());
-        let (size, from, blend) = (Some(&size as *const _), Some(&from as *const _), Some(&blend as *const _));
-        let _ = UpdateLayeredWindow(hwnd, None, None, size, dc, from, COLORREF(0), blend, ULW_ALPHA);
+        let (size, from, blend) = (&size as *const _, &from as *const _, &blend as *const _);
+        let info = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            psize: size,
+            hdcSrc: painter.dc(),
+            pptSrc: from,
+            pblend: blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: part.as_ref().map_or(std::ptr::null(), |p| p),
+            ..Default::default()
+        };
+        let _ = UpdateLayeredWindowIndirect(hwnd, &info);
     }
 }
 
@@ -1000,12 +1028,9 @@ fn show() {
 fn pick(at: usize, how: How) {
     let picked = with(|w| {
         let item = w.menu.items.get(at)?.clone();
-        if let Action::Command(c) = item.action
-            && c.asks_first()
-            && w.menu.sure != Some(c)
-        {
+        if item.action.asks_first() && w.menu.sure.as_ref() != Some(&item.action) {
             w.menu.select(at as isize);
-            w.menu.sure = Some(c);
+            w.menu.sure = Some(item.action.clone());
             w.menu.note = format!("{}: again to confirm", item.title);
             w.menu.items[at].about = "Press Enter again to confirm".into();
             w.refresh();
@@ -1238,6 +1263,14 @@ fn perform(action: Action, how: How) -> Outcome<()> {
         Action::Copy(text) => copy(&text),
         Action::More(text) => Ok(issai::open(issai::Part::Find, &text)?),
         Action::Skin(_) => Ok(()),
+        Action::Page(id) => open(w!("open"), &format!("ms-settings:{id}"), None),
+        Action::End(program) => {
+            if running::end(&program) {
+                Ok(())
+            } else {
+                Err(format!("Windows did not end {program}").into())
+            }
+        }
         Action::Command(c) => match c {
             Command::Lock => unsafe { LockWorkStation() }.map_err(Into::into),
             Command::Sleep => open(w!("open"), "rundll32.exe", Some("powrprof.dll,SetSuspendState 0,1,0")),
@@ -1530,6 +1563,22 @@ pub fn toggle_autohide() {
     });
 }
 
+/// The Windows key and a number: the app at that place of the panel, or another window of it.
+fn number(i: usize, another: bool) {
+    let Some((item, window)) = with(|w| w.panels.numbered(i)) else { return };
+    match (window, item) {
+        (Some((window, active)), _) if !another => panel::switch_to(window, active),
+        (_, Some(item)) => open(&item),
+        (Some((window, _)), None) => {
+            let id = with(|w| apps::app_of(HWND(window as _), &w.menu.apps).map(|a| a.id.clone())).flatten();
+            if let Some(id) = id {
+                open(&format!(r"shell:AppsFolder\{id}"));
+            }
+        }
+        (None, None) => {}
+    }
+}
+
 /// What a button of the panel does.
 pub fn panel_action(action: &str) {
     match action {
@@ -1583,6 +1632,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         with(|w| (x / w.scale, y / w.scale))
     };
     match msg {
+        WM_HOTKEY if wparam.0 as i32 >= NUMBERS => number(winkey::number(), wparam.0 as i32 > NUMBERS),
         WM_HOTKEY | WM_SHOW => match with(|w| w.visible) {
             Some(true) if msg == WM_HOTKEY => hide(),
             _ => show(),

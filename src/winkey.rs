@@ -1,7 +1,7 @@
 //! The Windows key alone opens the menu. With another key it does what it always does.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
 use windows::Win32::Foundation::*;
@@ -14,14 +14,62 @@ pub const OURS: usize = 0x77686970;
 /// and as the Windows key was then not pressed alone, no other start menu opens.
 pub const SIGNAL: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
+/// The same for the Windows key and a number, which the taskbar of Windows would otherwise take.
+pub const NUMBER: VIRTUAL_KEY = VIRTUAL_KEY(0x97);
+
 static ON: AtomicBool = AtomicBool::new(false);
+static NUMBERS: AtomicBool = AtomicBool::new(false);
+static LAST: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static ALONE: Cell<bool> = const { Cell::new(false) };
+    /// The number that is held, which nobody else hears of.
+    static HELD: Cell<VIRTUAL_KEY> = const { Cell::new(VIRTUAL_KEY(0)) };
 }
 
 pub fn set(on: bool) {
     ON.store(on, Ordering::Relaxed);
+}
+
+/// Whether the Windows key and a number are for the panel.
+pub fn set_numbers(on: bool) {
+    NUMBERS.store(on, Ordering::Relaxed);
+}
+
+/// The number of the last `NUMBER`, from 0.
+pub fn number() -> usize {
+    LAST.load(Ordering::Relaxed)
+}
+
+/// Which place on the panel a key is for.
+fn place(key: VIRTUAL_KEY) -> Option<usize> {
+    match key {
+        VK_0 => Some(9),
+        _ => (VK_1.0..=VK_9.0).contains(&key.0).then(|| (key.0 - VK_1.0) as usize),
+    }
+}
+
+/// Whether nobody else should get it.
+fn takes_number(key: VIRTUAL_KEY, up: bool) -> bool {
+    let down = |keys: &[VIRTUAL_KEY]| keys.iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
+    let Some(place) = place(key) else { return false };
+    let held = HELD.get() == key;
+    if up {
+        if held {
+            HELD.set(VIRTUAL_KEY(0));
+        }
+        return held;
+    }
+    if !NUMBERS.load(Ordering::Relaxed) || !down(&[VK_LWIN, VK_RWIN]) || down(&[VK_CONTROL, VK_MENU]) {
+        return false;
+    }
+    // It repeats while it is held.
+    if !held {
+        HELD.set(key);
+        LAST.store(place, Ordering::Relaxed);
+        unsafe { SendInput(&[press(NUMBER, false), press(NUMBER, true)], size_of::<INPUT>() as i32) };
+    }
+    true
 }
 
 /// On a thread of its own, as every key waits for it.
@@ -55,9 +103,14 @@ pub fn combine(held: &[VIRTUAL_KEY], key: VIRTUAL_KEY, times: usize) {
 unsafe extern "system" fn hook(code: i32, msg: WPARAM, data: LPARAM) -> LRESULT {
     unsafe {
         let key = &*(data.0 as *const KBDLLHOOKSTRUCT);
-        if code == HC_ACTION as i32 && ON.load(Ordering::Relaxed) && key.dwExtraInfo != OURS {
-            let code = VIRTUAL_KEY(key.vkCode as u16);
-            let up = key.flags.contains(LLKHF_UP);
+        let (pressed, up) = (VIRTUAL_KEY(key.vkCode as u16), key.flags.contains(LLKHF_UP));
+        let theirs = code == HC_ACTION as i32 && key.dwExtraInfo != OURS;
+        if theirs && takes_number(pressed, up) {
+            ALONE.set(false);
+            return LRESULT(1);
+        }
+        if theirs && ON.load(Ordering::Relaxed) {
+            let code = pressed;
             let win = matches!(code, VK_LWIN | VK_RWIN);
             if !win {
                 ALONE.set(false);

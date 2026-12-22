@@ -97,6 +97,27 @@ icon = 18
 - Commands of the user go to the right end of `windows`, in its `fill`, `hover`, `color` and `radius`.
 - Where windows would get less than 84 wide, those of an app share a button.
 
+### At the left and the right
+
+The panel can be dragged to any edge. At the sides, each part of it (the menu button with all that is drawn
+on it, what is pinned, the windows, the time...) goes below the one before, with the frame that is around it.
+That happens by itself. What is behind the parts, and how wide it is, can be said:
+
+```toml
+[panel.side]
+width = 112
+margin = [5, 16, 5, 16]    # from the edge of the screen, the top, the desktop and the bottom
+
+[[panel.side.element]]     # behind everything, for a panel at the left; it is mirrored at the right
+type = "shape"
+rect = [0, 0, 0, 0]        # x and y below 0 count from the right and the bottom, and a width or
+fill = "$gray"             # height of 0 or less ends that far from them
+```
+
+- A frame is a `shape` without `points`, or a picture with a `slice`, that is around a part and few others.
+- What is drawn on a button moves with it if its middle is on the button.
+- Buttons that are neither round nor have `points` get as wide as the panel.
+
 Tips from those who drew the skins in [skins](skins):
 
 - Pictures are sharp on every screen when they are twice as large as their `rect`. With `slice` they
@@ -106,5 +127,6 @@ Tips from those who drew the skins in [skins](skins):
 - `visualizer` is for the menu. In a panel, `meter` is what moves.
 - Look at the panel with and without media, and at a width of 1280.
 
-`turbo-walnut --shot-panel NAME out.png` draws it into a file, as it looks while something plays, and
+`turbo-walnut --shot-panel NAME out.png` draws it into a file, as it looks while something plays (with
+`left`, `right` or `top` after that, at another edge), and
 `--shot-popups` what opens over it. What is wrong with a skin is written to the command line then.

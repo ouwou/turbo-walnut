@@ -809,3 +809,34 @@ color = "$cream"
 hover = "#7d5630"
 row = 28
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 124
+margin = [7, 13, 7, 13]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = ["#e3d6b9", "#d2c3a2", "#c3b28f"]
+angle = 0
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 8]
+fill = ["#6b3d22", "#4a2814"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, -8, 0, 8]
+fill = ["#6b3d22", "#3a1e0e"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 8, 0, 3]
+fill = ["#1a0c0477", "#1a0c0400"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [-2, 0, 2, 0]
+fill = "#5d4a2e"

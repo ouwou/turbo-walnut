@@ -852,3 +852,38 @@ color = "$peach"
 hover = "#4a3b68"
 row = 30
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 126
+margin = [5, 6, 13, 6]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$space"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-9, 6, 9, 80]
+fill = "$peach"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-9, 90, 9, 120]
+fill = "$rust"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-9, 214, 9, -300]
+fill = "$violet"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-9, -296, 9, 110]
+fill = "$blue"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-9, -182, 9, 176]
+fill = "$lilac"

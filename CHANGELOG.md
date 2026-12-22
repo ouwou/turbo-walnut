@@ -1,6 +1,9 @@
 # What is new
 
 ## 0.3.0
+- Drag the panel to any edge of the screen, or lock it in place with a right-click. At the left and the right,
+  every skin stands up
+- Skins are tried on while you go through them in the search, and only stay if you pick one
 - Ten new skins: Bauhaus, Blueprint, Dew, Handheld, Hi-Fi, Meadow, Stardate, Tab, Transit and Vapor
 - Amp and Ooze have a panel
 - A panel that hides comes out when a window wants your attention
@@ -20,6 +23,8 @@
   leaves the file alone, instead of starting over with its own settings
 - Settings survive a power cut while they are saved, and damaged files are kept as .bad
 - Skins from others are tried out before they are used, and refused if they could hang the panel
+- The panel no longer goes away when you pick another skin
+- A hidden panel is painted before it slides in, not a moment later
 - Icons of apps from the Store are no longer on a square in the color of Windows
 - Needs less of the processor while nothing happens
 - Needs 4 to 11 MB less memory once the menu was open, depending on the skin

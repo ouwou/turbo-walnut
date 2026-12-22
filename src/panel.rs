@@ -30,6 +30,7 @@ use crate::meter::Meter;
 use crate::paint::{Painter, Task, View, busy_part, cells, slots};
 use crate::pins::Pins;
 use crate::results::Item;
+use crate::side::Edge;
 use crate::skin::{Align, Element, Fill, Kind, Skin};
 use crate::sound::Program;
 use crate::tray::{self, Icon};
@@ -66,6 +67,8 @@ const NARROW: f32 = 110.0;
 const MARGIN: f32 = 4.0;
 /// The least a window button is wide before those of an app become one.
 const CRAMPED: f32 = 84.0;
+/// The same for how high it is, where they are one below the other.
+const FLAT: f32 = 22.0;
 /// The button that closes a window.
 const CROSS: f32 = 20.0;
 
@@ -86,6 +89,7 @@ struct Panel {
     hwnd: HWND,
     edge: HWND,
     screen: Screen,
+    at: Edge,
     /// Where it is when all of it is there.
     rect: RECT,
     painter: Painter,
@@ -176,6 +180,10 @@ struct Popup {
 pub struct Panels {
     list: Vec<Panel>,
     popup: Option<Popup>,
+    /// Where all of them are.
+    pub edge: Edge,
+    /// The button is down where there is nothing, and where they were then.
+    gripped: Option<Edge>,
     /// The windows that are shown, with the screen each is on.
     tasks: Vec<(Task, isize)>,
     /// The place of all windows, also of those on other desktops, by their keys.
@@ -183,6 +191,8 @@ pub struct Panels {
     /// Whether the first ones were put into the order of what is pinned.
     arranged: bool,
     pins: Pins,
+    /// For how many of them there is room.
+    laid_out: usize,
     /// The names of what is pinned, and which app each is, or empty.
     names: Vec<String>,
     targets: Vec<String>,
@@ -282,8 +292,9 @@ fn make(class: PCWSTR, style: WINDOW_EX_STYLE) -> Result<HWND> {
 
 impl Panels {
     /// Makes one for each screen. With `hides`, they are only there when they are needed.
-    pub fn build(&mut self, skin: &Skin, hides: bool) {
+    pub fn build(&mut self, skin: &Skin, hides: bool, edge: Edge) {
         self.clear();
+        self.edge = edge;
         let Some(panel) = &skin.panel else { return };
         self.hides = hides;
         if self.pins.items.is_empty() {
@@ -291,7 +302,8 @@ impl Panels {
         }
         self.pins.look();
         for screen in screens() {
-            if let Ok(p) = Panel::new(screen, panel, !self.media.is_empty()) {
+            if let Ok(mut p) = Panel::new(screen) {
+                p.arrange(panel, edge, self.pins.items.len());
                 if !hides {
                     p.keep_room();
                 }
@@ -325,7 +337,58 @@ impl Panels {
             let _ = unsafe { DestroyWindow(p.hwnd) };
         }
         (self.resting, self.dragged, self.busy, self.painted) = (None, None, false, None);
-        (self.pulled, self.carried, self.wants) = (None, None, None);
+        (self.pulled, self.carried, self.wants, self.gripped) = (None, None, None, None);
+    }
+
+    /// Puts all of them to another edge. Windows get out of the way once they stay there.
+    pub fn move_to(&mut self, skin: &Skin, edge: Edge) {
+        self.edge = edge;
+        self.arrange(skin);
+    }
+
+    /// The same panels in another skin.
+    pub fn wear(&mut self, skin: &Skin) {
+        for painter in self.list.iter_mut().map(|p| &mut p.painter).chain(self.popup.iter_mut().map(|p| &mut p.painter))
+        {
+            painter.skin_changed();
+        }
+        self.arrange(skin);
+    }
+
+    fn arrange(&mut self, skin: &Skin) {
+        let Some(panel) = &skin.panel else { return };
+        self.close_popup();
+        let edge = self.edge;
+        (self.painted, self.resting) = (None, None);
+        for p in &mut self.list {
+            p.arrange(panel, edge, self.pins.items.len());
+            (p.mouse, p.pressed) = (None, false);
+            if p.there > 0.0 {
+                p.there = 1.0;
+            }
+            p.put_edge();
+        }
+        self.lay_out(panel);
+        self.paint(skin);
+    }
+
+    /// They stay where they are now.
+    pub fn settle(&self) {
+        for p in &self.list {
+            p.give_room_back();
+            if !self.hides {
+                p.keep_room();
+            }
+        }
+    }
+
+    /// The edge somebody drags them to, if it is another one.
+    fn dragged_to(&self, n: usize, mouse: POINT) -> Option<Edge> {
+        self.gripped?;
+        let own = self.list.get(n)?;
+        let screen = self.list.iter().map(|p| p.screen.rect).find(|r| inside(r, mouse)).unwrap_or(own.screen.rect);
+        let [w, h] = own.size();
+        edge_at(mouse, screen, self.edge, if self.edge.is_side() { w } else { h })
     }
 
     /// A screen came, went or changed.
@@ -342,8 +405,10 @@ impl Panels {
     }
 
     fn lay_out(&mut self, panel: &crate::skin::Panel) {
+        self.laid_out = self.pins.items.len();
         for p in &mut self.list {
-            p.elements = panel.laid_out((p.rect.right - p.rect.left) as f32 / p.scale, !self.media.is_empty());
+            let size = p.size().map(|v| v as f32 / p.scale);
+            p.elements = panel.arranged(p.at, size, !self.media.is_empty(), self.laid_out);
             widget::place(&mut p.elements, &self.widgets, &self.says);
         }
     }
@@ -426,14 +491,14 @@ impl Panels {
         let mode = tasks_on();
         for (n, p) in self.list.iter_mut().enumerate() {
             if !p.covered && shows_all(mode, n == 0) | (p.screen.monitor == monitor) {
-                (p.wanted, p.called) = (true, Some(Instant::now() + CALL));
+                (p.wanted, p.called, p.there) = (true, Some(Instant::now() + CALL), p.there.max(STEP / 2.0));
             }
         }
     }
 
-    /// Where the panel of a screen is once it is there: its left and its top.
-    pub fn corner_on(&self, monitor: isize) -> Option<(i32, i32)> {
-        self.list.iter().find(|p| p.screen.monitor == monitor).map(|p| (p.rect.left, p.rect.top))
+    /// Where the panel of a screen is once it is there.
+    pub fn place_on(&self, monitor: isize) -> Option<RECT> {
+        self.list.iter().find(|p| p.screen.monitor == monitor).map(|p| p.rect)
     }
 
     /// Finds the program of what is pinned.
@@ -479,6 +544,12 @@ impl Panels {
         self.icons = tray::icons();
         self.desktop = desktops::current().unwrap_or_else(desktops_by_registry).0;
         self.language = language();
+        // At the side, what is pinned takes as much room as it needs.
+        if self.laid_out != self.pins.items.len()
+            && let Some(panel) = &skin.panel
+        {
+            self.lay_out(panel);
+        }
         self.paint(skin);
         self.paint_popup(skin);
     }
@@ -498,13 +569,7 @@ impl Panels {
                 p.covered = covered;
                 // Nothing else brings back one that is always there.
                 p.wanted |= !covered && !hides;
-                let r = p.screen.rect;
-                let flags = SWP_NOACTIVATE | if covered { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW };
-                unsafe {
-                    let _ = SetLayeredWindowAttributes(p.edge, COLORREF(0), 1, LWA_ALPHA);
-                    let (y, w) = (r.bottom - 1, r.right - r.left);
-                    let _ = SetWindowPos(p.edge, Some(HWND_TOPMOST), r.left, y, w, 1, flags);
-                }
+                p.put_edge();
             }
         }
     }
@@ -685,6 +750,8 @@ impl Panels {
     pub fn reveal(&mut self, monitor: isize) {
         for p in self.list.iter_mut().filter(|p| p.screen.monitor == monitor) {
             (p.wanted, p.left_at) = (true, None);
+            // Only what is there gets painted, and that has to be before anybody sees it.
+            p.there = p.there.max(STEP / 2.0);
         }
     }
 
@@ -693,7 +760,7 @@ impl Panels {
         let mut mouse = POINT::default();
         let _ = unsafe { GetCursorPos(&mut mouse) };
         let popup = self.popup.as_ref().filter(|p| p.what.is_some()).map(|p| (p.panel, p.rect, p.mouse));
-        let pulls = self.dragged.is_some() || self.pulled.is_some() || self.carried.is_some();
+        let pulls = self.pulls();
         for (n, p) in self.list.iter_mut().enumerate() {
             let on_popup = popup.is_some_and(|(of, rect, on)| of == n && (on.is_some() || inside(&rect, mouse)));
             let near = inside(&p.rect, mouse) && p.wanted || on_popup;
@@ -701,6 +768,10 @@ impl Panels {
             let needed = near || self.busy || pulls || p.called.is_some() || self.menu_on == Some(p.screen.monitor);
             p.wanted = stays(p.wanted, self.hides, p.covered, needed, &mut p.left_at, Instant::now());
         }
+    }
+
+    fn pulls(&self) -> bool {
+        self.dragged.is_some() || self.pulled.is_some() || self.carried.is_some() || self.gripped.is_some()
     }
 
     /// True while anything still moves.
@@ -968,8 +1039,7 @@ impl Panels {
 
     /// Tips and previews go where the mouse goes.
     fn follow(&mut self, skin: &Skin) {
-        let pulls = self.dragged.is_some() || self.pulled.is_some() || self.carried.is_some();
-        if self.stays_open() || self.busy || pulls || self.menu_on.is_some() {
+        if self.stays_open() || self.busy || self.pulls() || self.menu_on.is_some() {
             return;
         }
         let Some(popup) = &mut self.popup else { return };
@@ -1064,13 +1134,18 @@ impl Panels {
         let drawer = self.keys(false).len();
         let Some(p) = self.list.get(panel) else { return };
         let mut anchor = p.on_screen(&anchor);
-        let (scale, screen, bar, top) = (p.scale, p.screen.rect, p.rect, p.rect.top);
+        let (scale, screen, bar, edge) = (p.scale, p.screen.rect, p.rect, p.at);
         let Some(popup) = &mut self.popup else { return };
         // It stays where it is while the mouse goes about in it.
         if popup.what.is_some() && popup.panel == panel && popup.over == *over && matches!(over, Hit::Action(_)) {
             anchor = popup.anchor;
         }
-        (popup.anchor, popup.room) = (anchor, (top - screen.top) as f32 / scale);
+        let room = match edge {
+            Edge::Bottom => bar.top - screen.top,
+            Edge::Top => screen.bottom - bar.bottom,
+            Edge::Left | Edge::Right => screen.bottom - screen.top,
+        };
+        (popup.anchor, popup.room) = (anchor, room as f32 / scale);
         popup.clear();
         let high = style.size * 1.9;
         let mut frame = Element { kind: Kind::Shape, text: String::new(), hover: None, ..style.clone() };
@@ -1088,7 +1163,8 @@ impl Panels {
                 size
             }
             What::Previews(tasks, strip) => {
-                let room = (screen.right - screen.left) as f32 / scale;
+                let beside = if edge.is_side() { bar.right - bar.left } else { 0 };
+                let room = (screen.right - screen.left - beside) as f32 / scale;
                 let (size, cells) = preview_cells(tasks.len(), room, high);
                 inner.kind = Kind::Windows;
                 inner.rect = [MARGIN, MARGIN, size[0] - MARGIN * 2.0, high];
@@ -1139,10 +1215,7 @@ impl Panels {
         popup.elements = vec![frame];
         popup.elements.extend(if more.is_empty() { vec![inner] } else { more });
         let [w, h] = size.map(|s| (s * scale).round() as i32);
-        // Not past the ends of the panel, unless it is wider than that.
-        let ends = if w <= bar.right - bar.left { bar } else { screen };
-        let x = ((anchor.left + anchor.right - w) / 2).clamp(ends.left, (ends.right - w).max(ends.left));
-        let y = top - h - (3.0 * scale) as i32;
+        let (x, y) = beside(edge, anchor, bar, screen, [w, h], (3.0 * scale) as i32);
         popup.rect = RECT { left: x, top: y, right: x + w, bottom: y + h };
         popup.panel = panel;
         popup.over = over.clone();
@@ -1207,7 +1280,9 @@ impl Panels {
     fn point(&mut self, hwnd: HWND, at: Option<(i32, i32)>, pressed: bool) -> Option<usize> {
         let n = self.list.iter().position(|p| p.hwnd == hwnd)?;
         let p = &mut self.list[n];
-        p.mouse = at.map(|(x, y)| (x as f32 / p.scale, y as f32 / p.scale));
+        // Its beginning may still be out of the screen.
+        let (left, top) = (p.shown().left, p.shown().top);
+        p.mouse = at.map(|(x, y)| ((x + left) as f32 / p.scale, (y + top) as f32 / p.scale));
         p.pressed = pressed;
         let hit = self.hit(n);
         let over = self.popup.as_ref().filter(|p| p.what.is_some()).map(|p| &p.over);
@@ -1418,7 +1493,10 @@ impl Panels {
 /// Whether the windows of an app share a button.
 fn cramped(count: usize, elements: &[Element]) -> bool {
     let e = elements.iter().find(|e| e.kind == Kind::Windows);
-    e.is_some_and(|e| e.rect[2] / (count.max(1) as f32) < CRAMPED.min(e.row))
+    e.is_some_and(|e| {
+        let (room, least) = if e.column { (e.rect[3], FLAT) } else { (e.rect[2], CRAMPED) };
+        room / (count.max(1) as f32) < least.min(e.row)
+    })
 }
 
 /// One for each window, or for each app if they would get too small. Those are known by the first
@@ -1564,20 +1642,45 @@ fn inside(r: &RECT, p: POINT) -> bool {
     p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
 }
 
+/// Which edge of a screen the mouse drags the panel to. Close to where it is, it stays there.
+fn edge_at(mouse: POINT, screen: RECT, now: Edge, thick: i32) -> Option<Edge> {
+    let far = |edge| match edge {
+        Edge::Bottom => screen.bottom - mouse.y,
+        Edge::Top => mouse.y - screen.top,
+        Edge::Left => mouse.x - screen.left,
+        Edge::Right => screen.right - mouse.x,
+    };
+    if far(now) < thick * 3 / 2 {
+        return None;
+    }
+    // As a part of the screen, so that its corners are where the edges meet.
+    let part = |edge: &Edge| {
+        let all = if edge.is_side() { screen.right - screen.left } else { screen.bottom - screen.top };
+        far(*edge) as f32 / all.max(1) as f32
+    };
+    let nearest = Edge::ALL.into_iter().min_by(|a, b| part(a).total_cmp(&part(b)))?;
+    (nearest != now).then_some(nearest)
+}
+
+/// Where something of a size opens that belongs to a place on the panel.
+fn beside(edge: Edge, of: RECT, bar: RECT, screen: RECT, [w, h]: [i32; 2], gap: i32) -> (i32, i32) {
+    // Not past the ends of the panel, unless it is larger than that.
+    let middle = |from: i32, to: i32, size: i32, bar: (i32, i32), screen: (i32, i32)| {
+        let (first, last) = if size <= bar.1 - bar.0 { bar } else { screen };
+        ((from + to - size) / 2).clamp(first, (last - size).max(first))
+    };
+    let x = || middle(of.left, of.right, w, (bar.left, bar.right), (screen.left, screen.right));
+    let y = || middle(of.top, of.bottom, h, (bar.top, bar.bottom), (screen.top, screen.bottom));
+    match edge {
+        Edge::Bottom => (x(), bar.top - h - gap),
+        Edge::Top => (x(), bar.bottom + gap),
+        Edge::Left => (bar.right + gap, y()),
+        Edge::Right => (bar.left - w - gap, y()),
+    }
+}
+
 impl Panel {
-    fn new(screen: Screen, panel: &crate::skin::Panel, media: bool) -> Result<Self> {
-        let r = screen.rect;
-        let room = (r.right - r.left) as f32;
-        let mut scale = screen.dpi as f32 / 96.0;
-        let [w, h] = panel.size;
-        if w > 0.0 {
-            // On a small screen, all of it is smaller rather than cut off.
-            scale = scale.min(room / w);
-        }
-        let wide = if w > 0.0 { (w * scale).round() as i32 } else { r.right - r.left };
-        let left = r.left + (r.right - r.left - wide) / 2;
-        let high = (h * scale).round() as i32;
-        let (left, top) = place_for_tests().unwrap_or((left, r.bottom - high));
+    fn new(screen: Screen) -> Result<Self> {
         let (hwnd, edge) = (make(CLASS, WS_EX_LAYERED)?, make(EDGE, WS_EX_LAYERED)?);
         drop::accept(hwnd, false);
         drop::accept(edge, true);
@@ -1585,10 +1688,11 @@ impl Panel {
             hwnd,
             edge,
             screen,
-            rect: RECT { left, top, right: left + wide, bottom: top + high },
+            at: Edge::Bottom,
+            rect: RECT::default(),
             painter: Painter::new()?,
-            elements: panel.laid_out(wide as f32 / scale, media),
-            scale,
+            elements: vec![],
+            scale: 1.0,
             there: 0.0,
             wanted: false,
             covered: false,
@@ -1600,20 +1704,86 @@ impl Panel {
         })
     }
 
+    /// Where it is, and how large all of it is.
+    fn arrange(&mut self, panel: &crate::skin::Panel, edge: Edge, pins: usize) {
+        let r = self.screen.rect;
+        let (across, down) = (r.right - r.left, r.bottom - r.top);
+        let mut scale = self.screen.dpi as f32 / 96.0;
+        let long = panel.size[0];
+        // On a small screen, all of it is smaller rather than cut off.
+        if edge.is_side() {
+            scale = scale.min(down as f32 / panel.needs(pins));
+        } else if long > 0.0 {
+            scale = scale.min(across as f32 / long);
+        }
+        let thick = (panel.thick(edge) * scale).round() as i32;
+        let [w, h] = match edge {
+            Edge::Left | Edge::Right => [thick, down],
+            _ if long > 0.0 => [(long * scale).round() as i32, thick],
+            _ => [across, thick],
+        };
+        let (left, top) = match edge {
+            Edge::Left => (r.left, r.top),
+            Edge::Right => (r.right - w, r.top),
+            Edge::Top => (r.left + (across - w) / 2, r.top),
+            Edge::Bottom => place_for_tests().unwrap_or((r.left + (across - w) / 2, r.bottom - h)),
+        };
+        (self.at, self.scale) = (edge, scale);
+        self.rect = RECT { left, top, right: left + w, bottom: top + h };
+    }
+
+    fn size(&self) -> [i32; 2] {
+        [self.rect.right - self.rect.left, self.rect.bottom - self.rect.top]
+    }
+
+    /// The part of it that is there while it slides in from its edge.
+    fn shown(&self) -> RECT {
+        let [w, h] = self.size();
+        // Quick at first, then slower.
+        let so_far = 1.0 - (1.0 - self.there).powi(2);
+        let away = |all: i32| all - (all as f32 * so_far).round() as i32;
+        match self.at {
+            Edge::Bottom => RECT { left: 0, top: 0, right: w, bottom: h - away(h) },
+            Edge::Top => RECT { left: 0, top: away(h), right: w, bottom: h },
+            Edge::Left => RECT { left: away(w), top: 0, right: w, bottom: h },
+            Edge::Right => RECT { left: 0, top: 0, right: w - away(w), bottom: h },
+        }
+    }
+
+    /// The line at the edge of the screen.
+    fn put_edge(&self) {
+        let r = self.screen.rect;
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let (x, y, w, h) = match self.at {
+            Edge::Bottom => (r.left, r.bottom - 1, w, 1),
+            Edge::Top => (r.left, r.top, w, 1),
+            Edge::Left => (r.left, r.top, 1, h),
+            Edge::Right => (r.right - 1, r.top, 1, h),
+        };
+        let flags = SWP_NOACTIVATE | if self.covered { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW };
+        unsafe {
+            let _ = SetLayeredWindowAttributes(self.edge, COLORREF(0), 1, LWA_ALPHA);
+            let _ = SetWindowPos(self.edge, Some(HWND_TOPMOST), x, y, w, h, flags);
+        }
+    }
+
     fn on_screen(&self, [x, y, w, h]: &[f32; 4]) -> RECT {
         let at = |v: f32| (v * self.scale).round() as i32;
         let (left, top) = (self.rect.left + at(*x), self.rect.top + at(*y));
         RECT { left, top, right: left + at(*w), bottom: top + at(*h) }
     }
 
-    /// Shows as much of it as is there, from the top.
+    /// Shows as much of it as is there.
     fn put(&self) {
-        let high = self.rect.bottom - self.rect.top;
-        // Quick at first, then slower.
-        let visible = (high as f32 * (1.0 - (1.0 - self.there).powi(2))).round() as i32;
+        let shown = self.shown();
         unsafe {
-            if visible == 0 {
+            if shown.left >= shown.right || shown.top >= shown.bottom {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
+                return;
+            }
+            let [w, h] = self.size();
+            if [self.painter.width, self.painter.height] != [w, h] {
+                // Not painted yet.
                 return;
             }
             let mut flags = SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW;
@@ -1621,11 +1791,10 @@ impl Panel {
             if IsWindowVisible(self.hwnd).as_bool() {
                 flags |= SWP_NOZORDER;
             }
-            let y = self.rect.bottom - visible;
-            if self.painter.height > 0 {
-                transfer(self.hwnd, &self.painter, visible, None);
-            }
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), self.rect.left, y, 0, 0, flags);
+            transfer(self.hwnd, &self.painter, shown, None);
+            let x = if self.at == Edge::Right { self.rect.right - shown.right } else { self.rect.left };
+            let y = if self.at == Edge::Bottom { self.rect.bottom - shown.bottom } else { self.rect.top };
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, 0, 0, flags);
         }
     }
 
@@ -1642,20 +1811,21 @@ impl Panel {
             right: right.min(self.painter.width),
             bottom: bottom.min(self.painter.height),
         };
-        transfer(self.hwnd, &self.painter, self.painter.height, Some(part));
+        transfer(self.hwnd, &self.painter, self.shown(), Some(part));
     }
 
     fn bar_data(&self) -> APPBARDATA {
-        APPBARDATA {
-            cbSize: size_of::<APPBARDATA>() as u32,
-            hWnd: self.hwnd,
-            uEdge: ABE_BOTTOM,
-            rc: RECT { top: self.rect.top, ..self.screen.rect },
-            ..Default::default()
-        }
+        let (edge, all) = (self.rect, self.screen.rect);
+        let (side, rc) = match self.at {
+            Edge::Bottom => (ABE_BOTTOM, RECT { top: edge.top, ..all }),
+            Edge::Top => (ABE_TOP, RECT { bottom: edge.bottom, ..all }),
+            Edge::Left => (ABE_LEFT, RECT { right: edge.right, ..all }),
+            Edge::Right => (ABE_RIGHT, RECT { left: edge.left, ..all }),
+        };
+        APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.hwnd, uEdge: side, rc, ..Default::default() }
     }
 
-    /// So that windows filling the screen end above it.
+    /// So that windows filling the screen end where it begins.
     fn keep_room(&self) {
         let mut data = self.bar_data();
         unsafe {
@@ -1982,7 +2152,11 @@ fn choose_from(owner: HWND, entries: &[(usize, HSTRING)]) -> Option<usize> {
         let _ = GetCursorPos(&mut at);
         // Or else a click beside it would not close it.
         let _ = SetForegroundWindow(owner);
-        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN;
+        // Into the screen, whichever edge it is at.
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut info);
+        let upper = at.y < (info.rcMonitor.top + info.rcMonitor.bottom) / 2;
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | if upper { TPM_TOPALIGN } else { TPM_BOTTOMALIGN };
         with(|w| w.panels.busy = true);
         let chosen = TrackPopupMenu(menu, flags, at.x, at.y, None, owner, None).0 as usize;
         with(|w| w.panels.busy = false);
@@ -2145,17 +2319,40 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
         }
         Hit::Tray(key) => tell(&key, WM_RBUTTONUP),
         _ => {
-            let entries = [
-                (1, w!("Task Manager")),
+            let Some((locked, now)) = with(|w| (w.locked(), w.panels.edge)) else { return };
+            let mut entries = vec![(1, w!("Task Manager"))];
+            // Locked, there is only the way out of it.
+            if !locked {
+                let edges = [
+                    (Edge::Bottom, w!("Move to the bottom")),
+                    (Edge::Top, w!("Move to the top")),
+                    (Edge::Left, w!("Move to the left")),
+                    (Edge::Right, w!("Move to the right")),
+                ];
+                entries.push((0, w!("")));
+                entries.extend(edges.iter().filter(|e| e.0 != now).map(|(e, text)| (10 + *e as usize, *text)));
+            }
+            entries.extend([
+                (5, if locked { w!("Unlock the taskbar") } else { w!("Lock the taskbar") }),
+                (0, w!("")),
                 (2, w!("Hide the panel by itself")),
                 (3, w!("Next skin")),
                 (4, w!("Use the taskbar of Windows")),
-            ];
+            ]);
             match choose(hwnd, &entries) {
                 Some(1) => window::task_manager(),
                 Some(2) => window::toggle_autohide(),
                 Some(3) => window::key_skin(),
                 Some(4) => window::toggle_panel(),
+                Some(5) => window::toggle_lock(),
+                Some(n) => {
+                    if let Some(edge) = Edge::ALL.into_iter().find(|e| 10 + *e as usize == n) {
+                        with(|w| {
+                            w.panels.move_to(&w.menu.skin, edge);
+                            w.settle_panels();
+                        });
+                    }
+                }
                 _ => {}
             }
         }
@@ -2251,6 +2448,19 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
             let down = wparam.0 & 1 != 0;
+            if with(|w| w.panels.gripped.is_some()) == Some(true) {
+                let mouse = on_screen(hwnd, position(lparam));
+                let _ = unsafe { SetCursor(LoadCursorW(None, IDC_SIZEALL).ok()) };
+                let to = with(|w| {
+                    let n = w.panels.list.iter().position(|p| p.hwnd == hwnd)?;
+                    w.panels.dragged_to(n, mouse)
+                });
+                if let Some(edge) = to.flatten() {
+                    window::hide_menu();
+                    with(|w| w.panels.move_to(&w.menu.skin, edge));
+                }
+                return LRESULT(0);
+            }
             match point(at, down) {
                 Some((_, Hit::Tray(key))) => tell(&key, WM_MOUSEMOVE),
                 Some((n, to)) if down => {
@@ -2293,11 +2503,23 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                     with(|w| (w.panels.pulled, w.panels.moved) = (Some(i), false));
                     unsafe { SetCapture(hwnd) };
                 }
+                Some((_, Hit::Nothing)) if with(|w| w.locked()) == Some(false) => {
+                    with(|w| w.panels.gripped = Some(w.panels.edge));
+                    unsafe { SetCapture(hwnd) };
+                }
                 _ => {}
             }
         }
         WM_CAPTURECHANGED => {
+            // Also if something else ended it.
+            if let Some(from) = with(|w| w.panels.gripped.take()).flatten() {
+                with(|w| (from != w.panels.edge).then(|| w.settle_panels()));
+            }
             with(|w| (w.panels.dragged, w.panels.pulled, w.panels.carried) = (None, None, None));
+        }
+        WM_LBUTTONUP if with(|w| w.panels.gripped.is_some()) == Some(true) => {
+            let _ = unsafe { ReleaseCapture() };
+            point(at, false);
         }
         WM_LBUTTONUP => {
             let (dragged, pulled, moved) = with(|w| {
@@ -2629,6 +2851,16 @@ mod tests {
             for e in [true, false].into_iter().flat_map(|media| panel.laid_out(wide, media)) {
                 stays_inside(&e, [wide, panel.size[1]], &skin.name);
             }
+            for (edge, pins) in [(Edge::Left, 0), (Edge::Right, 8), (Edge::Left, 40)] {
+                for high in [panel.needs(pins), 1080.0] {
+                    let size = [panel.thick(edge), high.max(panel.needs(pins))];
+                    let all = [true, false].map(|media| panel.arranged(edge, size, media, pins));
+                    // Pictures may be a little wider than the button they are on.
+                    let parts =
+                        all.iter().flatten().filter(|e| e.column || e.kind == Kind::Tray || !e.action.is_empty());
+                    parts.for_each(|e| stays_inside(e, size, &skin.name));
+                }
+            }
         }
         fn stays_inside(e: &Element, [wide, high]: [f32; 2], skin: &str) {
             let [x, y, w, h] = e.rect;
@@ -2639,9 +2871,37 @@ mod tests {
                     Kind::Tray => cells(e, count),
                     _ => return,
                 };
+                assert!(!e.column || rects.iter().all(|r| r[2] > 0.0 && r[3] > 0.0), "{skin}");
                 assert!(rects.iter().all(|r| r[0] + r[2] <= x + w + 0.01 && r[1] >= y && r[1] + r[3] <= y + h + 0.01));
             }
         }
+    }
+
+    #[test]
+    fn a_panel_goes_to_the_edge_it_is_dragged_to() {
+        let screen = RECT { left: 1920, top: 0, right: 3840, bottom: 1080 };
+        let to = |now, x, y| edge_at(POINT { x: 1920 + x, y }, screen, now, 80);
+        // Not in the corners of where it is.
+        assert_eq!((to(Edge::Bottom, 2, 1070), to(Edge::Bottom, 1900, 1000)), (None, None));
+        assert_eq!((to(Edge::Bottom, 5, 700), to(Edge::Bottom, 1900, 500)), (Some(Edge::Left), Some(Edge::Right)));
+        assert_eq!((to(Edge::Bottom, 900, 300), to(Edge::Bottom, 900, 700)), (Some(Edge::Top), None));
+        assert_eq!((to(Edge::Left, 60, 1079), to(Edge::Left, 700, 1000)), (None, Some(Edge::Bottom)));
+    }
+
+    #[test]
+    fn what_opens_is_beside_the_panel() {
+        let screen = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let of = |edge, bar, at| beside(edge, at, bar, screen, [300, 200], 3);
+        let at = |x, y| RECT { left: x, top: y, right: x + 40, bottom: y + 40 };
+        let bottom = RECT { top: 1000, ..screen };
+        assert_eq!(
+            (of(Edge::Bottom, bottom, at(500, 1010)), of(Edge::Bottom, bottom, at(0, 1010))),
+            ((370, 797), (0, 797))
+        );
+        assert_eq!(of(Edge::Top, RECT { bottom: 80, ..screen }, at(500, 10)), (370, 83));
+        let left = RECT { right: 100, ..screen };
+        assert_eq!((of(Edge::Left, left, at(10, 500)), of(Edge::Left, left, at(10, 1030))), ((103, 420), (103, 880)));
+        assert_eq!(of(Edge::Right, RECT { left: 1820, ..screen }, at(1830, 0)), (1517, 0));
     }
 
     #[test]

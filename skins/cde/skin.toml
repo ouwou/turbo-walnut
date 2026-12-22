@@ -841,3 +841,219 @@ color = "$paper"
 hover = "#6f8796"
 row = 28
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 112
+margin = [5, 16, 5, 16]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+bevel_width = 2
+
+[[panel.side.element]]
+type = "shape"
+rect = [3, 3, -3, 10]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [9, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [15, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [21, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [27, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [33, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [39, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [45, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [51, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [57, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [63, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [69, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [75, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [81, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [87, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [93, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [99, 5, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [3, -13, -3, 10]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [9, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [15, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [21, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [27, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [33, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [39, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [45, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [51, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [57, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [63, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [69, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [75, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [81, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [87, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [93, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [99, -11, 3, 6]
+fill = "$gray"
+bevel = ["$light", "$dark"]

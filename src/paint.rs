@@ -115,9 +115,18 @@ pub struct Task {
     pub badge: Option<String>,
 }
 
-/// Where each of what is pinned, or each window, goes: side by side.
+/// Where each of what is pinned, or each window, goes: side by side, unless it is a column.
 pub fn slots(e: &Element, count: usize) -> Vec<[f32; 4]> {
     let [x, y, w, h] = e.rect;
+    if e.column {
+        // Windows one below the other, and what is pinned in as many columns as fit.
+        let columns = if e.kind == Kind::Windows { 1 } else { (w / e.row).floor().max(1.0) as usize };
+        let high = e.row.min(h / count.div_ceil(columns).max(1) as f32);
+        let wide = (w + e.gap) / columns as f32;
+        let place = |i| [x + (i % columns) as f32 * wide, y + (i / columns) as f32 * high];
+        let size = [(wide - e.gap).max(0.0), high - e.gap.min(high / 4.0)];
+        return (0..count).map(place).map(|[x, y]| [x, y, size[0], size[1]]).collect();
+    }
     let wide = e.row.min(w / count.max(1) as f32);
     (0..count).map(|i| [x + i as f32 * wide, y, (wide - e.gap).max(0.0), h]).collect()
 }
@@ -501,7 +510,7 @@ impl Painter {
                     self.target.FillRoundedRectangle(&shape, &brush);
                 }
                 self.bevel(skin, e, rect, active || hovered && view.pressed)?;
-                let icon = e.icon.min(w - 4.0).max(0.0);
+                let icon = e.icon.min(w - 4.0).min(h - 2.0).max(0.0);
                 let left = if task.is_some() { x + 7.0f32.min((w - icon) / 2.0) } else { x + (w - icon) / 2.0 };
                 let of = task.map_or_else(|| &view.pinned[n], |t| &t.icon);
                 if let Some(Some(bitmap)) = self.icons.get(of) {

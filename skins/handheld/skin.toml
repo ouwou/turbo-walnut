@@ -569,3 +569,47 @@ color = "$g0"
 hover = "$g2"
 row = 28
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 116
+margin = [9, 10, 9, 10]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$plastic"
+radius = 10
+stroke = "#26222c"
+stroke_width = 2
+
+[[panel.side.element]]
+type = "shape"
+rect = [4, 4, -4, -4]
+fill = "$bezel"
+radius = 8
+
+[[panel.side.element]]
+type = "shape"
+rect = [9, 10, -9, 48]
+fill = "$g3"
+bevel = ["$g0", "$g0"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [9, -58, -9, 48]
+fill = "$g3"
+bevel = ["$g0", "$g0"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [9, -144, -9, 48]
+fill = "$g3"
+bevel = ["$g0", "$g0"]
+
+[[panel.side.element]]
+when = "media"
+type = "shape"
+rect = [9, -333, -9, 21]
+fill = "$light"
+bevel = ["$ink", "$ink"]

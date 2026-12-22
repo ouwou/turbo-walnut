@@ -41,6 +41,9 @@ const MOST: usize = 8;
 const LONGEST: Duration = Duration::from_secs(30);
 /// Windows keep at least this much room.
 const FOR_WINDOWS: f32 = 200.0;
+/// The same for a panel at the side, and how high each is there.
+const FEW_WINDOWS: f32 = 84.0;
+const HIGH: f32 = 28.0;
 const LETTERS: usize = 80;
 
 /// The commands run until this is dropped.
@@ -136,36 +139,53 @@ fn text_of(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units[..count.max(0) as usize])
 }
 
-/// Puts widgets at the right end of the windows of a panel, in the look of those, so that every
+/// Puts widgets at the end of the windows of a panel, in the look of those, so that every
 /// skin has a place for them.
 pub fn place(elements: &mut Vec<Element>, all: &[Widget], texts: &[String]) {
     let Some(at) = elements.iter().position(|e| e.kind == Kind::Windows) else { return };
     let mut new = Vec::new();
     for (n, w) in all.iter().take(MOST).enumerate().rev() {
         let windows = &mut elements[at];
+        // Below them, where they are one below the other.
+        if windows.column {
+            if windows.rect[3] - HIGH < FEW_WINDOWS {
+                break;
+            }
+            windows.rect[3] -= HIGH;
+            let [x, y, w, room] = windows.rect;
+            let rect = [x, y + room, w, HIGH - windows.gap];
+            new.push(button(windows, rect, n, texts));
+            continue;
+        }
         let wide = if w.wide.is_finite() { w.wide.clamp(24.0, 400.0) } else { 110.0 };
         if windows.rect[2] - wide < FOR_WINDOWS {
             continue;
         }
         windows.rect[2] -= wide;
         let [x, y, room, h] = windows.rect;
-        new.push(Element {
-            kind: Kind::Button,
-            rect: [x + room, y, wide - windows.gap, h],
-            text: texts.get(n).cloned().unwrap_or_default(),
-            action: format!("widget:{n}"),
-            align: Align::Center,
-            when: None,
-            selected: None,
-            ..windows.clone()
-        });
+        new.push(button(windows, [x + room, y, wide - windows.gap, h], n, texts));
     }
     elements.splice(at + 1..at + 1, new);
+}
+
+fn button(windows: &Element, rect: [f32; 4], n: usize, texts: &[String]) -> Element {
+    Element {
+        kind: Kind::Button,
+        rect,
+        text: texts.get(n).cloned().unwrap_or_default(),
+        action: format!("widget:{n}"),
+        align: Align::Center,
+        when: None,
+        selected: None,
+        column: false,
+        ..windows.clone()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::side::Edge;
 
     #[test]
     fn commands_say_one_line() {
@@ -195,6 +215,17 @@ mod tests {
             assert!(!mine.is_empty() && mine.len() <= MOST && windows[2] >= FOR_WINDOWS, "{}", skin.name);
             assert!((windows[2] + mine.len() as f32 * 110.0 - before[2]).abs() < 0.1, "{}", skin.name);
             assert!(mine.iter().all(|m| m.rect[0] >= windows[0] + windows[2]), "{}", skin.name);
+            // At the side they are below.
+            let mut e = panel.arranged(Edge::Left, [panel.thick(Edge::Left), 1000.0], false, 6);
+            place(&mut e, &all, &[]);
+            let windows = e.iter().find(|e| e.kind == Kind::Windows).unwrap().rect;
+            let mine: Vec<_> = e.iter().filter(|e| e.action.starts_with("widget:")).collect();
+            assert!(!mine.is_empty() && windows[3] >= FEW_WINDOWS, "{}", skin.name);
+            assert!(
+                mine.iter().all(|m| m.rect[1] >= windows[1] + windows[3] && m.rect[2] == windows[2]),
+                "{}",
+                skin.name
+            );
         }
     }
 }

@@ -34,6 +34,7 @@ use crate::media::{Button, Media, Player};
 use crate::paint::{Now, Painter, Task, View};
 use crate::panel::{self, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
+use crate::side::Edge;
 use crate::skin::{self, Kind, Skin};
 use crate::widget::Runner;
 use crate::{Config, Place, home, now};
@@ -56,6 +57,9 @@ const TIMER: usize = 1;
 const PANEL_TIMER: usize = 2;
 const WATCH_TIMER: usize = 3;
 const SLIDE_TIMER: usize = 4;
+const SKIN_TIMER: usize = 5;
+/// How long a skin has to be selected until it is tried on.
+const TRY_AFTER: u32 = 70;
 /// Between two pictures, in milliseconds: with a visualizer, and without.
 const FAST: u32 = 33;
 const SLOW: u32 = 500;
@@ -105,6 +109,8 @@ pub struct Menu {
     config: Config,
     pub skin: Skin,
     skin_version: Option<(PathBuf, SystemTime)>,
+    /// The one that is shown, which is another one than in the settings while it is only tried on.
+    worn: String,
     /// Since the panels were made.
     skin_changed: bool,
     painter: Painter,
@@ -139,6 +145,7 @@ impl Menu {
         };
         Ok(Self {
             skin_version: skin::version(&config.skin),
+            worn: config.skin.clone(),
             skin_changed: false,
             config,
             skin,
@@ -172,6 +179,7 @@ impl Menu {
         self.items = results::find(&self.typed(), &self.apps, &self.memory, now());
         self.own = self.items.len();
         (self.selected, self.scroll, self.sure) = (0, 0, None);
+        self.own_skin_first();
     }
 
     /// Files go below the rest, so nothing that is there moves, and the selection stays.
@@ -192,7 +200,32 @@ impl Menu {
         self.items.extend(files);
         let same = before.and_then(|b| self.items.iter().position(|i| i.action == b));
         self.selected = same.unwrap_or(0);
+        self.own_skin_first();
         self.reveal();
+    }
+
+    /// So that a look at the skins begins with the one there is.
+    fn own_skin_first(&mut self) {
+        let is = |i: &Item, id: Option<&str>| matches!(&i.action, Action::Skin(s) if id.is_none_or(|id| s == id));
+        let first = self.items.iter().position(|i| is(i, None));
+        let own = self.items.iter().position(|i| is(i, Some(&self.config.skin)));
+        let (Some(first), Some(own)) = (first, own) else { return };
+        let selected = self.items.get(self.selected).map(|i| i.action.clone());
+        self.items.iter_mut().filter(|i| is(i, None)).for_each(|i| i.about = "Skin".into());
+        self.items[own].about = "In use".into();
+        self.items[first..=own].rotate_right(1);
+        // Not where a new search begins.
+        if self.selected > 0 {
+            self.selected = self.items.iter().position(|i| Some(&i.action) == selected.as_ref()).unwrap_or(0);
+        }
+    }
+
+    /// The skin to be seen right now: the one that is selected, or else the one in the settings.
+    fn wanted_skin(&self) -> &str {
+        match self.items.get(self.selected).map(|i| &i.action) {
+            Some(Action::Skin(id)) => id,
+            _ => &self.config.skin,
+        }
     }
 
     fn select(&mut self, to: isize) {
@@ -209,14 +242,22 @@ impl Menu {
     }
 
     fn set_skin(&mut self, id: &str) {
+        self.wear(id);
+        if self.worn == id {
+            self.config.skin = id.into();
+        }
+    }
+
+    /// Shows a skin, without a change to the settings.
+    fn wear(&mut self, id: &str) {
         match skin::load(id) {
             Ok(s) => {
                 self.skin_version = skin::version(id);
+                self.worn = id.into();
                 self.skin = s;
                 self.skin_changed = true;
                 self.painter.skin_changed();
                 self.note.clear();
-                self.config.skin = id.into();
                 self.reveal();
             }
             // Someone is in the middle of editing it. The one before stays.
@@ -225,10 +266,10 @@ impl Menu {
     }
 
     fn reload_skin(&mut self) {
-        let version = skin::version(&self.config.skin);
+        let version = skin::version(&self.worn);
         if version != self.skin_version {
             self.skin_version = version;
-            self.set_skin(&self.config.skin.clone());
+            self.wear(&self.worn.clone());
         }
     }
 
@@ -340,6 +381,10 @@ pub fn clock() -> Now {
 
 pub struct Window {
     hwnd: HWND,
+    /// The screen the menu is on.
+    monitor: HMONITOR,
+    /// The skin that is tried on in a moment.
+    trying: String,
     pub menu: Menu,
     pub panels: Panels,
     /// While the taskbar is put away: what programs send their icons to, and whether the taskbar
@@ -472,6 +517,8 @@ pub fn run(show: bool) -> Outcome<()> {
         let post = Post(sender, hwnd.0 as isize);
         let window = Window {
             hwnd,
+            monitor: HMONITOR::default(),
+            trying: String::new(),
             menu: Menu::new(config)?,
             panels: Panels::default(),
             host: None,
@@ -548,7 +595,7 @@ pub fn shot(skin: &str, text: &str, file: &Path) -> Outcome<()> {
 }
 
 /// The same for the panel, with made up windows.
-pub fn shot_panel(skin: &str, file: &Path) -> Outcome<()> {
+pub fn shot_panel(skin: &str, file: &Path, edge: Edge) -> Outcome<()> {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
     let skin = skin::load(skin)?;
     let panel = skin.panel.as_ref().ok_or("this skin has no panel")?;
@@ -585,9 +632,10 @@ pub fn shot_panel(skin: &str, file: &Path) -> Outcome<()> {
         ..Default::default()
     };
     let scale = 2.0;
-    let width = if panel.size[0] > 0.0 { panel.size[0] } else { 1280.0 };
-    painter.resize((width * scale) as i32, (panel.size[1] * scale) as i32)?;
-    painter.paint(&skin, &panel.laid_out(width, true), &view, scale)?;
+    let long = if panel.size[0] > 0.0 { panel.size[0] } else { 1280.0 };
+    let size = if edge.is_side() { [panel.thick(edge), 1000.0] } else { [long, panel.size[1]] };
+    painter.resize((size[0] * scale) as i32, (size[1] * scale) as i32)?;
+    painter.paint(&skin, &panel.arranged(edge, size, true, pinned.len()), &view, scale)?;
     write_png(&painter, file)
 }
 
@@ -837,10 +885,68 @@ impl Window {
             }
         };
         takeover::put_away();
-        self.panels.build(&self.menu.skin, self.menu.config.autohide.unwrap_or(hid_itself));
+        self.panels.build(&self.menu.skin, self.menu.config.autohide.unwrap_or(hid_itself), self.menu.config.edge);
         self.panels.set_programs(&self.menu.apps);
         winkey::set_numbers(true);
         self.run_panels();
+        self.refresh_panels();
+    }
+
+    fn next_skin(&mut self) {
+        self.menu.next_skin();
+        let _ = self.menu.config.save();
+        // Among skins, that is the one that is selected now.
+        if *self.menu.wanted_skin() != self.menu.config.skin {
+            self.menu.own_skin_first();
+            let own = |i: &Item| matches!(&i.action, Action::Skin(id) if *id == self.menu.config.skin);
+            self.menu.selected = self.menu.items.iter().position(own).unwrap_or(0);
+        }
+        self.change_clothes();
+    }
+
+    /// The panels get the skin of the menu, if they have another one.
+    fn dress(&mut self) {
+        if !std::mem::take(&mut self.menu.skin_changed) {
+            return;
+        }
+        if self.menu.skin.panel.is_some() && self.hid_itself.is_some() && self.menu.config.panel {
+            self.panels.wear(&self.menu.skin);
+            // Windows do not have to move for one that is only tried on.
+            if self.menu.worn == self.menu.config.skin {
+                self.panels.settle();
+            }
+            self.ask_for_icons();
+            self.run_panels();
+        } else {
+            self.build_panels();
+        }
+    }
+
+    /// Everything has the skin that is wanted, and the menu is in its place.
+    fn change_clothes(&mut self) {
+        let _ = unsafe { KillTimer(Some(self.hwnd), SKIN_TIMER) };
+        let wanted = self.menu.wanted_skin().to_string();
+        if self.visible && wanted != self.menu.worn {
+            self.menu.wear(&wanted);
+        }
+        self.dress();
+        if self.visible {
+            self.place_menu();
+            self.set_timer();
+            self.refresh();
+        }
+    }
+
+    /// Whether the panels stay at their edge.
+    pub fn locked(&self) -> bool {
+        self.menu.config.locked
+    }
+
+    /// The panels were moved to another edge.
+    pub fn settle_panels(&mut self) {
+        self.panels.settle();
+        self.menu.config.edge = self.panels.edge;
+        let _ = self.menu.config.save();
         self.refresh_panels();
     }
 
@@ -912,10 +1018,11 @@ impl Window {
         self.announce_update();
         self.menu.reload_skin();
         // For a moment there may be no screen at all, such as while they wake up.
-        if self.menu.skin_changed || self.hid_itself.is_some() && self.panels.outdated() {
+        if self.hid_itself.is_some() && self.panels.outdated() {
             self.menu.skin_changed = false;
             return self.build_panels();
         }
+        self.dress();
         if self.panels.look_at_pins() {
             self.panels.set_programs(&self.menu.apps);
         }
@@ -965,30 +1072,15 @@ impl Window {
             let mut mouse = POINT::default();
             let _ = GetCursorPos(&mut mouse);
             let monitor = MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST);
-            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let _ = GetMonitorInfoW(monitor, &mut info);
-            let (mut dpi, mut dpi_y) = (96, 96);
-            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
-            self.scale = dpi as f32 / 96.0 * self.menu.config.scale;
+            self.monitor = monitor;
             self.menu.text.clear();
             self.menu.go(0, false);
             self.menu.selecting = false;
             self.menu.mouse = None;
             self.menu.reload_skin();
             self.menu.search();
-            let [w, h] = self.menu.skin.size.map(|s| (s * self.scale).round() as i32);
-            let mut area = info.rcWork;
-            let gap = (8.0 * self.scale) as i32;
-            // Out of the panel, where there is one.
-            if let Some((left, top)) = self.panels.corner_on(monitor.0 as isize) {
-                area.left = (left - gap).max(area.left - gap);
-                area.bottom = area.bottom.min(top);
-            }
-            let (x, y) = match self.menu.config.place {
-                Place::Corner => (area.left + gap, area.bottom - h - gap),
-                Place::Center => ((area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2),
-            };
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y.max(area.top), w, h, SWP_NOACTIVATE);
+            self.dress();
+            self.place_menu();
             self.visible = true;
             self.panels.close_popup();
             self.panels.set_menu_on(Some(monitor.0 as isize));
@@ -997,6 +1089,44 @@ impl Window {
             self.set_timer();
         }
         self.read_apps();
+    }
+
+    /// By the start button of its screen, or in the middle.
+    fn place_menu(&mut self) {
+        unsafe {
+            let monitor = self.monitor;
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(monitor, &mut info);
+            let (mut dpi, mut dpi_y) = (96, 96);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
+            self.scale = dpi as f32 / 96.0 * self.menu.config.scale;
+            let [w, h] = self.menu.skin.size.map(|s| (s * self.scale).round() as i32);
+            let mut area = info.rcWork;
+            let gap = (8.0 * self.scale) as i32;
+            // Out of the panel, where there is one.
+            let panel = self.panels.place_on(monitor.0 as isize);
+            let edge = if panel.is_some() { self.panels.edge } else { Edge::Bottom };
+            if let Some(panel) = panel {
+                match edge {
+                    Edge::Bottom => area.bottom = area.bottom.min(panel.top),
+                    Edge::Top => area.top = area.top.max(panel.bottom),
+                    Edge::Left => area.left = area.left.max(panel.right),
+                    Edge::Right => area.right = area.right.min(panel.left),
+                }
+                if !edge.is_side() {
+                    area.left = (panel.left - gap).max(area.left - gap);
+                }
+            }
+            let (x, y) = match self.menu.config.place {
+                // By the start button.
+                Place::Corner => (
+                    if edge == Edge::Right { area.right - w - gap } else { area.left + gap },
+                    if edge == Edge::Bottom { area.bottom - h - gap } else { area.top + gap },
+                ),
+                Place::Center => ((area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2),
+            };
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y.max(area.top), w, h, SWP_NOACTIVATE);
+        }
     }
 
     fn set_timer(&self) {
@@ -1013,6 +1143,14 @@ impl Window {
 
     /// Paints, and asks for what is missing.
     fn refresh(&mut self) {
+        // Not at once, for those who hurry past.
+        let wanted = self.menu.wanted_skin();
+        if wanted == self.menu.worn {
+            self.trying.clear();
+        } else if wanted != self.trying {
+            self.trying = wanted.to_string();
+            unsafe { SetTimer(Some(self.hwnd), SKIN_TIMER, TRY_AFTER, None) };
+        }
         for of in self.menu.missing() {
             if self.asked.insert(of.clone()) {
                 let _ = self.icons.send(of);
@@ -1021,7 +1159,8 @@ impl Window {
         if self.menu.paint(self.scale).is_err() {
             return;
         }
-        transfer(self.hwnd, &self.menu.painter, self.menu.painter.height, None);
+        let all = RECT { left: 0, top: 0, right: self.menu.painter.width, bottom: self.menu.painter.height };
+        transfer(self.hwnd, &self.menu.painter, all, None);
     }
 
     fn typed(&mut self) {
@@ -1037,6 +1176,7 @@ impl Window {
         let slow = !sound || self.ticks.is_multiple_of(SLOW / FAST);
         if slow {
             self.menu.reload_skin();
+            self.dress();
             self.set_timer();
         }
         let before = (self.menu.levels, self.menu.peaks);
@@ -1131,16 +1271,16 @@ impl Window {
     }
 }
 
-/// Shows what was painted, or only so much from the top. With `part`, nothing else has changed.
-pub fn transfer(hwnd: HWND, painter: &Painter, height: i32, part: Option<RECT>) {
-    let size = SIZE { cx: painter.width, cy: height.min(painter.height) };
+/// Shows a part of what was painted. With `part`, nothing else has changed.
+pub fn transfer(hwnd: HWND, painter: &Painter, shown: RECT, part: Option<RECT>) {
+    let size = SIZE { cx: shown.right - shown.left, cy: shown.bottom - shown.top };
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         SourceConstantAlpha: 255,
         AlphaFormat: AC_SRC_ALPHA as u8,
         ..Default::default()
     };
-    let from = POINT::default();
+    let from = POINT { x: shown.left, y: shown.top };
     unsafe {
         let (size, from, blend) = (&size as *const _, &from as *const _, &blend as *const _);
         let info = UPDATELAYEREDWINDOWINFO {
@@ -1169,6 +1309,11 @@ fn hide() {
     let hwnd = with(|w| {
         w.visible = false;
         w.set_timer();
+        if w.menu.worn != w.menu.config.skin {
+            w.menu.wear(&w.menu.config.skin.clone());
+        }
+        w.trying.clear();
+        w.dress();
         w.panels.set_menu_on(None);
         w.refresh_panels();
         (w.hwnd, w.before)
@@ -1221,9 +1366,9 @@ fn pick(at: usize, how: How) {
         if let Action::Skin(id) = &item.action {
             w.menu.set_skin(id);
             let _ = w.menu.config.save();
-            w.refresh();
-            w.set_timer();
-            return None;
+            // The windows make room for it, also if it was tried on already.
+            w.menu.skin_changed = true;
+            w.dress();
         }
         Some(item.action)
     });
@@ -1394,7 +1539,9 @@ fn try_skin(skin: Skin) -> std::result::Result<(), String> {
         let menu = paint(&skin.elements, skin.size);
         let panel = skin.panel.as_ref().map_or(Ok(()), |p| {
             let wide = if p.size[0] > 0.0 { p.size[0] } else { 1920.0 };
-            paint(&p.laid_out(wide, true), [wide, p.size[1]])
+            let side = [p.thick(Edge::Left), 1080.0];
+            paint(&p.laid_out(wide, true), [wide, p.size[1]])?;
+            paint(&p.arranged(Edge::Left, side, true, 8), side)
         });
         let _ = done.send(menu.and(panel).map_err(|e| e.message()));
     });
@@ -1747,11 +1894,7 @@ fn key(key: VIRTUAL_KEY) {
                         m.erase(m.caret, to);
                         return w.typed();
                     }
-                    VK_T if ctrl => {
-                        m.next_skin();
-                        let _ = m.config.save();
-                        w.set_timer();
-                    }
+                    VK_T if ctrl => return w.next_skin(),
                     _ => return,
                 }
                 w.refresh();
@@ -1835,6 +1978,20 @@ pub fn toggle_panel() {
         let _ = w.menu.config.save();
         w.build_panels();
     });
+}
+
+/// Whether the panel can be dragged to another edge.
+pub fn toggle_lock() {
+    with(|w| {
+        w.menu.config.locked = !w.menu.config.locked;
+        let _ = w.menu.config.save();
+    });
+}
+
+pub fn hide_menu() {
+    if with(|w| w.visible) == Some(true) {
+        hide();
+    }
 }
 
 pub fn toggle_autohide() {
@@ -1966,10 +2123,7 @@ pub fn track_leaving(hwnd: HWND) {
 
 pub fn key_skin() {
     with(|w| {
-        w.menu.next_skin();
-        let _ = w.menu.config.save();
-        w.set_timer();
-        w.refresh();
+        w.next_skin();
     });
 }
 
@@ -1993,6 +2147,9 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         }
         WM_TIMER if wparam.0 == PANEL_TIMER => {
             with(Window::panel_tick);
+        }
+        WM_TIMER if wparam.0 == SKIN_TIMER => {
+            with(Window::change_clothes);
         }
         WM_READY => return LRESULT(with(|_| ()).is_some() as isize),
         WM_TIMER if wparam.0 == WATCH_TIMER => {

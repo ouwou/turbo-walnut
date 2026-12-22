@@ -26,6 +26,7 @@ mod results;
 mod running;
 mod setup;
 mod share;
+mod side;
 mod skin;
 mod sound;
 mod store;
@@ -40,6 +41,8 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+
+use crate::side::Edge;
 
 /// Where the settings, own skins and what was learned are.
 fn home() -> PathBuf {
@@ -71,6 +74,10 @@ struct Config {
     panel: bool,
     /// Whether it hides while it is not used. As the taskbar did, unless it is set.
     autohide: Option<bool>,
+    /// The edge of the screen it is at.
+    edge: Edge,
+    /// Whether it stays there when somebody drags it.
+    locked: bool,
     /// Whether the Windows key opens the menu.
     windows_key: bool,
     /// Whether to look for a newer Turbo Walnut once a day.
@@ -95,6 +102,8 @@ impl Default for Config {
             scale: 1.0,
             panel: true,
             autohide: None,
+            edge: Edge::Bottom,
+            locked: false,
             windows_key: true,
             updates: true,
             widgets: vec![],
@@ -217,10 +226,15 @@ fn main() {
         [skin] if skin.to_lowercase().ends_with(".walnut") => window::add_skin(skin.as_ref()),
         // turbo-walnut --shot SKIN TEXT FILE.png draws the menu into a file, to look at a skin.
         ["--shot", skin, text, file] => window::shot(skin, text, file.as_ref()),
-        ["--shot-panel", skin, file] => window::shot_panel(skin, file.as_ref()),
+        ["--shot-panel", skin, file] => window::shot_panel(skin, file.as_ref(), Edge::Bottom),
+        ["--shot-panel", skin, file, edge] => {
+            let edge = Edge::ALL.into_iter().find(|e| format!("{e:?}").eq_ignore_ascii_case(edge));
+            let edge = edge.ok_or("the edge is bottom, top, left or right".into());
+            edge.and_then(|e| window::shot_panel(skin, file.as_ref(), e))
+        }
         ["--shot-popups", skin, file] => window::shot_popups(skin, file.as_ref()),
         _ => Err(
-            "usage: turbo-walnut [SKIN.walnut | --show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png | --shot-popups SKIN FILE.png]"
+            "usage: turbo-walnut [SKIN.walnut | --show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png [EDGE] | --shot-popups SKIN FILE.png]"
                 .into(),
         ),
     };

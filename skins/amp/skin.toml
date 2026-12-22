@@ -613,3 +613,54 @@ color = "#2cf02c"
 hover = "#2a36b8"
 row = 28
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 100
+margin = [5, 20, 5, 5]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = ["#2c2c42", "#4a4a68", "#34344c"]
+angle = 0
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+bevel = ["$light", "$dark"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [3, 3, -3, 13]
+fill = ["#23233a", "#3f3f66"]
+angle = 0
+
+[[panel.side.element]]
+type = "shape"
+rect = [7, 6, 14, 1.5]
+fill = "$gold"
+
+[[panel.side.element]]
+type = "shape"
+rect = [7, 11, 14, 1.5]
+fill = "$gold"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-21, 6, 14, 1.5]
+fill = "$gold"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-21, 11, 14, 1.5]
+fill = "$gold"
+
+[[panel.side.element]]
+type = "text"
+rect = [20, 3, -20, 13]
+text = "WALNUT"
+size = 9.5
+weight = 700
+align = "center"
+color = "#f2f2ff"

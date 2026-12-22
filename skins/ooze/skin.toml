@@ -674,3 +674,17 @@ color = "$text"
 hover = "#357a12"
 row = 30
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 104
+margin = [5, 6, 5, 8]
+
+[[panel.side.element]]
+type = "shape"
+rect = [1.5, 1.5, -1.5, -1.5]
+fill = ["#62b01c", "#a6e632", "#eaff80"]
+angle = 0
+radius = 26
+stroke = "#0a2404"
+stroke_width = 2.5

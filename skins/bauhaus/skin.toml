@@ -614,3 +614,18 @@ color = "$black"
 hover = "$yellow"
 row = 30
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 116
+margin = [6, 6, 6, 6]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$black"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-3, 0, 3, 0]
+fill = "$red"

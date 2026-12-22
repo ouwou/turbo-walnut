@@ -8,6 +8,8 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 
+use crate::side::Side;
+
 pub const DEFAULT: &str = "cde";
 
 /// Skins that are always there, even without a skins folder.
@@ -144,6 +146,9 @@ pub struct Element {
     #[serde(default)]
     pub block: f32,
     pub peak: Option<String>,
+    /// What is in it goes from the top down.
+    #[serde(skip)]
+    pub column: bool,
 }
 
 fn down() -> f32 {
@@ -219,7 +224,7 @@ impl Element {
     }
 }
 
-/// Takes the place of the taskbar, at the bottom of each screen.
+/// Takes the place of the taskbar, at an edge of each screen.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Panel {
@@ -229,9 +234,16 @@ pub struct Panel {
     pub elements: Vec<Element>,
     /// How tips, previews and the drawer look.
     pub popup: Element,
+    /// How it looks at the left and the right.
+    pub side: Option<Side>,
 }
 
 impl Panel {
+    /// All that is drawn at some time.
+    fn all(&self) -> impl Iterator<Item = &Element> + Clone {
+        self.elements.iter().chain([&self.popup]).chain(self.side.iter().flat_map(|s| &s.elements))
+    }
+
     /// The elements for a panel of a width. An x below 0 counts from the right, and a width of 0
     /// or less ends that far from it.
     pub fn laid_out(&self, width: f32, media: bool) -> Vec<Element> {
@@ -293,7 +305,15 @@ impl Skin {
         if skin.panel.as_ref().is_some_and(|p| !(0.0..=FAR).contains(&p.size[0])) {
             return Err("this panel is too wide".into());
         }
-        let panel = skin.panel.iter().flat_map(|p| p.elements.iter().chain([&p.popup]));
+        if let Some(side) = skin.panel.as_ref().and_then(|p| p.side.as_ref()) {
+            if !(40.0..=400.0).contains(&side.width) {
+                return Err("a panel at the side has to be between 40 and 400 wide".into());
+            }
+            if !side.margin.iter().all(|m| (0.0..=side.width / 4.0).contains(m)) {
+                return Err("the margin of a panel at the side is a quarter of its width at most".into());
+            }
+        }
+        let panel = skin.panel.iter().flat_map(Panel::all);
         if skin.elements.iter().chain(panel.clone()).count() > MOST {
             return Err(format!("there are more than {MOST} elements"));
         }
@@ -403,7 +423,7 @@ pub fn files_of(id: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
         Some(folder) => std::fs::read(folder.join("skin.toml")).map_err(|e| e.to_string())?,
         None => BUILT_IN.iter().find(|b| b.0 == id).map(|b| b.1.into()).unwrap_or_default(),
     };
-    let panel = skin.panel.iter().flat_map(|p| p.elements.iter().chain([&p.popup]));
+    let panel = skin.panel.iter().flat_map(Panel::all);
     let mut names: Vec<&String> = skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()).collect();
     names.sort();
     names.dedup();
@@ -432,6 +452,7 @@ fn changed(folder: &Path) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::side::Edge;
 
     #[test]
     fn built_in_skins_are_fine() {
@@ -486,25 +507,46 @@ mod tests {
         for skin in built_in() {
             let Some(panel) = &skin.panel else { continue };
             for media in [true, false] {
-                let all = panel.laid_out(1600.0, media);
-                let has = |action: &str| all.iter().any(|e| e.action == action);
-                for a in ["menu", "drawer", "calendar", "notifications", "desktop:1", "desktop:4"] {
-                    assert!(has(a), "{}: {a}", skin.name);
+                for edge in Edge::ALL {
+                    let size = if edge.is_side() { [panel.thick(edge), 1000.0] } else { [1600.0, panel.size[1]] };
+                    has_all(&panel.arranged(edge, size, media, 6), media, &skin.name);
                 }
-                for a in ["media:previous", "media:toggle", "media:next", "media:open"] {
-                    assert_eq!(has(a), media, "{}: {a}", skin.name);
-                }
-                for kind in [Kind::Windows, Kind::Pinned, Kind::Tray] {
-                    assert_eq!(all.iter().filter(|e| e.kind == kind).count(), 1, "{}: {kind:?}", skin.name);
-                }
+            }
+        }
+        fn has_all(all: &[Element], media: bool, skin: &str) {
+            let has = |action: &str| all.iter().any(|e| e.action == action);
+            for a in ["menu", "drawer", "calendar", "notifications", "desktop:1", "desktop:4"] {
+                assert!(has(a), "{skin}: {a}");
+            }
+            for a in ["media:previous", "media:toggle", "media:next", "media:open"] {
+                assert_eq!(has(a), media, "{skin}: {a}");
+            }
+            for kind in [Kind::Windows, Kind::Pinned, Kind::Tray] {
+                assert_eq!(all.iter().filter(|e| e.kind == kind).count(), 1, "{skin}: {kind:?}");
             }
         }
     }
 
     #[test]
+    fn panels_of_others_stand_up_too() {
+        let mut text = BUILT_IN.iter().find(|b| b.0 == "cde").unwrap().1.to_string();
+        text.truncate(text.find("[panel.side]").unwrap());
+        let panel = Skin::parse(&text).unwrap().panel.unwrap();
+        let side = panel.arranged(Edge::Left, [panel.thick(Edge::Left), 1000.0], false, 6);
+        assert_eq!(side[0].rect, [0.0, 0.0, panel.thick(Edge::Left), 1000.0]);
+        // At the right, what is at the edge of the screen is there as well.
+        text += "[panel.side]\nwidth = 100\n[[panel.side.element]]\ntype = 'shape'\nrect = [0, -20, 5, 20]";
+        let panel = Skin::parse(&text).unwrap().panel.unwrap();
+        let first = |edge| panel.arranged(edge, [100.0, 1000.0], false, 6)[0].rect;
+        assert_eq!(first(Edge::Left), [0.0, 980.0, 5.0, 20.0]);
+        assert_eq!(first(Edge::Right), [95.0, 980.0, 5.0, 20.0]);
+        assert!(Skin::parse(&text.replace("width = 100", "width = 9")).is_err());
+    }
+
+    #[test]
     fn pictures_of_built_in_skins_are_there() {
         for skin in built_in() {
-            let panel = skin.panel.iter().flat_map(|p| p.elements.iter().chain([&p.popup]));
+            let panel = skin.panel.iter().flat_map(Panel::all);
             for name in skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()) {
                 assert!(skin.file(name).is_some(), "{}: {name}", skin.name);
             }

@@ -807,3 +807,38 @@ color = "$white"
 hover = "#5a5b62"
 row = 30
 icon = 18
+
+# At the left and the right, where the parts are one below the other
+[panel.side]
+width = 118
+margin = [6, 8, 24, 6]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$board"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-6, 0, 2.5, 0]
+fill = "$white"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-22, 0, 3, 0]
+fill = "$red"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-18, 0, 3, 0]
+fill = "$blue"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-14, 0, 3, 0]
+fill = "$green"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-10, 0, 3, 0]
+fill = "$yellow"

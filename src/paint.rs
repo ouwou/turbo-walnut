@@ -1,0 +1,843 @@
+//! Draws a skin with Direct2D into a bitmap with transparency, which is then the window.
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::core::*;
+use windows_numerics::{Matrix3x2, Vector2};
+
+use crate::apps::Picture;
+use crate::audio::BANDS;
+use crate::results::Item;
+use crate::skin::{Align, Color, Element, Fill, Kind, Skin};
+
+/// All that is shown.
+pub struct View<'a> {
+    pub text: &'a str,
+    /// In UTF-16 units.
+    pub caret: u32,
+    /// The part of the text that is selected, in the same units.
+    pub marked: (u32, u32),
+    pub items: &'a [Item],
+    pub selected: usize,
+    pub scroll: usize,
+    /// Where the mouse is, in units of the skin.
+    pub mouse: Option<(f32, f32)>,
+    pub levels: [f32; BANDS],
+    pub peaks: [f32; BANDS],
+    pub now: Now,
+    pub note: &'a str,
+    /// The mouse button is held down.
+    pub pressed: bool,
+    pub menu_open: bool,
+    /// The desktop that is shown, from 1.
+    pub desktop: usize,
+    /// Files of what is pinned.
+    pub pinned: &'a [String],
+    /// Which of them have a window.
+    pub running: &'a [bool],
+    pub tasks: &'a [Task],
+    /// The icons beside the clock, by what the painter knows them by.
+    pub tray: &'a [String],
+    pub drawer_open: bool,
+    /// Of the keyboard, as in "EN".
+    pub language: &'a str,
+    /// A window is being dragged, and can be dropped on a desktop.
+    pub dragging: bool,
+}
+
+impl Default for View<'_> {
+    fn default() -> Self {
+        Self {
+            text: "",
+            caret: 0,
+            marked: (0, 0),
+            items: &[],
+            selected: 0,
+            scroll: 0,
+            mouse: None,
+            levels: [0.0; BANDS],
+            peaks: [0.0; BANDS],
+            now: Now::default(),
+            note: "",
+            pressed: false,
+            menu_open: false,
+            desktop: 1,
+            pinned: &[],
+            running: &[],
+            tasks: &[],
+            tray: &[],
+            drawer_open: false,
+            language: "",
+            dragging: false,
+        }
+    }
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Now {
+    pub hour: u16,
+    pub minute: u16,
+    pub day: u16,
+    pub weekday: &'static str,
+    pub month: &'static str,
+}
+
+/// An open window, as its button in the panel shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Task {
+    pub window: isize,
+    pub title: String,
+    pub icon: String,
+    pub active: bool,
+    pub minimized: bool,
+    /// Wants to be looked at.
+    pub flashing: bool,
+    /// How far, and which kind, as the program said.
+    pub progress: Option<(f32, u32)>,
+    pub badge: Option<String>,
+}
+
+/// Where each of what is pinned, or each window, goes: side by side.
+pub fn slots(e: &Element, count: usize) -> Vec<[f32; 4]> {
+    let [x, y, w, h] = e.rect;
+    let wide = e.row.min(w / count.max(1) as f32);
+    (0..count).map(|i| [x + i as f32 * wide, y, (wide - e.gap).max(0.0), h]).collect()
+}
+
+/// Where the icons of a tray go: in rows, as many as fit.
+pub fn cells(e: &Element, count: usize) -> Vec<[f32; 4]> {
+    let [x, y, w, h] = e.rect;
+    let size = e.row.max(4.0);
+    let (columns, rows) = ((w / size).floor().max(1.0) as usize, (h / size).floor().max(1.0) as usize);
+    let used = count.min(columns * rows);
+    // Few icons are in the middle, not at the top.
+    let top = y + (h - used.div_ceil(columns) as f32 * size) / 2.0;
+    (0..used).map(|i| [x + (i % columns) as f32 * size, top + (i / columns) as f32 * size, size, size]).collect()
+}
+
+pub struct Painter {
+    d2d: ID2D1Factory,
+    dwrite: IDWriteFactory,
+    target: ID2D1DCRenderTarget,
+    dc: HDC,
+    bitmap: HBITMAP,
+    bits: *mut u8,
+    pub width: i32,
+    pub height: i32,
+    /// Icons, by what Windows knows them by. `None` where there is none.
+    icons: HashMap<String, Option<ID2D1Bitmap>>,
+    images: HashMap<String, Option<ID2D1Bitmap>>,
+    scale: f32,
+}
+
+impl Painter {
+    pub fn new() -> Result<Self> {
+        unsafe {
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let dwrite = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let target = d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                pixelFormat: pixel_format(),
+                dpiX: 96.0,
+                dpiY: 96.0,
+                ..Default::default()
+            })?;
+            let dc = CreateCompatibleDC(None);
+            Ok(Self {
+                d2d,
+                dwrite,
+                target,
+                dc,
+                bitmap: HBITMAP::default(),
+                bits: std::ptr::null_mut(),
+                width: 0,
+                height: 0,
+                icons: HashMap::new(),
+                images: HashMap::new(),
+                scale: 1.0,
+            })
+        }
+    }
+
+    pub fn dc(&self) -> HDC {
+        self.dc
+    }
+
+    pub fn resize(&mut self, width: i32, height: i32) -> Result<()> {
+        if (width, height) == (self.width, self.height) {
+            return Ok(());
+        }
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        unsafe {
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(Some(self.dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            SelectObject(self.dc, bitmap.into());
+            if !self.bitmap.is_invalid() {
+                let _ = DeleteObject(self.bitmap.into());
+            }
+            (self.bitmap, self.bits, self.width, self.height) = (bitmap, bits.cast(), width, height);
+        }
+        Ok(())
+    }
+
+    /// Premultiplied BGRA.
+    pub fn pixels(&self) -> &[u8] {
+        let _ = unsafe { GdiFlush() };
+        unsafe { std::slice::from_raw_parts(self.bits, (self.width * self.height * 4) as usize) }
+    }
+
+    pub fn has_icon(&self, of: &str) -> bool {
+        self.icons.contains_key(of)
+    }
+
+    pub fn add_icon(&mut self, of: String, picture: Option<Picture>) {
+        if self.icons.len() > 600 {
+            self.icons.clear();
+        }
+        let bitmap = picture.and_then(|p| self.upload(&p).ok());
+        self.icons.insert(of, bitmap);
+    }
+
+    /// Pictures of the skin before are of no use anymore.
+    pub fn skin_changed(&mut self) {
+        self.images.clear();
+    }
+
+    fn upload(&self, p: &Picture) -> Result<ID2D1Bitmap> {
+        let props = D2D1_BITMAP_PROPERTIES { pixelFormat: pixel_format(), dpiX: 96.0, dpiY: 96.0 };
+        let size = D2D_SIZE_U { width: p.width, height: p.height };
+        unsafe { self.target.CreateBitmap(size, Some(p.pixels.as_ptr().cast()), p.width * 4, &props) }
+    }
+
+    pub fn paint(&mut self, skin: &Skin, elements: &[Element], view: &View, scale: f32) -> Result<()> {
+        self.scale = scale;
+        let names = elements.iter().filter_map(|e| e.image.as_ref());
+        for name in names.filter(|n| !self.images.contains_key(*n)).collect::<Vec<_>>() {
+            let bitmap = read_png(skin, name).and_then(|p| self.upload(&p).ok());
+            self.images.insert(name.clone(), bitmap);
+        }
+        unsafe {
+            let all = RECT { left: 0, top: 0, right: self.width, bottom: self.height };
+            self.target.BindDC(self.dc, &all)?;
+            self.target.BeginDraw();
+            self.target.SetTransform(&Matrix3x2::scale(scale, scale));
+            self.target.Clear(Some(&D2D1_COLOR_F::default()));
+            self.target.SetAntialiasMode(if skin.pixels {
+                D2D1_ANTIALIAS_MODE_ALIASED
+            } else {
+                D2D1_ANTIALIAS_MODE_PER_PRIMITIVE
+            });
+            // ClearType needs to know what is behind it, which is the desktop here.
+            self.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let mut drawn = Ok(());
+            for e in elements {
+                drawn = drawn.and(self.element(skin, e, view));
+            }
+            self.target.EndDraw(None, None)?;
+            drawn
+        }
+    }
+
+    unsafe fn element(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            match e.kind {
+                Kind::Pinned | Kind::Windows => return self.tasks(skin, e, view),
+                Kind::Tray => return self.tray(skin, e, view),
+                _ => {}
+            }
+            let hovered = view.mouse.is_some_and(|(x, y)| e.contains(x, y));
+            let on = match &*e.action {
+                "menu" => view.menu_open,
+                "drawer" => view.drawer_open,
+                a => a.strip_prefix("desktop:").is_some_and(|n| n.parse() == Ok(view.desktop)),
+            };
+            let down = on
+                || hovered && view.pressed && !e.action.is_empty() && !view.dragging
+                || hovered && view.dragging && e.action.starts_with("desktop:");
+            let fill = if on && e.selected.is_some() {
+                e.selected.as_ref()
+            } else if hovered {
+                e.hover.as_ref().or(e.fill.as_ref())
+            } else {
+                e.fill.as_ref()
+            };
+            self.shape(skin, e, fill)?;
+            self.bevel(skin, e, e.rect, down)?;
+            if let Some(Some(bitmap)) = e.image.as_ref().map(|i| self.images.get(i).and_then(Option::as_ref)) {
+                self.image(skin, bitmap, e.rect, e.slice, e.opacity);
+            }
+            match e.kind {
+                Kind::Text | Kind::Button if !e.text.is_empty() => {
+                    let text = e
+                        .text
+                        .replace("{time}", &format!("{:02}:{:02}", view.now.hour, view.now.minute))
+                        .replace("{date}", &format!("{} {} {}", view.now.weekday, view.now.day, view.now.month))
+                        .replace("{day}", &view.now.day.to_string())
+                        .replace("{month}", view.now.month)
+                        .replace("{weekday}", view.now.weekday)
+                        .replace("{language}", view.language)
+                        .replace("{skin}", &skin.name)
+                        .replace("{note}", view.note)
+                        .replace("{count}", &view.items.len().to_string());
+                    let layout = self.layout(skin, e, &text, e.size, e.rect[2], e.rect[3], e.align)?;
+                    let color = e.selected_color.as_deref().filter(|_| on).or(e.color.as_deref());
+                    self.text(&layout, e.rect[0], e.rect[1], self.color(skin, color, e.opacity)?)?;
+                }
+                Kind::Clock => self.clock(skin, e, view)?,
+                Kind::Search => self.search(skin, e, view)?,
+                Kind::List => self.list(skin, e, view)?,
+                Kind::Visualizer => self.visualizer(skin, e, view)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    unsafe fn shape(&self, skin: &Skin, e: &Element, fill: Option<&Fill>) -> Result<()> {
+        unsafe {
+            // The fill of a visualizer is for its bars.
+            let fill = fill.filter(|_| e.kind != Kind::Visualizer);
+            let rect = area(e.rect);
+            let fill = fill.map(|f| self.fill(skin, f, e.rect, e.angle, e.opacity)).transpose()?;
+            let stroke = e.stroke.as_deref().map(|c| self.color(skin, Some(c), e.opacity)).transpose()?;
+            if e.points.len() >= 3 {
+                let shape = self.polygon(e)?;
+                if let Some(b) = &fill {
+                    self.target.FillGeometry(&shape, b, None);
+                }
+                if let Some(b) = &stroke {
+                    self.target.DrawGeometry(&shape, b, e.stroke_width, None);
+                }
+            } else {
+                let round = |r: D2D_RECT_F| D2D1_ROUNDED_RECT { rect: r, radiusX: e.radius, radiusY: e.radius };
+                if let Some(b) = &fill {
+                    if e.radius > 0.0 {
+                        self.target.FillRoundedRectangle(&round(rect), b);
+                    } else {
+                        self.target.FillRectangle(&rect, b);
+                    }
+                }
+                if let Some(b) = &stroke {
+                    // Inside of the rect.
+                    let half = e.stroke_width / 2.0;
+                    let [x, y, w, h] = e.rect;
+                    let inner = area([x + half, y + half, w - half * 2.0, h - half * 2.0]);
+                    if e.radius > 0.0 {
+                        self.target.DrawRoundedRectangle(&round(inner), b, e.stroke_width, None);
+                    } else {
+                        self.target.DrawRectangle(&inner, b, e.stroke_width, None);
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// Edges as if lit from the top left, or from below when `down`.
+    unsafe fn bevel(&self, skin: &Skin, e: &Element, rect: [f32; 4], down: bool) -> Result<()> {
+        let Some([light, dark]) = &e.bevel else { return Ok(()) };
+        let (light, dark) = if down { (dark, light) } else { (light, dark) };
+        let light = self.color(skin, Some(light), e.opacity)?;
+        let dark = self.color(skin, Some(dark), e.opacity)?;
+        // Whole pixels, so that all edges are equally wide.
+        let pixel = 1.0 / self.scale;
+        let snap = |v: f32| (v * self.scale).round() * pixel;
+        let (x, y) = (snap(rect[0]), snap(rect[1]));
+        let (w, h) = (snap(rect[0] + rect[2]) - x, snap(rect[1] + rect[3]) - y);
+        for i in 0..(e.bevel_width * self.scale).round().max(1.0) as u32 {
+            let i = i as f32 * pixel;
+            let (x, y, w, h) = (x + i, y + i, w - i * 2.0, h - i * 2.0);
+            if w <= pixel || h <= pixel {
+                break;
+            }
+            unsafe {
+                self.target.FillRectangle(&area([x, y + h - pixel, w, pixel]), &dark);
+                self.target.FillRectangle(&area([x + w - pixel, y, pixel, h]), &dark);
+                self.target.FillRectangle(&area([x, y, w - pixel, pixel]), &light);
+                self.target.FillRectangle(&area([x, y, pixel, h - pixel]), &light);
+            }
+        }
+        Ok(())
+    }
+
+    unsafe fn clock(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            let [x, y, w, h] = e.rect;
+            let (mx, my, r) = (x + w / 2.0, y + h / 2.0, w.min(h) / 2.0);
+            let color = self.color(skin, e.color.as_deref(), e.opacity)?;
+            let ticks = self.color(skin, e.dim.as_deref().or(e.color.as_deref()), e.opacity)?;
+            let at = |turn: f32, far: f32| {
+                let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+                Vector2 { X: mx + sin * far * r, Y: my - cos * far * r }
+            };
+            let before = self.target.GetAntialiasMode();
+            self.target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            for i in 0..12 {
+                let from = if i % 3 == 0 { 0.7 } else { 0.8 };
+                self.target.DrawLine(at(i as f32 / 12.0, from), at(i as f32 / 12.0, 0.9), &ticks, 1.0, None);
+            }
+            let minute = view.now.minute as f32 / 60.0;
+            let hour = ((view.now.hour % 12) as f32 + minute) / 12.0;
+            self.target.DrawLine(at(hour, -0.1), at(hour, 0.48), &color, 2.4, None);
+            self.target.DrawLine(at(minute, -0.1), at(minute, 0.74), &color, 1.5, None);
+            self.target.SetAntialiasMode(before);
+            Ok(())
+        }
+    }
+
+    unsafe fn tasks(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            let windows = e.kind == Kind::Windows;
+            let count = if windows { view.tasks.len() } else { view.pinned.len() };
+            for (n, rect) in slots(e, count).into_iter().enumerate() {
+                let [x, y, w, h] = rect;
+                let task = view.tasks.get(n).filter(|_| windows);
+                let hovered = view.mouse.is_some_and(|(mx, my)| mx >= x && mx < x + w && my >= y && my < y + h);
+                let active = task.is_some_and(|t| t.active);
+                let fill = match task {
+                    Some(t) if t.active => e.selected.as_ref().or(e.fill.as_ref()),
+                    Some(t) if t.flashing && e.mark.is_some() => None,
+                    _ if hovered => e.hover.as_ref().or(e.fill.as_ref()),
+                    _ => e.fill.as_ref(),
+                };
+                let shape = D2D1_ROUNDED_RECT { rect: area(rect), radiusX: e.radius, radiusY: e.radius };
+                let brush = match fill {
+                    Some(f) => Some(self.fill(skin, f, rect, e.angle, e.opacity)?),
+                    None => e.mark.as_deref().map(|m| self.color(skin, Some(m), 1.0)?.cast()).transpose()?,
+                };
+                if let Some(brush) = brush {
+                    self.target.FillRoundedRectangle(&shape, &brush);
+                }
+                self.bevel(skin, e, rect, active || hovered && view.pressed)?;
+                let icon = e.icon.min(w - 4.0).max(0.0);
+                let left = if task.is_some() { x + 7.0f32.min((w - icon) / 2.0) } else { x + (w - icon) / 2.0 };
+                let of = task.map_or_else(|| &view.pinned[n], |t| &t.icon);
+                if let Some(Some(bitmap)) = self.icons.get(of) {
+                    let at = area([left, y + (h - icon) / 2.0, icon, icon]);
+                    let faint = if task.is_some_and(|t| t.minimized) { 0.55 } else { 1.0 };
+                    let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
+                    self.target.DrawBitmap(bitmap, Some(&at), faint, mode, None);
+                }
+                if task.is_none() && view.running.get(n) == Some(&true) {
+                    let line = self.color(skin, e.dim.as_deref().or(e.color.as_deref()), 1.0)?;
+                    self.target.FillRectangle(&area([x + w / 2.0 - 7.0, y + h - 5.0, 14.0, 2.0]), &line);
+                }
+                if let Some(Some(bitmap)) = task.and_then(|t| t.badge.as_ref()).and_then(|b| self.icons.get(b)) {
+                    let size = icon * 0.62;
+                    let at = area([left + icon - size * 0.7, y + (h + icon) / 2.0 - size * 0.85, size, size]);
+                    let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
+                    self.target.DrawBitmap(bitmap, Some(&at), 1.0, mode, None);
+                }
+                if let Some((far, kind)) = task.and_then(|t| t.progress) {
+                    // Failed, paused, or on its way.
+                    let color = match kind {
+                        4 => "#c03030",
+                        8 => "#d0a020",
+                        _ => "#3c9a50",
+                    };
+                    let far = if kind == 1 { 1.0 } else { far.clamp(0.0, 1.0) };
+                    let faint = if kind == 1 { 0.45 } else { 1.0 };
+                    let brush = self.color(skin, Some(color), faint)?;
+                    self.target.FillRectangle(&area([x + 2.0, y + h - 5.0, (w - 4.0) * far, 3.0]), &brush);
+                }
+                let (from, room) = (left + icon + 6.0, x + w - left - icon - 13.0);
+                if let Some(task) = task.filter(|_| room > 12.0) {
+                    let layout = self.layout(skin, e, &task.title, e.size, room, h, Align::Left)?;
+                    let color = match task {
+                        t if t.active => e.selected_color.as_deref().or(e.color.as_deref()),
+                        t if t.minimized => e.dim.as_deref().or(e.color.as_deref()),
+                        _ => e.color.as_deref(),
+                    };
+                    self.text(&layout, from, y, self.color(skin, color, 1.0)?)?;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    unsafe fn tray(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            for (key, cell) in view.tray.iter().zip(cells(e, view.tray.len())) {
+                let [x, y, w, h] = cell;
+                let hovered = view.mouse.is_some_and(|(mx, my)| mx >= x && mx < x + w && my >= y && my < y + h);
+                if let Some(f) = e.hover.as_ref().filter(|_| hovered) {
+                    self.target.FillRectangle(&area(cell), &self.fill(skin, f, cell, e.angle, 1.0)?);
+                    self.bevel(skin, e, cell, view.pressed)?;
+                }
+                if let Some(Some(bitmap)) = self.icons.get(key) {
+                    let at = area([x + (w - e.icon) / 2.0, y + (h - e.icon) / 2.0, e.icon, e.icon]);
+                    let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
+                    self.target.DrawBitmap(bitmap, Some(&at), 1.0, mode, None);
+                }
+            }
+            Ok(())
+        }
+    }
+
+    unsafe fn polygon(&self, e: &Element) -> Result<ID2D1PathGeometry> {
+        unsafe {
+            let at = |p: [f32; 2]| Vector2 { X: e.rect[0] + p[0], Y: e.rect[1] + p[1] };
+            let middle = |a: Vector2, b: Vector2| Vector2 { X: (a.X + b.X) / 2.0, Y: (a.Y + b.Y) / 2.0 };
+            let points: Vec<Vector2> = e.points.iter().map(|&p| at(p)).collect();
+            let shape = self.d2d.CreatePathGeometry()?;
+            let sink = shape.Open()?;
+            if e.smooth {
+                // From the middle of each side to that of the next, bent towards the corner.
+                let n = points.len();
+                sink.BeginFigure(middle(points[n - 1], points[0]), D2D1_FIGURE_BEGIN_FILLED);
+                for i in 0..n {
+                    sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
+                        point1: points[i],
+                        point2: middle(points[i], points[(i + 1) % n]),
+                    });
+                }
+            } else {
+                sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_FILLED);
+                sink.AddLines(&points[1..]);
+            }
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close()?;
+            Ok(shape)
+        }
+    }
+
+    unsafe fn image(&self, skin: &Skin, bitmap: &ID2D1Bitmap, rect: [f32; 4], slice: Option<[f32; 4]>, opacity: f32) {
+        let mode = if skin.pixels {
+            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR
+        } else {
+            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR
+        };
+        let draw = |to: D2D_RECT_F, from: Option<D2D_RECT_F>| unsafe {
+            self.target.DrawBitmap(bitmap, Some(&to), opacity, mode, from.as_ref().map(|f| f as *const _));
+        };
+        let Some([l, t, r, b]) = slice else { return draw(area(rect), None) };
+        let size = unsafe { bitmap.GetSize() };
+        let [x, y, w, h] = rect;
+        let (to_x, to_y) = ([x, x + l, x + w - r, x + w], [y, y + t, y + h - b, y + h]);
+        let (from_x, from_y) = ([0.0, l, size.width - r, size.width], [0.0, t, size.height - b, size.height]);
+        let part = |xs: &[f32; 4], ys: &[f32; 4], i: usize, j: usize| D2D_RECT_F {
+            left: xs[i],
+            top: ys[j],
+            right: xs[i + 1],
+            bottom: ys[j + 1],
+        };
+        for (i, j) in (0..9).map(|n| (n % 3, n / 3)) {
+            draw(part(&to_x, &to_y, i, j), Some(part(&from_x, &from_y, i, j)));
+        }
+    }
+
+    unsafe fn search(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            let [x, y, w, h] = e.rect;
+            let color = self.color(skin, e.color.as_deref(), 1.0)?;
+            if view.text.is_empty() {
+                let hint = self.layout(skin, e, &e.text, e.size, w, h, Align::Left)?;
+                self.text(&hint, x + 2.0, y, self.color(skin, e.dim.as_deref().or(e.color.as_deref()), 1.0)?)?;
+            }
+            let layout = self.layout(skin, e, view.text, e.size, 100_000.0, h, Align::Left)?;
+            let left_of = |at: u32| -> Result<f32> {
+                let (mut x, mut y) = (0.0, 0.0);
+                let mut about = DWRITE_HIT_TEST_METRICS::default();
+                layout.HitTestTextPosition(at, false, &mut x, &mut y, &mut about)?;
+                Ok(x)
+            };
+            let cx = left_of(view.caret)?;
+            let shift = (cx - w + 4.0).max(0.0);
+            self.target.PushAxisAlignedClip(&area(e.rect), D2D1_ANTIALIAS_MODE_ALIASED);
+            let tall = (e.size * 1.35).min(h);
+            if view.marked.0 < view.marked.1 {
+                let (from, to) = (left_of(view.marked.0)?, left_of(view.marked.1)?);
+                let behind = self.color(skin, e.color.as_deref(), 0.28)?;
+                self.target.FillRectangle(&area([x + from - shift, y + (h - tall) / 2.0, to - from, tall]), &behind);
+            }
+            if !view.text.is_empty() {
+                self.text(&layout, x - shift, y, color.clone())?;
+            }
+            self.target.FillRectangle(&area([x + cx - shift, y + (h - tall) / 2.0, 1.5, tall]), &color);
+            self.target.PopAxisAlignedClip();
+            Ok(())
+        }
+    }
+
+    /// Where in a text the mouse is, in UTF-16 units. `caret` is where it is now.
+    pub fn text_at(&self, skin: &Skin, e: &Element, text: &str, caret: u32, mouse: f32) -> Result<u32> {
+        unsafe {
+            let [x, _, w, h] = e.rect;
+            let layout = self.layout(skin, e, text, e.size, 100_000.0, h, Align::Left)?;
+            let (mut cx, mut cy) = (0.0, 0.0);
+            let mut about = DWRITE_HIT_TEST_METRICS::default();
+            layout.HitTestTextPosition(caret, false, &mut cx, &mut cy, &mut about)?;
+            let shift = (cx - w + 4.0).max(0.0);
+            let (mut behind, mut inside) = (BOOL(0), BOOL(0));
+            layout.HitTestPoint(mouse - x + shift, h / 2.0, &mut behind, &mut inside, &mut about)?;
+            Ok(about.textPosition + if behind.as_bool() { about.length } else { 0 })
+        }
+    }
+
+    unsafe fn list(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            let [x, y, w, _] = e.rect;
+            let normal = self.color(skin, e.color.as_deref(), 1.0)?;
+            let chosen = self.color(skin, e.selected_color.as_deref().or(e.color.as_deref()), 1.0)?;
+            let dim = self.color(skin, e.dim.as_deref().or(e.color.as_deref()), 1.0)?;
+            let mark = e.mark.as_deref().map(|m| self.color(skin, Some(m), 1.0)).transpose()?;
+            self.target.PushAxisAlignedClip(&area(e.rect), D2D1_ANTIALIAS_MODE_ALIASED);
+            for (n, item) in view.items.iter().enumerate().skip(view.scroll).take(e.rows()) {
+                let top = y + (n - view.scroll) as f32 * e.row;
+                let row = [x, top, w, e.row];
+                let selected = n == view.selected;
+                let hovered = view.mouse.is_some_and(|(mx, my)| mx >= x && mx < x + w && my >= top && my < top + e.row);
+                let fill = if selected { e.selected.as_ref() } else { e.hover.as_ref().filter(|_| hovered) };
+                if let Some(f) = fill {
+                    let brush = self.fill(skin, f, row, e.angle, 1.0)?;
+                    let shape = D2D1_ROUNDED_RECT { rect: area(row), radiusX: e.radius, radiusY: e.radius };
+                    self.target.FillRoundedRectangle(&shape, &brush);
+                }
+                let color = if selected { &chosen } else { &normal };
+                let mut left = x + 6.0;
+                if e.icon > 0.0 {
+                    let at = [left, top + (e.row - e.icon) / 2.0, e.icon, e.icon];
+                    match item.icon().map(|i| self.icons.get(&i)) {
+                        Some(Some(Some(bitmap))) => self.target.DrawBitmap(
+                            bitmap,
+                            Some(&area(at)),
+                            1.0,
+                            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                            None,
+                        ),
+                        // Still being read.
+                        Some(None) => {}
+                        _ => {
+                            let font = Some("Segoe MDL2 Assets");
+                            let symbol =
+                                self.layout_in(font, 400, item.symbol(), e.icon * 0.7, e.icon, e.icon, Align::Center)?;
+                            self.text(&symbol, at[0], at[1], color.clone())?;
+                        }
+                    }
+                    left += e.icon + 8.0;
+                }
+                let width = (x + w - left - 6.0).max(1.0);
+                let small = e.size * 0.82;
+                // Two lines where there is room, or else the second at the right.
+                let two = e.row >= e.size * 2.5;
+                let has_about = !item.about.is_empty();
+                let title_high = if two && has_about { e.row * 0.56 } else { e.row };
+                let title_wide = if !two && has_about { width * 0.66 } else { width };
+                let title = self.layout(skin, e, &item.title, e.size, title_wide, title_high, Align::Left)?;
+                if let Some(mark) = mark.as_ref().filter(|_| !selected) {
+                    for m in &item.marks {
+                        let units = |text: &str| text.encode_utf16().count() as u32;
+                        let range = DWRITE_TEXT_RANGE {
+                            startPosition: units(&item.title[..m.start]),
+                            length: units(&item.title[m.clone()]),
+                        };
+                        title.SetDrawingEffect(mark, range)?;
+                    }
+                }
+                self.text(&title, left, top + if two && has_about { 2.0 } else { 0.0 }, color.clone())?;
+                if has_about {
+                    let brush = if selected { chosen.clone() } else { dim.clone() };
+                    if two {
+                        let about = self.layout(skin, e, &item.about, small, width, e.row * 0.4, Align::Left)?;
+                        self.text(&about, left, top + e.row * 0.52, brush)?;
+                    } else {
+                        let about = self.layout(skin, e, &item.about, small, width * 0.32, e.row, Align::Right)?;
+                        self.text(&about, left + width * 0.68, top, brush)?;
+                    }
+                }
+            }
+            self.target.PopAxisAlignedClip();
+            Ok(())
+        }
+    }
+
+    unsafe fn visualizer(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+        unsafe {
+            let [x, y, w, h] = e.rect;
+            let default = Fill::One("#ffffff".into());
+            let brush = self.fill(skin, e.fill.as_ref().unwrap_or(&default), e.rect, e.angle, e.opacity)?;
+            let peak = e.peak.as_deref().map(|p| self.color(skin, Some(p), e.opacity)).transpose()?;
+            let bars = e.bars.clamp(1, BANDS);
+            let step = w / bars as f32;
+            let of = |levels: &[f32; BANDS], bar: usize| {
+                let (first, last) = (bar * BANDS / bars, ((bar + 1) * BANDS / bars).max(bar * BANDS / bars + 1));
+                levels[first..last].iter().copied().fold(0.0, f32::max)
+            };
+            for bar in 0..bars {
+                let (left, wide) = (x + bar as f32 * step, (step - e.gap).max(1.0));
+                let high = of(&view.levels, bar) * h;
+                if e.block > 0.0 {
+                    let blocks = (high / e.block).round() as usize;
+                    for n in 0..blocks {
+                        let bottom = y + h - n as f32 * e.block;
+                        self.target.FillRectangle(&area([left, bottom - e.block + 1.0, wide, e.block - 1.0]), &brush);
+                    }
+                } else if high > 0.5 {
+                    let round = e.radius.min(wide / 2.0);
+                    let bar = D2D1_ROUNDED_RECT {
+                        rect: area([left, y + h - high, wide, high]),
+                        radiusX: round,
+                        radiusY: round,
+                    };
+                    self.target.FillRoundedRectangle(&bar, &brush);
+                }
+                if let Some(peak) = &peak {
+                    let top = of(&view.peaks, bar) * (h - 1.0);
+                    if top > 1.0 {
+                        self.target.FillRectangle(&area([left, y + h - top - 1.0, wide, 1.0]), peak);
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    fn color(&self, skin: &Skin, text: Option<&str>, opacity: f32) -> Result<ID2D1SolidColorBrush> {
+        let c = text.and_then(|t| skin.color(t)).unwrap_or(Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 });
+        unsafe { self.target.CreateSolidColorBrush(&D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * opacity }, None) }
+    }
+
+    fn fill(&self, skin: &Skin, fill: &Fill, rect: [f32; 4], angle: f32, opacity: f32) -> Result<ID2D1Brush> {
+        let colors = match fill {
+            Fill::One(c) => return self.color(skin, Some(c), opacity)?.cast(),
+            Fill::Many(colors) => colors,
+        };
+        let stops: Vec<D2D1_GRADIENT_STOP> = colors
+            .iter()
+            .filter_map(|c| skin.color(c))
+            .enumerate()
+            .map(|(i, c)| D2D1_GRADIENT_STOP {
+                position: i as f32 / (colors.len() - 1).max(1) as f32,
+                color: D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a * opacity },
+            })
+            .collect();
+        let [x, y, w, h] = rect;
+        let (sin, cos) = angle.to_radians().sin_cos();
+        // Just long enough to reach the corners.
+        let half = (w * cos.abs() + h * sin.abs()) / 2.0;
+        let (mx, my) = (x + w / 2.0, y + h / 2.0);
+        let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: Vector2 { X: mx - cos * half, Y: my - sin * half },
+            endPoint: Vector2 { X: mx + cos * half, Y: my + sin * half },
+        };
+        unsafe {
+            let stops = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            self.target.CreateLinearGradientBrush(&line, None, &stops)?.cast()
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout(
+        &self,
+        skin: &Skin,
+        e: &Element,
+        text: &str,
+        size: f32,
+        w: f32,
+        h: f32,
+        align: Align,
+    ) -> Result<IDWriteTextLayout> {
+        self.layout_in(e.font.as_deref().or(skin.font.as_deref()), e.weight, text, size, w, h, align)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_in(
+        &self,
+        font: Option<&str>,
+        weight: i32,
+        text: &str,
+        size: f32,
+        w: f32,
+        h: f32,
+        align: Align,
+    ) -> Result<IDWriteTextLayout> {
+        unsafe {
+            let format = self.dwrite.CreateTextFormat(
+                &HSTRING::from(font.unwrap_or("Segoe UI")),
+                None,
+                DWRITE_FONT_WEIGHT(weight.clamp(1, 999)),
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size.clamp(1.0, 500.0),
+                w!(""),
+            )?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            format.SetTextAlignment(match align {
+                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            })?;
+            let dots = self.dwrite.CreateEllipsisTrimmingSign(&format)?;
+            let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
+            format.SetTrimming(&trim, &dots)?;
+            let text: Vec<u16> = text.encode_utf16().collect();
+            self.dwrite.CreateTextLayout(&text, &format, w.max(1.0), h.max(1.0))
+        }
+    }
+
+    /// How wide a text is.
+    pub fn measure(&self, skin: &Skin, e: &Element, text: &str) -> f32 {
+        let mut size = DWRITE_TEXT_METRICS::default();
+        let layout = self.layout(skin, e, text, e.size, 100_000.0, 100.0, Align::Left);
+        let _ = layout.and_then(|l| unsafe { l.GetMetrics(&mut size) });
+        size.width
+    }
+
+    fn text(&self, layout: &IDWriteTextLayout, x: f32, y: f32, brush: ID2D1SolidColorBrush) -> Result<()> {
+        unsafe { self.target.DrawTextLayout(Vector2 { X: x, Y: y }, layout, &brush, D2D1_DRAW_TEXT_OPTIONS_CLIP) };
+        Ok(())
+    }
+}
+
+impl Drop for Painter {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteDC(self.dc);
+            if !self.bitmap.is_invalid() {
+                let _ = DeleteObject(self.bitmap.into());
+            }
+        }
+    }
+}
+
+fn pixel_format() -> D2D1_PIXEL_FORMAT {
+    D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }
+}
+
+fn area([x, y, w, h]: [f32; 4]) -> D2D_RECT_F {
+    D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
+}
+
+/// Only from the folder of the skin itself.
+fn read_png(skin: &Skin, name: &str) -> Option<Picture> {
+    if name.contains("..") || name.contains(':') || name.starts_with(['/', '\\']) {
+        return None;
+    }
+    let file = std::fs::File::open(skin.folder.as_ref()?.join(name)).ok()?;
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    let mut data = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut data).ok()?;
+    let data = &data[..info.buffer_size()];
+    let one = |r: u8, g: u8, b: u8, a: u8| [b, g, r].map(|c| (c as u16 * a as u16 / 255) as u8).into_iter().chain([a]);
+    let pixels = match info.color_type {
+        png::ColorType::Rgba => data.chunks_exact(4).flat_map(|p| one(p[0], p[1], p[2], p[3])).collect(),
+        png::ColorType::GrayscaleAlpha => data.chunks_exact(2).flat_map(|p| one(p[0], p[0], p[0], p[1])).collect(),
+        _ => return None,
+    };
+    Some(Picture { width: info.width, height: info.height, pixels })
+}

@@ -1,0 +1,126 @@
+# Something that crawled out of a media player in 2001.
+name = "Ooze"
+author = "whip"
+size = [440, 560]
+font = "Trebuchet MS"
+
+[colors]
+slime = "#b6ff2e"
+deep = "#0c2a08"
+text = "#eaffd0"
+dim = "#8fc46a"
+
+# Body
+[[element]]
+type = "shape"
+rect = [0, 0, 440, 560]
+smooth = true
+points = [[60, 40], [150, 0], [250, 60], [360, 0], [440, 80], [410, 200], [440, 330], [420, 470], [330, 560], [230, 520], [110, 560], [0, 490], [30, 350], [0, 220], [10, 90]]
+fill = ["#e6ff70", "#7ed321", "#2f7d0a", "#17500a"]
+angle = 70
+stroke = "#0a2404"
+stroke_width = 3
+# Shine
+[[element]]
+type = "shape"
+rect = [40, 30, 170, 60]
+smooth = true
+points = [[0, 50], [30, 8], [100, 0], [170, 24], [110, 26], [40, 44]]
+fill = ["#ffffffd0", "#ffffff10"]
+# Eyes
+[[element]]
+type = "shape"
+rect = [300, 24, 54, 54]
+radius = 27
+fill = ["#ffffff", "#cfe8b0"]
+stroke = "#0a2404"
+stroke_width = 2
+[[element]]
+type = "button"
+rect = [318, 40, 24, 24]
+radius = 12
+fill = "#101010"
+hover = "#d01040"
+action = "next-skin"
+[[element]]
+type = "shape"
+rect = [322, 44, 8, 8]
+radius = 4
+fill = "#ffffff"
+[[element]]
+type = "shape"
+rect = [362, 48, 38, 38]
+radius = 19
+fill = ["#ffffff", "#cfe8b0"]
+stroke = "#0a2404"
+stroke_width = 2
+[[element]]
+type = "button"
+rect = [374, 59, 17, 17]
+radius = 9
+fill = "#101010"
+hover = "#d01040"
+action = "close"
+
+[[element]]
+type = "text"
+rect = [66, 58, 170, 40]
+text = "{time}"
+size = 30
+weight = 700
+color = "$deep"
+
+# Search
+[[element]]
+type = "shape"
+rect = [48, 104, 338, 42]
+radius = 21
+fill = ["#071804", "#0f3008"]
+stroke = "#e6ff70"
+stroke_width = 2
+[[element]]
+type = "search"
+rect = [68, 105, 298, 40]
+text = "feed me letters"
+size = 16
+color = "$slime"
+dim = "$dim"
+
+# Belly
+[[element]]
+type = "shape"
+rect = [48, 158, 338, 304]
+radius = 28
+fill = ["#061503e8", "#0d2a07e8"]
+stroke = "#b6ff2e70"
+stroke_width = 2
+[[element]]
+type = "list"
+rect = [60, 172, 314, 276]
+row = 46
+icon = 28
+size = 14
+radius = 14
+color = "$text"
+dim = "$dim"
+mark = "$slime"
+selected = ["#d8ff5a", "#7ed321"]
+selected_color = "#0a2404"
+hover = "#b6ff2e20"
+
+# Gurgling
+[[element]]
+type = "visualizer"
+rect = [66, 474, 300, 38]
+fill = ["#f4ffb0", "$slime"]
+bars = 24
+gap = 5
+radius = 5
+[[element]]
+type = "text"
+rect = [66, 476, 300, 30]
+text = "{note}"
+size = 12
+weight = 700
+color = "$deep"
+align = "center"

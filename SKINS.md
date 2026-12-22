@@ -1,0 +1,87 @@
+# Making a skin
+
+A skin is a folder with a `skin.toml` in it, and PNG files if you want them. Put it into
+`%APPDATA%\whip\skins\` (type "open skins folder" into whip). The folder's name is what you type
+after "skin" to pick it. While the menu is open, a skin is read again whenever you save it. If
+there is a mistake in it, the last good version stays and `{note}` says what is wrong.
+
+To look at a skin without opening the menu: `whip --shot NAME "some text" out.png`
+
+```toml
+name = "Mine"
+size = [300, 400]          # everything is in these units, and scales with the screen
+pixels = false             # true: hard edges, for pixel art
+font = "Segoe UI"
+
+[colors]
+pink = "#ff4fa3"           # used as "$pink"
+
+[[element]]                # drawn in order, later ones on top
+type = "shape"
+rect = [0, 0, 300, 400]    # x, y, width, height
+radius = 20
+fill = ["#201030", "$pink"]
+
+[[element]]
+type = "search"
+rect = [20, 20, 260, 30]
+
+[[element]]
+type = "list"
+rect = [20, 60, 260, 320]
+```
+
+Whatever no element covers is not part of the window, so it can have any shape.
+`search` and `list` are the only elements a skin has to have.
+
+| For | Keys |
+|---|---|
+| all | `rect`, `fill`, `hover` (fill under the mouse), `angle` (of gradients; 90 is down), `stroke`, `stroke_width`, `radius`, `bevel = [light, dark]`, `bevel_width`, `opacity` |
+| any shape | `points = [[x, y], ...]` relative to the rect; `smooth = true` makes a blob of it |
+| pictures | `image = "file.png"`, `slice = [left, top, right, bottom]` for edges that do not stretch |
+| text | `text`, `font`, `size`, `weight` (400, 700...), `color`, `align` |
+| `list` | `row` (height; from 2.5 times `size` on, there are two lines), `icon`, `selected`, `selected_color`, `dim`, `mark` |
+| `clock` | `color` of the hands, `dim` of the ticks |
+| `visualizer` | `fill`, `bars` (up to 64), `gap`, `block` (height of LED blocks), `peak` |
+
+Types are `shape`, `image`, `text`, `button`, `search`, `list`, `clock` and `visualizer`, and in the
+panel also `windows`, `pinned` and `tray`.
+
+- Texts can have `{time}`, `{date}`, `{day}`, `{month}`, `{skin}`, `{count}` and `{note}` in them.
+- Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. A list of colors is a gradient.
+- `action` of a button is `close`, `next-skin`, or `type:` and what to type, as in `type:shut down`.
+- Dragging anything that is not a button, the search box or the list moves the window.
+
+## The panel
+
+With a `[panel]`, a skin takes the place of the taskbar too. Without one, the taskbar stays.
+
+```toml
+[panel]
+size = [944, 82]           # a width of 0 is that of the screen
+
+[[panel.element]]
+type = "windows"
+rect = [19, 6, -19, 21]    # x below 0 counts from the right; a width of 0 or less ends that far from it
+row = 182                  # the most a window takes
+icon = 16
+fill = "$gray"
+
+[panel.popup]              # how tips, previews and the drawer look
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$deep"
+color = "$paper"
+row = 28                   # the size of a cell in the drawer
+icon = 18
+```
+
+- `windows` are the open ones: `selected` is the active one, `dim` a minimized one, and `mark` one
+  that wants attention. `pinned` is what is pinned to the taskbar.
+- `tray` has the icons of running programs, in cells of the size `row`, in as many rows as fit.
+- `action` can also be `menu`, `drawer` (the other icons), `calendar`, `notifications`, `language`,
+  or `desktop:1` and so on. The button of the desktop that is shown gets `selected` and
+  `selected_color`, and windows can be dropped on it.
+- Texts can also have `{language}` and `{weekday}` in them.
+
+`whip --shot-panel NAME out.png` draws it into a file.

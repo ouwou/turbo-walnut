@@ -1,0 +1,702 @@
+# After the Common Desktop Environment: Motif edges, a rose frame around the active window, and
+# a front panel with a clock, a calendar and workspaces over the taskbar.
+name = "CDE"
+author = "whip"
+size = [430, 540]
+pixels = true
+font = "Arial"
+
+[colors]
+gray = "#aeb2c3"
+light = "#dcdee5"
+dark = "#5d6069"
+rose = "#b24d7a"
+roselight = "#e0a3bd"
+rosedark = "#5e2540"
+paper = "#fff7e9"
+slate = "#638494"
+deep = "#3f5866"
+logo = "#7d1838"
+ink = "#000000"
+
+
+# Frame and title bar
+
+[[element]]
+type = "shape"
+rect = [0, 0, 430, 540]
+fill = "$rose"
+bevel = ["$roselight", "$rosedark"]
+bevel_width = 2
+
+[[element]]
+type = "shape"
+rect = [5, 5, 420, 530]
+bevel = ["$rosedark", "$roselight"]
+
+[[element]]
+type = "button"
+rect = [6, 6, 22, 22]
+fill = "$rose"
+hover = "#c4648e"
+bevel = ["$roselight", "$rosedark"]
+bevel_width = 2
+action = "close"
+
+[[element]]
+type = "shape"
+rect = [12, 15, 10, 4]
+fill = "$rose"
+bevel = ["$roselight", "$rosedark"]
+
+[[element]]
+type = "text"
+rect = [28, 6, 352, 22]
+fill = "$rose"
+bevel = ["$roselight", "$rosedark"]
+bevel_width = 2
+text = "Application Manager"
+color = "#ffffff"
+size = 13
+weight = 700
+align = "center"
+
+[[element]]
+type = "button"
+rect = [380, 6, 44, 22]
+fill = "$rose"
+hover = "#c4648e"
+bevel = ["$roselight", "$rosedark"]
+bevel_width = 2
+action = "next-skin"
+text = "Skin"
+color = "#ffffff"
+size = 11
+weight = 700
+align = "center"
+
+# Menu bar
+
+[[element]]
+type = "shape"
+rect = [6, 28, 418, 506]
+fill = "$gray"
+
+[[element]]
+type = "shape"
+rect = [6, 28, 418, 28]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+bevel_width = 2
+
+[[element]]
+type = "button"
+rect = [10, 31, 52, 22]
+text = "Skins"
+size = 12
+color = "$ink"
+align = "center"
+action = "type:skin"
+hover = "#c3c6d3"
+
+[[element]]
+type = "button"
+rect = [62, 31, 48, 22]
+text = "Lock"
+size = 12
+color = "$ink"
+align = "center"
+action = "type:lock"
+hover = "#c3c6d3"
+
+[[element]]
+type = "button"
+rect = [110, 31, 62, 22]
+text = "Restart"
+size = 12
+color = "$ink"
+align = "center"
+action = "type:restart"
+hover = "#c3c6d3"
+
+[[element]]
+type = "button"
+rect = [172, 31, 78, 22]
+text = "Shut down"
+size = 12
+color = "$ink"
+align = "center"
+action = "type:shut down"
+hover = "#c3c6d3"
+
+[[element]]
+type = "text"
+rect = [350, 33, 17, 17]
+text = "w"
+fill = "$logo"
+color = "#ffffff"
+size = 12
+weight = 700
+align = "center"
+
+[[element]]
+type = "text"
+rect = [368, 33, 17, 17]
+text = "h"
+fill = "$logo"
+color = "#ffffff"
+size = 12
+weight = 700
+align = "center"
+
+[[element]]
+type = "text"
+rect = [386, 33, 17, 17]
+text = "i"
+fill = "$logo"
+color = "#ffffff"
+size = 12
+weight = 700
+align = "center"
+
+[[element]]
+type = "text"
+rect = [404, 33, 17, 17]
+text = "p"
+fill = "$logo"
+color = "#ffffff"
+size = 12
+weight = 700
+align = "center"
+
+# Search
+
+[[element]]
+type = "text"
+rect = [16, 64, 40, 26]
+text = "Find:"
+size = 13
+weight = 700
+color = "$ink"
+
+[[element]]
+type = "shape"
+rect = [58, 64, 356, 26]
+fill = "$paper"
+bevel = ["$dark", "$light"]
+bevel_width = 2
+
+[[element]]
+type = "search"
+rect = [65, 65, 342, 24]
+text = "an app, a file, or 12 * 7"
+size = 13
+color = "$ink"
+dim = "#8c8577"
+
+# Applications
+
+[[element]]
+type = "shape"
+rect = [14, 100, 402, 392]
+fill = "#9ba1b5"
+bevel = ["$dark", "$light"]
+bevel_width = 2
+
+[[element]]
+type = "list"
+rect = [17, 104, 396, 384]
+row = 32
+icon = 22
+size = 13
+color = "$ink"
+dim = "#3c404c"
+mark = "#7d1838"
+selected = "$deep"
+selected_color = "#ffffff"
+hover = "#acb1c2"
+
+# Status
+
+[[element]]
+type = "shape"
+rect = [14, 500, 402, 26]
+fill = "$gray"
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "text"
+rect = [22, 500, 200, 26]
+text = "{count} items   {note}"
+size = 12
+color = "$ink"
+
+[[element]]
+type = "text"
+rect = [258, 500, 150, 26]
+text = "{date}   {time}"
+size = 12
+color = "$ink"
+align = "right"
+
+[panel]
+size = [944, 82]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 944, 82]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+bevel_width = 2
+
+# Grips at both ends
+
+[[panel.element]]
+type = "shape"
+rect = [3, 3, 12, 76]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 8, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 14, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 20, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 26, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 32, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 38, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 44, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 50, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 56, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 62, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [6, 68, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [929, 3, 12, 76]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 8, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 14, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 20, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 26, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 32, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 38, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 44, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 50, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 56, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 62, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [932, 68, 6, 3]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+# Open windows
+
+[[panel.element]]
+type = "shape"
+rect = [17, 4, 910, 25]
+fill = "#9ba1b5"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+type = "windows"
+rect = [19, 6, 906, 21]
+row = 182
+gap = 2
+icon = 16
+size = 11.5
+color = "$ink"
+dim = "#565a66"
+fill = "$gray"
+hover = "#bfc3d0"
+selected = "#dcdee5"
+mark = "#e0a3bd"
+bevel = ["$light", "$dark"]
+
+# Start
+
+[[panel.element]]
+type = "button"
+rect = [17, 31, 92, 48]
+action = "menu"
+fill = "$gray"
+hover = "#bcc0ce"
+selected = "#9ba1b5"
+bevel = ["$light", "$dark"]
+bevel_width = 2
+
+[[panel.element]]
+type = "text"
+rect = [25, 46, 18, 18]
+text = "w"
+fill = "$logo"
+color = "#ffffff"
+size = 14
+weight = 700
+align = "center"
+
+[[panel.element]]
+type = "text"
+rect = [44.4, 46, 18, 18]
+text = "h"
+fill = "$logo"
+color = "#ffffff"
+size = 14
+weight = 700
+align = "center"
+
+[[panel.element]]
+type = "text"
+rect = [63.8, 46, 18, 18]
+text = "i"
+fill = "$logo"
+color = "#ffffff"
+size = 14
+weight = 700
+align = "center"
+
+[[panel.element]]
+type = "text"
+rect = [83.2, 46, 18, 18]
+text = "p"
+fill = "$logo"
+color = "#ffffff"
+size = 14
+weight = 700
+align = "center"
+
+# Clock and calendar
+
+[[panel.element]]
+type = "shape"
+rect = [111, 31, 48, 48]
+fill = "$gray"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "clock"
+rect = [115, 35, 40, 40]
+fill = "$paper"
+radius = 20
+stroke = "$dark"
+color = "$ink"
+dim = "$slate"
+
+[[panel.element]]
+type = "button"
+rect = [161, 31, 48, 48]
+action = "calendar"
+fill = "$gray"
+hover = "#bcc0ce"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [168, 36, 34, 38]
+fill = "$paper"
+bevel = ["#ffffff", "$dark"]
+
+[[panel.element]]
+type = "text"
+rect = [169, 37, 32, 11]
+fill = "$logo"
+text = "{month}"
+size = 9
+weight = 700
+color = "#ffffff"
+align = "center"
+
+[[panel.element]]
+type = "text"
+rect = [169, 48, 32, 25]
+text = "{day}"
+size = 21
+weight = 700
+color = "$ink"
+align = "center"
+
+# Pinned programs
+
+[[panel.element]]
+type = "pinned"
+rect = [213, 31, 246, 48]
+row = 48
+gap = 2
+icon = 30
+dim = "$logo"
+fill = "$gray"
+hover = "#bfc3d0"
+bevel = ["$light", "$dark"]
+
+# Workspaces: click to go there, drop a window to send it there
+
+[[panel.element]]
+type = "shape"
+rect = [463, 31, 176, 48]
+fill = "$dark"
+bevel = ["$dark", "$light"]
+bevel_width = 2
+
+[[panel.element]]
+type = "button"
+rect = [465, 33, 86, 22]
+action = "desktop:1"
+text = "One"
+size = 12
+weight = 700
+align = "center"
+color = "$ink"
+selected_color = "#ffffff"
+fill = "#8a9fae"
+hover = "#c3c6d3"
+selected = "$deep"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [551, 33, 86, 22]
+action = "desktop:2"
+text = "Two"
+size = 12
+weight = 700
+align = "center"
+color = "$ink"
+selected_color = "#ffffff"
+fill = "#a68fa0"
+hover = "#c3c6d3"
+selected = "$deep"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [465, 55, 86, 22]
+action = "desktop:3"
+text = "Three"
+size = 12
+weight = 700
+align = "center"
+color = "$ink"
+selected_color = "#ffffff"
+fill = "#8fa694"
+hover = "#c3c6d3"
+selected = "$deep"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [551, 55, 86, 22]
+action = "desktop:4"
+text = "Four"
+size = 12
+weight = 700
+align = "center"
+color = "$ink"
+selected_color = "#ffffff"
+fill = "#b3a184"
+hover = "#c3c6d3"
+selected = "$deep"
+bevel = ["$light", "$dark"]
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [643, 31, 150, 48]
+fill = "$deep"
+bevel = ["$dark", "$light"]
+bevel_width = 2
+
+[[panel.element]]
+type = "tray"
+rect = [646, 33, 144, 44]
+row = 22
+icon = 16
+hover = "#6f8796"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [795, 31, 18, 48]
+action = "drawer"
+fill = "$gray"
+hover = "#bcc0ce"
+selected = "#9ba1b5"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [800, 50, 8, 9]
+points = [[4, 0], [8, 8], [0, 8]]
+fill = "$deep"
+
+# Keyboard, notifications and the time
+
+[[panel.element]]
+type = "button"
+rect = [815, 31, 30, 23]
+action = "language"
+text = "{language}"
+size = 11
+weight = 700
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcc0ce"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [815, 56, 30, 23]
+action = "notifications"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcc0ce"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [847, 31, 80, 48]
+action = "calendar"
+fill = "$deep"
+hover = "#4b6877"
+bevel = ["$dark", "$light"]
+bevel_width = 2
+
+[[panel.element]]
+type = "text"
+rect = [847, 34, 80, 27]
+text = "{time}"
+size = 21
+weight = 700
+align = "center"
+color = "$paper"
+
+[[panel.element]]
+type = "text"
+rect = [847, 58, 80, 17]
+text = "{weekday} {day} {month}"
+size = 10.5
+align = "center"
+color = "#c9d6dc"
+
+# Tips, previews and the drawer
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$deep"
+bevel = ["$light", "$dark"]
+bevel_width = 2
+size = 12
+color = "$paper"
+hover = "#6f8796"
+row = 28
+icon = 18

@@ -1,0 +1,1759 @@
+//! The panel of a skin, in place of the taskbar: one on each screen.
+
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::ffi::c_void;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME};
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::Registry::*;
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::*;
+
+use crate::apps::{self, App, Picture};
+use crate::paint::{Painter, Task, View, cells, slots};
+use crate::pins::Pins;
+use crate::skin::{Align, Element, Fill, Kind, Skin};
+use crate::tray::{self, Icon};
+use crate::window::{self, WM_MOUSELEAVE, clock, track_leaving, transfer, with};
+use crate::{desktops, issai, takeover};
+
+const CLASS: PCWSTR = w!("whip-panel");
+/// One line at the edge of the screen that brings a hidden panel back.
+const EDGE: PCWSTR = w!("whip-edge");
+const POPUP: PCWSTR = w!("whip-popup");
+/// Between two looks at where the mouse is, and between two steps of sliding.
+pub const WATCH: u32 = 100;
+pub const SLIDE: u32 = 15;
+const STEP: f32 = 0.14;
+/// How long the mouse may be away before a panel hides.
+const PATIENCE: Duration = Duration::from_millis(450);
+/// How long it has to rest on something to be told about it.
+const REST: Duration = Duration::from_millis(350);
+/// On the way from what is pinned up to its previews are the buttons of windows. They only count
+/// once the mouse stops there.
+const CROSSING: Duration = Duration::from_millis(250);
+/// How long tips and previews stay after the mouse left, which is the time to get to them.
+const GRACE: Duration = Duration::from_millis(400);
+/// How long the mouse has to be on a preview until the window is shown in its place.
+const PEEK: Duration = Duration::from_millis(200);
+/// Of previews, in units of the skin, and the least they are wide.
+const PREVIEW: [f32; 2] = [230.0, 140.0];
+const NARROW: f32 = 110.0;
+const MARGIN: f32 = 4.0;
+/// The button that closes a window.
+const CROSS: f32 = 20.0;
+
+thread_local! {
+    /// Tests send the mouse without there being one.
+    static NO_MOUSE: Cell<bool> =
+        Cell::new(cfg!(debug_assertions) && std::env::var_os("WHIP_NO_MOUSE").is_some());
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Screen {
+    monitor: isize,
+    rect: RECT,
+    dpi: u32,
+}
+
+struct Panel {
+    hwnd: HWND,
+    edge: HWND,
+    screen: Screen,
+    /// Where it is when all of it is there.
+    rect: RECT,
+    painter: Painter,
+    elements: Vec<Element>,
+    scale: f32,
+    /// How much of it is there, from 0 to 1, and whether it is to be.
+    there: f32,
+    wanted: bool,
+    /// Something fills the screen.
+    covered: bool,
+    mouse: Option<(f32, f32)>,
+    pressed: bool,
+    left_at: Option<Instant>,
+    /// Serials of the pictures its painter has.
+    pictures: HashMap<String, u64>,
+}
+
+/// What the mouse can be on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Hit {
+    Action(String),
+    Pinned(usize),
+    /// The window, and whether it is the active one.
+    Window(isize, bool),
+    Tray(String),
+    Nothing,
+}
+
+impl Hit {
+    /// The same place, even if the window there became the active one.
+    fn same(&self, other: &Hit) -> bool {
+        matches!((self, other), (Hit::Window(a, _), Hit::Window(b, _)) if a == b) || self == other
+    }
+}
+
+/// What the mouse is on in the drawer or the previews.
+enum Inside {
+    Tray(String),
+    Window(isize),
+    Close(isize),
+}
+
+#[derive(Clone, PartialEq)]
+enum What {
+    Tip(String),
+    Previews(Vec<Task>),
+    Drawer,
+}
+
+struct Popup {
+    hwnd: HWND,
+    painter: Painter,
+    what: Option<What>,
+    panel: usize,
+    rect: RECT,
+    elements: Vec<Element>,
+    mouse: Option<(f32, f32)>,
+    pressed: bool,
+    /// What it tells about, and when the mouse left both.
+    over: Hit,
+    left: Instant,
+    /// The window of the preview the mouse is on, and since when.
+    on: Option<(isize, Instant)>,
+    peeking: Option<isize>,
+    thumbnails: Vec<isize>,
+    pictures: HashMap<String, u64>,
+}
+
+#[derive(Default)]
+pub struct Panels {
+    list: Vec<Panel>,
+    popup: Option<Popup>,
+    /// The windows that are shown, with the screen each is on.
+    tasks: Vec<(Task, isize)>,
+    /// The place of all windows, also of those on other desktops, by their keys.
+    order: Vec<(isize, String)>,
+    /// Whether the first ones were put into the order of what is pinned.
+    arranged: bool,
+    pins: Pins,
+    /// The names of what is pinned, and which app each is, or empty.
+    names: Vec<String>,
+    targets: Vec<String>,
+    /// The app of each window, by its key.
+    programs: HashMap<String, String>,
+    flashing: HashSet<isize>,
+    icons: Vec<Icon>,
+    marks: HashMap<isize, tray::Mark>,
+    desktop: usize,
+    language: String,
+    hooks: Vec<HWINEVENTHOOK>,
+    /// The screen the menu is on.
+    menu_on: Option<isize>,
+    /// A menu of a panel is open, so the mouse may be elsewhere.
+    pub busy: bool,
+    hides: bool,
+    resting: Option<(usize, Hit, Instant)>,
+    /// It was clicked, so there is nothing more to tell about it.
+    quiet: bool,
+    dragged: Option<isize>,
+    /// The same for what is pinned, by its place.
+    pulled: Option<usize>,
+    /// It was put elsewhere, so letting go is not a click.
+    moved: bool,
+    /// Counts the icons that were read.
+    pictures: usize,
+    /// What was painted last.
+    painted: Option<Seen>,
+}
+
+/// Whether it is there, the mouse on it, and its button.
+type SeenPanel = (bool, Option<(f32, f32)>, bool);
+
+/// All that a picture depends on.
+#[derive(PartialEq)]
+struct Seen {
+    now: crate::paint::Now,
+    panels: Vec<SeenPanel>,
+    tasks: Vec<(Task, isize)>,
+    icons: Vec<(String, u64, bool)>,
+    badges: Vec<u64>,
+    running: Vec<bool>,
+    menu_on: Option<isize>,
+    desktop: usize,
+    language: String,
+    drawer: bool,
+    dragging: bool,
+    pictures: usize,
+}
+
+pub fn register() -> Result<()> {
+    type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+    let all: [(PCWSTR, Procedure); 3] = [(CLASS, procedure), (EDGE, edge_procedure), (POPUP, popup_procedure)];
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        for (name, procedure) in all {
+            RegisterClassW(&WNDCLASSW {
+                style: CS_DBLCLKS,
+                lpfnWndProc: Some(procedure),
+                hInstance: instance,
+                lpszClassName: name,
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                ..Default::default()
+            });
+        }
+    }
+    Ok(())
+}
+
+fn make(class: PCWSTR, style: WINDOW_EX_STYLE) -> Result<HWND> {
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let style = style | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+        let hwnd = CreateWindowExW(style, class, w!(""), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)?;
+        // Stays when a window is shown in place of all others.
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, &TRUE as *const _ as *const c_void, 4);
+        Ok(hwnd)
+    }
+}
+
+impl Panels {
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    /// Makes one for each screen. With `hides`, they are only there when they are needed.
+    pub fn build(&mut self, skin: &Skin, hides: bool) {
+        self.clear();
+        let Some(panel) = &skin.panel else { return };
+        self.hides = hides;
+        if self.pins.items.is_empty() {
+            self.pins = Pins::load();
+        }
+        self.pins.look();
+        for screen in screens() {
+            if let Ok(p) = Panel::new(screen, panel) {
+                if !hides {
+                    p.keep_room();
+                }
+                self.list.push(p);
+            }
+        }
+        self.popup = Popup::new().ok();
+        for event_id in [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW] {
+            let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            self.hooks.push(unsafe { SetWinEventHook(event_id, event_id, None, Some(event), 0, 0, flags) });
+        }
+        self.decide();
+        self.refresh(skin);
+    }
+
+    pub fn clear(&mut self) {
+        for hook in self.hooks.drain(..) {
+            let _ = unsafe { UnhookWinEvent(hook) };
+        }
+        for p in self.list.drain(..) {
+            p.give_room_back();
+            unsafe {
+                let _ = DestroyWindow(p.hwnd);
+                let _ = DestroyWindow(p.edge);
+            }
+        }
+        if let Some(p) = self.popup.take() {
+            let _ = unsafe { DestroyWindow(p.hwnd) };
+        }
+        (self.resting, self.dragged, self.busy, self.painted) = (None, None, false, None);
+        self.pulled = None;
+    }
+
+    /// A screen came, went or changed.
+    pub fn outdated(&self) -> bool {
+        self.list.iter().map(|p| p.screen).ne(screens())
+    }
+
+    pub fn set_menu_on(&mut self, monitor: Option<isize>) {
+        self.menu_on = monitor;
+    }
+
+    pub fn flash(&mut self, window: isize) {
+        self.flashing.insert(window);
+    }
+
+    /// Where the panel of a screen is once it is there: its left and its top.
+    pub fn corner_on(&self, monitor: isize) -> Option<(i32, i32)> {
+        self.list.iter().find(|p| p.screen.monitor == monitor).map(|p| (p.rect.left, p.rect.top))
+    }
+
+    /// Finds the program of what is pinned.
+    pub fn set_programs(&mut self, apps: &[App]) {
+        let store = |item: &String| item.strip_prefix(r"shell:AppsFolder\").map(str::to_string);
+        let name = |item: &String| match store(item) {
+            Some(id) => apps.iter().find(|a| a.id == id).map(|a| a.title.clone()),
+            None => Path::new(item).file_stem().map(|n| n.to_string_lossy().into_owned()),
+        };
+        self.names = self.pins.items.iter().map(|p| name(p).unwrap_or_default()).collect();
+        let target = |file: &String| {
+            if let Some(id) = store(file) {
+                let app = apps.iter().find(|a| a.id == id);
+                return Some(app.map_or_else(|| apps::package_of_id(&id), App::program));
+            }
+            if file.to_lowercase().ends_with(".exe") {
+                return Some(file.clone());
+            }
+            let name = Path::new(file).file_stem()?.to_string_lossy().to_lowercase();
+            let app = apps.iter().find(|a| a.title.to_lowercase() == name)?;
+            Some(app.program())
+        };
+        self.targets = self.pins.items.iter().map(|f| target(f).unwrap_or_default().to_lowercase()).collect();
+    }
+
+    /// The windows of what is pinned at a place.
+    fn windows_of(&self, pinned: usize) -> impl Iterator<Item = &Task> {
+        let target = self.targets.get(pinned).filter(|t| !t.is_empty());
+        self.tasks.iter().map(|t| &t.0).filter(move |t| target.is_some() && self.programs.get(&t.icon) == target)
+    }
+
+    /// Reads what is open, and paints. Costs nothing while no panel is there.
+    pub fn refresh(&mut self, skin: &Skin) {
+        self.cover();
+        if !self.list.iter().any(|p| p.there > 0.0) {
+            return;
+        }
+        self.read_tasks();
+        self.icons = tray::icons();
+        self.desktop = desktops::current().unwrap_or_else(desktops_by_registry).0;
+        self.language = language();
+        self.paint(skin);
+        self.paint_popup(skin);
+    }
+
+    /// Nothing of a panel is to be seen where a window fills the screen.
+    fn cover(&mut self) {
+        let front = unsafe { GetForegroundWindow() };
+        for p in &mut self.list {
+            let covered = fills(front, &p.screen);
+            if covered != p.covered || !unsafe { IsWindowVisible(p.edge) }.as_bool() && !covered {
+                p.covered = covered;
+                let r = p.screen.rect;
+                let flags = SWP_NOACTIVATE | if covered { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW };
+                unsafe {
+                    let _ = SetLayeredWindowAttributes(p.edge, COLORREF(0), 1, LWA_ALPHA);
+                    let (y, w) = (r.bottom - 1, r.right - r.left);
+                    let _ = SetWindowPos(p.edge, Some(HWND_TOPMOST), r.left, y, w, 1, flags);
+                }
+            }
+        }
+    }
+
+    fn read_tasks(&mut self) {
+        let active = unsafe { GetForegroundWindow() }.0 as isize;
+        self.flashing.remove(&active);
+        let mut open: Vec<HWND> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut open as *mut _ as isize)) };
+        open.retain(|&h| is_task(h));
+        self.order.retain(|(w, key)| {
+            let h = HWND(*w as _);
+            unsafe { IsWindow(Some(h)) }.as_bool() && window_key(h) == *key
+        });
+        let order = &self.order;
+        self.programs.retain(|key, _| order.iter().any(|o| o.1 == *key));
+        // Those that are new, the oldest first. Windows come front to back.
+        let known: HashSet<isize> = self.order.iter().map(|o| o.0).collect();
+        let mut new: Vec<HWND> = open.iter().rev().copied().filter(|h| !known.contains(&(h.0 as isize))).collect();
+        new.sort_by_cached_key(|&h| apps::start_of_window(h));
+        for h in new {
+            let (key, app) = (window_key(h), apps::app_of_window(h));
+            let at = place_for(&app, self.order.iter().map(|o| self.programs.get(&o.1).map_or("", |a| a)));
+            self.order.insert(at, (h.0 as isize, key.clone()));
+            self.programs.insert(key, app);
+        }
+        if !self.arranged && !self.targets.is_empty() {
+            self.arranged = true;
+            let (programs, targets) = (&self.programs, &self.targets);
+            self.order.sort_by_key(|o| {
+                let app = programs.get(&o.1).filter(|a| !a.is_empty());
+                targets.iter().position(|t| Some(t) == app).unwrap_or(usize::MAX)
+            });
+        }
+        let place: HashMap<isize, usize> = self.order.iter().enumerate().map(|(i, o)| (o.0, i)).collect();
+        open.sort_by_key(|h| place.get(&(h.0 as isize)).copied());
+        let marks = tray::marks();
+        self.tasks = open
+            .into_iter()
+            .map(|h| {
+                let window = h.0 as isize;
+                let task = Task {
+                    window,
+                    title: title(h),
+                    icon: window_key(h),
+                    active: window == active,
+                    minimized: unsafe { IsIconic(h) }.as_bool(),
+                    flashing: self.flashing.contains(&window),
+                    progress: marks.get(&window).filter(|m| m.state != 0).map(|m| (m.progress, m.state)),
+                    badge: marks.get(&window).filter(|m| m.badge.is_some()).map(|_| format!("badge:{window}")),
+                };
+                (task, unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize)
+            })
+            .collect();
+        let all = &self.tasks;
+        self.marks = marks;
+        self.flashing.retain(|f| all.iter().any(|t| t.0.window == *f));
+    }
+
+    fn keys(&self, promoted: bool) -> Vec<String> {
+        self.icons.iter().filter(|i| i.promoted == promoted).map(Icon::key).collect()
+    }
+
+    fn drawer_open(&self) -> bool {
+        self.popup.as_ref().is_some_and(|p| p.what == Some(What::Drawer))
+    }
+
+    fn paint(&mut self, skin: &Skin) {
+        let mode = tasks_on();
+        let running: Vec<bool> = (0..self.pins.items.len()).map(|i| self.windows_of(i).next().is_some()).collect();
+        let (tray, drawer) = (self.keys(true), self.drawer_open());
+        let mut badges: Vec<u64> = self.marks.values().map(|m| m.serial).collect();
+        badges.sort();
+        let seen = Seen {
+            now: clock(),
+            panels: self.list.iter().map(|p| (p.there > 0.0, p.mouse, p.pressed)).collect(),
+            tasks: self.tasks.clone(),
+            icons: self.icons.iter().map(|i| (i.key(), i.serial, i.promoted)).collect(),
+            badges,
+            running: running.clone(),
+            menu_on: self.menu_on,
+            desktop: self.desktop,
+            language: self.language.clone(),
+            drawer,
+            dragging: self.dragged.is_some(),
+            pictures: self.pictures,
+        };
+        if self.painted.as_ref() == Some(&seen) {
+            return;
+        }
+        self.painted = Some(seen);
+        let on_popup = self.popup.as_ref().map_or(usize::MAX, |p| p.panel);
+        let mut places = Vec::new();
+        for (n, p) in self.list.iter_mut().enumerate().filter(|(_, p)| p.there > 0.0) {
+            let tasks = shown_on(&self.tasks, mode, n == 0, p.screen.monitor);
+            add_pictures(&mut p.painter, &mut p.pictures, &self.icons);
+            for (w, m) in self.marks.iter().filter(|(_, m)| m.badge.is_some()) {
+                add_picture(&mut p.painter, &mut p.pictures, format!("badge:{w}"), m.serial, &m.badge);
+            }
+            let view = View {
+                mouse: p.mouse,
+                now: clock(),
+                pressed: p.pressed,
+                menu_open: self.menu_on == Some(p.screen.monitor),
+                desktop: self.desktop,
+                pinned: &self.pins.items,
+                running: &running,
+                tasks: &tasks,
+                tray: &tray,
+                drawer_open: drawer && on_popup == n,
+                language: &self.language,
+                dragging: self.dragged.is_some(),
+                ..Default::default()
+            };
+            let (w, h) = (p.rect.right - p.rect.left, p.rect.bottom - p.rect.top);
+            if p.painter.resize(w, h).is_ok() && p.painter.paint(skin, &p.elements, &view, p.scale).is_ok() {
+                p.put();
+            }
+            if let Some(e) = p.elements.iter().find(|e| e.kind == Kind::Tray).filter(|_| n == 0) {
+                places = tray.iter().cloned().zip(cells(e, tray.len()).iter().map(|c| p.on_screen(c))).collect();
+            }
+        }
+        tray::set_places(places);
+    }
+
+    /// Icons that no panel has yet.
+    pub fn missing(&self) -> Vec<String> {
+        let wanted = self.pins.items.iter().chain(self.tasks.iter().map(|t| &t.0.icon));
+        let new = |of: &&String| self.list.iter().any(|p| p.there > 0.0 && !p.painter.has_icon(of));
+        wanted.filter(new).cloned().collect()
+    }
+
+    pub fn add_icon(&mut self, of: &str, icon: &Option<Picture>) {
+        self.pictures += 1;
+        let popup = self.popup.iter_mut().map(|p| &mut p.painter);
+        for painter in self.list.iter_mut().map(|p| &mut p.painter).chain(popup) {
+            painter.add_icon(of.into(), icon.clone());
+        }
+    }
+
+    // ---- coming and going
+
+    /// Brings the panel of a screen, and is true if it was not there.
+    pub fn reveal(&mut self, monitor: isize) {
+        for p in self.list.iter_mut().filter(|p| p.screen.monitor == monitor) {
+            (p.wanted, p.left_at) = (true, None);
+        }
+    }
+
+    /// What each panel should do. Called again and again while one is there.
+    fn decide(&mut self) {
+        let mut mouse = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut mouse) };
+        let popup = self.popup.as_ref().filter(|p| p.what.is_some()).map(|p| (p.panel, p.rect, p.mouse));
+        let pulls = self.dragged.is_some() || self.pulled.is_some();
+        for (n, p) in self.list.iter_mut().enumerate() {
+            let on_popup = popup.is_some_and(|(of, rect, on)| of == n && (on.is_some() || inside(&rect, mouse)));
+            let near = inside(&p.rect, mouse) && p.wanted || on_popup;
+            let needed = near || self.busy || pulls || self.menu_on == Some(p.screen.monitor);
+            p.wanted = stays(p.wanted, self.hides, p.covered, needed, &mut p.left_at, Instant::now());
+        }
+    }
+
+    /// True while anything still moves.
+    pub fn slide(&mut self) -> bool {
+        let mut moves = false;
+        for p in &mut self.list {
+            let to = if p.wanted { 1.0 } else { 0.0 };
+            if p.there != to {
+                p.there = if p.wanted { (p.there + STEP).min(1.0) } else { (p.there - STEP).max(0.0) };
+                p.put();
+                moves |= p.there != to;
+            }
+        }
+        moves
+    }
+
+    pub fn moves(&self) -> bool {
+        self.list.iter().any(|p| p.wanted != (p.there == 1.0) || p.there != 0.0 && p.there != 1.0)
+    }
+
+    /// Whether the mouse has to be watched.
+    pub fn is_there(&self) -> bool {
+        self.list.iter().any(|p| p.wanted || p.there > 0.0)
+    }
+
+    pub fn watch(&mut self, skin: &Skin) {
+        self.decide();
+        let gone =
+            self.popup.as_ref().is_some_and(|p| p.what.is_some() && self.list.get(p.panel).is_none_or(|l| !l.wanted));
+        if gone {
+            self.close_popup();
+        }
+        let closed = |p: &Popup| match &p.what {
+            Some(What::Previews(all)) => all.iter().any(|t| !unsafe { IsWindowVisible(HWND(t.window as _)) }.as_bool()),
+            _ => false,
+        };
+        if self.popup.as_ref().is_some_and(closed) {
+            self.refresh(skin);
+        }
+        self.follow(skin);
+    }
+
+    // ---- tips, previews and the drawer
+
+    /// What there is to tell about something.
+    fn about(&self, hit: &Hit) -> Option<What> {
+        let shown = |t: &Task| Task {
+            active: false,
+            minimized: false,
+            flashing: false,
+            progress: None,
+            badge: None,
+            ..t.clone()
+        };
+        match hit {
+            Hit::Window(w, _) => {
+                self.tasks.iter().find(|t| t.0.window == *w).map(|t| What::Previews(vec![shown(&t.0)]))
+            }
+            Hit::Pinned(i) => {
+                let windows: Vec<Task> = self.windows_of(*i).map(shown).collect();
+                let name = || self.names.get(*i).filter(|n| !n.is_empty()).cloned().map(What::Tip);
+                if windows.is_empty() { name() } else { Some(What::Previews(windows)) }
+            }
+            Hit::Tray(key) => {
+                self.icons.iter().find(|i| i.key() == *key && !i.tip.is_empty()).map(|i| What::Tip(i.tip.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Tips and previews go where the mouse goes.
+    fn follow(&mut self, skin: &Skin) {
+        let pulls = self.dragged.is_some() || self.pulled.is_some();
+        if self.drawer_open() || self.busy || pulls || self.menu_on.is_some() {
+            return;
+        }
+        let Some(popup) = &mut self.popup else { return };
+        let over = popup.what.is_some().then(|| (popup.panel, popup.over.clone()));
+        if over.is_some() && popup.mouse.is_some() {
+            popup.look();
+            return self.keep_up(skin);
+        }
+        let Some((panel, hit, since)) = self.resting.clone() else {
+            if over.is_some() && popup.left.elapsed() >= GRACE {
+                popup.close();
+            }
+            return;
+        };
+        if self.quiet {
+            return;
+        }
+        if over.as_ref().is_some_and(|(n, h)| *n == panel && h.same(&hit)) {
+            return self.keep_up(skin);
+        }
+        if since.elapsed() < rest(over.as_ref().map(|o| &o.1), &hit) {
+            return;
+        }
+        match self.about(&hit) {
+            Some(what) => self.open_popup(skin, panel, what, &hit),
+            None => self.close_popup(),
+        }
+    }
+
+    /// Windows come and go, and change their titles.
+    fn keep_up(&mut self, skin: &Skin) {
+        let Some(popup) = &self.popup else { return };
+        let (panel, over, mouse) = (popup.panel, popup.over.clone(), popup.mouse);
+        let new = self.about(&over);
+        if popup.what == new {
+            return;
+        }
+        match new {
+            // The last window was closed.
+            Some(What::Tip(_)) | None if mouse.is_some() => self.close_popup(),
+            Some(what) => {
+                self.open_popup(skin, panel, what, &over);
+                if let Some(p) = &mut self.popup {
+                    p.mouse = mouse;
+                }
+                self.paint_popup(skin);
+            }
+            None => self.close_popup(),
+        }
+    }
+
+    pub fn close_popup(&mut self) {
+        if let Some(p) = &mut self.popup {
+            p.close();
+        }
+    }
+
+    /// Until the mouse goes to something else.
+    fn hush(&mut self) {
+        self.close_popup();
+        self.quiet = true;
+    }
+
+    fn rect_of(&self, panel: usize, hit: &Hit) -> Option<[f32; 4]> {
+        let p = self.list.get(panel)?;
+        let find = |kind: Kind| p.elements.iter().find(move |e| e.kind == kind);
+        match hit {
+            Hit::Action(a) => p.elements.iter().find(|e| e.action == *a).map(|e| e.rect),
+            Hit::Pinned(i) => slots(find(Kind::Pinned)?, self.pins.items.len()).get(*i).copied(),
+            Hit::Window(w, _) => {
+                let tasks = shown_on(&self.tasks, tasks_on(), panel == 0, p.screen.monitor);
+                let at = tasks.iter().position(|t| t.window == *w)?;
+                slots(find(Kind::Windows)?, tasks.len()).get(at).copied()
+            }
+            Hit::Tray(key) => {
+                let keys = self.keys(true);
+                cells(find(Kind::Tray)?, keys.len()).get(keys.iter().position(|k| k == key)?).copied()
+            }
+            Hit::Nothing => None,
+        }
+    }
+
+    fn open_popup(&mut self, skin: &Skin, panel: usize, what: What, over: &Hit) {
+        let Some(style) = skin.panel.as_ref().map(|p| p.popup.clone()) else { return };
+        let Some(anchor) = self.rect_of(panel, over) else { return self.close_popup() };
+        let drawer = self.keys(false).len();
+        let Some(p) = self.list.get(panel) else { return };
+        let anchor = p.on_screen(&anchor);
+        let (scale, screen, top) = (p.scale, p.screen.rect, p.rect.top);
+        let Some(popup) = &mut self.popup else { return };
+        popup.clear();
+        let high = style.size * 1.9;
+        let mut frame = Element { kind: Kind::Shape, text: String::new(), ..style.clone() };
+        let mut inner = Element { fill: None, bevel: None, stroke: None, ..style.clone() };
+        let mut previews = vec![];
+        let mut more = vec![];
+        let size = match &what {
+            What::Tip(text) => {
+                // Programs put several lines in there.
+                let lines = text.lines().count().max(1) as f32;
+                let wide = text.lines().map(|l| popup.painter.measure(skin, &style, l)).fold(0.0, f32::max);
+                let size = [(wide + 18.0).min(460.0), high + (lines - 1.0) * style.size * 1.35];
+                (inner.kind, inner.text) = (Kind::Text, text.clone());
+                inner.rect = [9.0, 0.0, size[0] - 14.0, size[1]];
+                size
+            }
+            What::Previews(tasks) => {
+                let room = (screen.right - screen.left) as f32 / scale;
+                let (size, cells) = preview_cells(tasks.len(), room, high);
+                inner.kind = Kind::Windows;
+                inner.rect = [MARGIN, MARGIN, size[0] - MARGIN * 2.0, high];
+                (inner.row, inner.gap, inner.icon) = (cells[0][2], CROSS, 16.0);
+                (inner.hover, inner.mark) = (None, None);
+                for &rect in &cells {
+                    let hover = style.hover.clone();
+                    more.push(Element { kind: Kind::Shape, rect, hover, text: String::new(), ..inner.clone() });
+                }
+                more.push(inner.clone());
+                for [x, y, w, _] in &cells {
+                    more.push(Element {
+                        kind: Kind::Button,
+                        rect: [x + w - CROSS, *y, CROSS, high],
+                        text: "\u{d7}".into(),
+                        align: Align::Center,
+                        hover: Some(Fill::One("#c03030".into())),
+                        size: style.size * 1.3,
+                        action: "close".into(),
+                        ..inner.clone()
+                    });
+                }
+                previews = tasks.iter().map(|t| t.window).zip(cells).collect();
+                size
+            }
+            What::Drawer => {
+                let columns = drawer.clamp(1, 6) as f32;
+                let rows = drawer.max(1).div_ceil(6) as f32;
+                inner = Element { bevel: style.bevel.clone(), bevel_width: 1.0, ..inner };
+                inner.kind = Kind::Tray;
+                inner.rect = [7.0, 7.0, columns * style.row, rows * style.row];
+                [columns * style.row + 14.0, rows * style.row + 14.0]
+            }
+        };
+        frame.rect = [0.0, 0.0, size[0], size[1]];
+        popup.elements = vec![frame];
+        popup.elements.extend(if more.is_empty() { vec![inner] } else { more });
+        let [w, h] = size.map(|s| (s * scale).round() as i32);
+        let x = ((anchor.left + anchor.right - w) / 2).clamp(screen.left, (screen.right - w).max(screen.left));
+        let y = top - h - (3.0 * scale) as i32;
+        popup.rect = RECT { left: x, top: y, right: x + w, bottom: y + h };
+        popup.panel = panel;
+        popup.over = over.clone();
+        popup.what = Some(what);
+        self.paint_popup(skin);
+        let Some(popup) = &mut self.popup else { return };
+        unsafe {
+            let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            let _ = SetWindowPos(popup.hwnd, Some(HWND_TOPMOST), x, y, w, h, flags);
+            // At once, or what it showed before would be seen for a moment.
+            let dc = GetDC(Some(popup.hwnd));
+            let _ = BitBlt(dc, 0, 0, w, h, Some(popup.painter.dc()), 0, 0, SRCCOPY);
+            ReleaseDC(Some(popup.hwnd), dc);
+            for (window, cell) in previews {
+                popup.show_preview(HWND(window as _), &cell, scale, high);
+            }
+        }
+    }
+
+    fn paint_popup(&mut self, skin: &Skin) {
+        let keys = self.keys(false);
+        let Some(popup) = self.popup.as_mut().filter(|p| p.what.is_some()) else { return };
+        let Some(scale) = self.list.get(popup.panel).map(|p| p.scale) else { return };
+        add_pictures(&mut popup.painter, &mut popup.pictures, &self.icons);
+        let tasks = match &popup.what {
+            Some(What::Previews(t)) => &t[..],
+            _ => &[],
+        };
+        let view = View { mouse: popup.mouse, pressed: popup.pressed, tray: &keys, tasks, ..Default::default() };
+        let (w, h) = (popup.rect.right - popup.rect.left, popup.rect.bottom - popup.rect.top);
+        if popup.painter.resize(w, h).is_ok() {
+            let _ = popup.painter.paint(skin, &popup.elements, &view, scale);
+            let _ = unsafe { InvalidateRect(Some(popup.hwnd), None, false) };
+        }
+    }
+
+    pub fn toggle_drawer(&mut self, skin: &Skin, panel: usize) {
+        if self.drawer_open() {
+            self.close_popup();
+        } else {
+            self.open_popup(skin, panel, What::Drawer, &Hit::Action("drawer".into()));
+        }
+        self.paint(skin);
+    }
+
+    // ---- the mouse
+
+    fn point(&mut self, hwnd: HWND, at: Option<(i32, i32)>, pressed: bool) -> Option<usize> {
+        let n = self.list.iter().position(|p| p.hwnd == hwnd)?;
+        let p = &mut self.list[n];
+        p.mouse = at.map(|(x, y)| (x as f32 / p.scale, y as f32 / p.scale));
+        p.pressed = pressed;
+        let hit = self.hit(n);
+        let over = self.popup.as_ref().filter(|p| p.what.is_some()).map(|p| &p.over);
+        match &mut self.resting {
+            Some((of, was, since)) if *of == n && was.same(&hit) => {
+                if rest(over, &hit) == CROSSING {
+                    *since = Instant::now();
+                }
+            }
+            None if hit == Hit::Nothing => {}
+            resting => {
+                *resting = (hit != Hit::Nothing).then(|| (n, hit, Instant::now()));
+                self.quiet = false;
+                if let Some(p) = &mut self.popup {
+                    p.left = Instant::now();
+                }
+            }
+        }
+        Some(n)
+    }
+
+    fn hit(&self, n: usize) -> Hit {
+        let p = &self.list[n];
+        let Some((x, y)) = p.mouse else { return Hit::Nothing };
+        let live = |e: &&Element| {
+            e.contains(x, y) && (matches!(e.kind, Kind::Pinned | Kind::Windows | Kind::Tray) || !e.action.is_empty())
+        };
+        let Some(e) = p.elements.iter().rev().find(live) else { return Hit::Nothing };
+        let on =
+            |rects: Vec<[f32; 4]>| rects.iter().position(|[l, t, w, h]| x >= *l && x < l + w && y >= *t && y < t + h);
+        let hit = match e.kind {
+            Kind::Pinned => on(slots(e, self.pins.items.len())).map(Hit::Pinned),
+            Kind::Windows => {
+                let tasks = shown_on(&self.tasks, tasks_on(), n == 0, p.screen.monitor);
+                on(slots(e, tasks.len())).map(|i| Hit::Window(tasks[i].window, tasks[i].active))
+            }
+            Kind::Tray => {
+                let keys = self.keys(true);
+                on(cells(e, keys.len())).map(|i| Hit::Tray(keys[i].clone()))
+            }
+            _ => Some(Hit::Action(e.action.clone())),
+        };
+        hit.unwrap_or(Hit::Nothing)
+    }
+
+    /// Moves what is being dragged to where the mouse is.
+    fn pull(&mut self, to: &Hit) {
+        fn shift<T>(all: &mut Vec<T>, from: usize, to: usize) {
+            if from < all.len() && to < all.len() {
+                let one = all.remove(from);
+                all.insert(to, one);
+            }
+        }
+        match (self.pulled, self.dragged, to) {
+            (Some(from), _, &Hit::Pinned(to)) if from != to => {
+                shift(&mut self.pins.items, from, to);
+                shift(&mut self.names, from, to);
+                shift(&mut self.targets, from, to);
+                (self.pulled, self.moved) = (Some(to), true);
+            }
+            (_, Some(window), &Hit::Window(other, _)) if window != other => {
+                let at = |w: isize| self.order.iter().position(|o| o.0 == w);
+                if let (Some(from), Some(to)) = (at(window), at(other)) {
+                    shift(&mut self.order, from, to);
+                    self.moved = true;
+                    self.read_tasks();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What was pinned to the taskbar of Windows may be other things now.
+    pub fn look_at_pins(&mut self) -> bool {
+        self.is_there() && self.pins.look()
+    }
+
+    /// The place of what is pinned already, by its item, or the app it is of.
+    pub fn place_of(&self, item: &str, app: Option<&App>) -> Option<usize> {
+        let program = app.map(App::program).filter(|p| !p.is_empty());
+        let of_app = |i: usize| {
+            program.is_some()
+                && self.targets.get(i) == program.as_ref()
+                && app.map(|a| a.title.to_lowercase()) == self.names.get(i).map(|n| n.to_lowercase())
+        };
+        (0..self.pins.items.len()).find(|&i| self.pins.items[i].eq_ignore_ascii_case(item) || of_app(i))
+    }
+
+    /// Whether an app is pinned, by its program.
+    pub fn shows(&self, program: &str) -> bool {
+        !program.is_empty() && self.targets.iter().any(|t| t == program)
+    }
+
+    pub fn pin(&mut self, item: &str, on: bool) {
+        if on { self.pins.add(item) } else { self.pins.remove(item) }
+    }
+
+    pub fn pinned(&self, i: usize) -> Option<String> {
+        self.pins.items.get(i).cloned()
+    }
+
+    /// What is pinned at a place, and the window a click goes to if it has one already.
+    fn pinned_at(&self, i: usize) -> Option<(String, Option<(isize, bool)>)> {
+        // The one after the active one, so that more clicks go through all of them.
+        let all: Vec<_> = self.windows_of(i).map(|t| (t.window, t.active)).collect();
+        let next = all.iter().position(|w| w.1).map_or(0, |at| (at + 1) % all.len());
+        Some((self.pins.items.get(i)?.clone(), all.get(next).copied()))
+    }
+
+    fn popup_hit(&self) -> Option<Inside> {
+        let p = self.popup.as_ref()?;
+        let (x, y) = p.mouse?;
+        match &p.what {
+            Some(What::Drawer) => {
+                let keys = self.keys(false);
+                let rects = cells(p.elements.get(1)?, keys.len());
+                let at = rects.iter().position(|[l, t, w, h]| x >= *l && x < l + w && y >= *t && y < t + h)?;
+                Some(Inside::Tray(keys[at].clone()))
+            }
+            Some(What::Previews(_)) => {
+                let window = p.window_at(x, y)?;
+                let close = p.elements.iter().any(|e| e.action == "close" && e.contains(x, y));
+                Some(if close { Inside::Close(window) } else { Inside::Window(window) })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// How long the mouse has to be on something until it is told about, while a tip or preview of
+/// something else is there, or none.
+fn rest(over: Option<&Hit>, hit: &Hit) -> Duration {
+    match (over, hit) {
+        (None, _) => REST,
+        (Some(Hit::Pinned(_)), Hit::Window(..)) => CROSSING,
+        _ => Duration::ZERO,
+    }
+}
+
+/// The size of all previews, and where each is. Many get narrower, and then some are left out.
+fn preview_cells(count: usize, room: f32, title: f32) -> ([f32; 2], Vec<[f32; 4]>) {
+    let room = room - MARGIN * 2.0;
+    let count = count.min((room / NARROW) as usize).max(1);
+    let wide = PREVIEW[0].min(room / count as f32);
+    let high = title + PREVIEW[1];
+    let cells = (0..count).map(|i| [MARGIN + i as f32 * wide, MARGIN, wide, high]).collect();
+    ([count as f32 * wide + MARGIN * 2.0, high + MARGIN * 2.0], cells)
+}
+
+/// Shows a window in its place and makes glass of all others, as the taskbar does. `None` ends it.
+pub fn live_preview(window: Option<isize>, below: HWND) {
+    type Activate = unsafe extern "system" fn(BOOL, HWND, HWND, u32, *const RECT) -> HRESULT;
+    const TASKBAR: u32 = 3;
+    unsafe {
+        // It has no name.
+        let Ok(dwm) = GetModuleHandleW(w!("dwmapi.dll")) else { return };
+        if let Some(f) = GetProcAddress(dwm, PCSTR(113 as _)) {
+            let activate: Activate = std::mem::transmute(f);
+            let of = HWND(window.unwrap_or(0) as _);
+            let _ = activate(window.is_some().into(), of, below, TASKBAR, std::ptr::null());
+        }
+    }
+}
+
+/// Whether a panel is to be there. `needed` is all that keeps it once it is.
+fn stays(is: bool, hides: bool, covered: bool, needed: bool, left_at: &mut Option<Instant>, now: Instant) -> bool {
+    if covered {
+        *left_at = None;
+        return false;
+    }
+    if !hides || needed {
+        *left_at = None;
+        return is || !hides;
+    }
+    is && now.duration_since(*left_at.get_or_insert(now)) < PATIENCE
+}
+
+fn add_pictures(painter: &mut Painter, had: &mut HashMap<String, u64>, icons: &[Icon]) {
+    for i in icons {
+        add_picture(painter, had, i.key(), i.serial, &i.picture);
+    }
+}
+
+/// Only if the painter has another one.
+fn add_picture(
+    painter: &mut Painter,
+    had: &mut HashMap<String, u64>,
+    key: String,
+    serial: u64,
+    picture: &Option<Arc<Picture>>,
+) {
+    if had.get(&key) != Some(&serial) || !painter.has_icon(&key) {
+        had.insert(key.clone(), serial);
+        painter.add_icon(key, picture.as_ref().map(|p| (**p).clone()));
+    }
+}
+
+/// As the taskbar settings say: 0 is every window everywhere, 1 also all of them on the first.
+fn shown_on(tasks: &[(Task, isize)], mode: u32, first: bool, monitor: isize) -> Vec<Task> {
+    let all = mode == 0 || mode == 1 && first;
+    tasks.iter().filter(|t| all || t.1 == monitor).map(|t| t.0.clone()).collect()
+}
+
+fn inside(r: &RECT, p: POINT) -> bool {
+    p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
+}
+
+impl Panel {
+    fn new(screen: Screen, panel: &crate::skin::Panel) -> Result<Self> {
+        let r = screen.rect;
+        let room = (r.right - r.left) as f32;
+        let mut scale = screen.dpi as f32 / 96.0;
+        let [w, h] = panel.size;
+        if w > 0.0 {
+            // On a small screen, all of it is smaller rather than cut off.
+            scale = scale.min(room / w);
+        }
+        let wide = if w > 0.0 { (w * scale).round() as i32 } else { r.right - r.left };
+        let left = r.left + (r.right - r.left - wide) / 2;
+        let top = r.bottom - (h * scale).round() as i32;
+        Ok(Self {
+            hwnd: make(CLASS, WS_EX_LAYERED)?,
+            edge: make(EDGE, WS_EX_LAYERED)?,
+            screen,
+            rect: RECT { left, top, right: left + wide, bottom: r.bottom },
+            painter: Painter::new()?,
+            elements: panel.laid_out(wide as f32 / scale),
+            scale,
+            there: 0.0,
+            wanted: false,
+            covered: false,
+            mouse: None,
+            pressed: false,
+            left_at: None,
+            pictures: HashMap::new(),
+        })
+    }
+
+    fn on_screen(&self, [x, y, w, h]: &[f32; 4]) -> RECT {
+        let at = |v: f32| (v * self.scale).round() as i32;
+        let (left, top) = (self.rect.left + at(*x), self.rect.top + at(*y));
+        RECT { left, top, right: left + at(*w), bottom: top + at(*h) }
+    }
+
+    /// Shows as much of it as is there, from the top.
+    fn put(&self) {
+        let high = self.rect.bottom - self.rect.top;
+        // Quick at first, then slower.
+        let visible = (high as f32 * (1.0 - (1.0 - self.there).powi(2))).round() as i32;
+        unsafe {
+            if visible == 0 {
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+                return;
+            }
+            let flags = SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            let y = self.rect.bottom - visible;
+            if self.painter.height > 0 {
+                transfer(self.hwnd, &self.painter, visible);
+            }
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), self.rect.left, y, 0, 0, flags);
+        }
+    }
+
+    fn bar_data(&self) -> APPBARDATA {
+        APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: self.hwnd,
+            uEdge: ABE_BOTTOM,
+            rc: RECT { top: self.rect.top, ..self.screen.rect },
+            ..Default::default()
+        }
+    }
+
+    /// So that windows filling the screen end above it.
+    fn keep_room(&self) {
+        let mut data = self.bar_data();
+        unsafe {
+            SHAppBarMessage(ABM_NEW, &mut data);
+            SHAppBarMessage(ABM_SETPOS, &mut data);
+        }
+    }
+
+    fn give_room_back(&self) {
+        unsafe { SHAppBarMessage(ABM_REMOVE, &mut self.bar_data()) };
+    }
+}
+
+impl Popup {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            hwnd: make(POPUP, WINDOW_EX_STYLE(0))?,
+            painter: Painter::new()?,
+            what: None,
+            panel: 0,
+            rect: RECT::default(),
+            elements: vec![],
+            mouse: None,
+            pressed: false,
+            over: Hit::Nothing,
+            left: Instant::now(),
+            on: None,
+            peeking: None,
+            thumbnails: vec![],
+            pictures: HashMap::new(),
+        })
+    }
+
+    fn close(&mut self) {
+        self.clear();
+        if self.what.take().is_some() {
+            let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+        }
+    }
+
+    /// For something else to be shown in it.
+    fn clear(&mut self) {
+        for t in self.thumbnails.drain(..) {
+            let _ = unsafe { DwmUnregisterThumbnail(t) };
+        }
+        self.peek(None);
+        (self.mouse, self.on) = (None, None);
+    }
+
+    fn peek(&mut self, window: Option<isize>) {
+        if self.peeking != window {
+            self.peeking = window;
+            live_preview(window, self.hwnd);
+        }
+    }
+
+    fn window_at(&self, x: f32, y: f32) -> Option<isize> {
+        let Some(What::Previews(tasks)) = &self.what else { return None };
+        // The first one is the frame.
+        let on = self.elements.iter().skip(1).filter(|e| e.kind == Kind::Shape).position(|e| e.contains(x, y))?;
+        tasks.get(on).map(|t| t.window)
+    }
+
+    /// Shows the window whose preview the mouse is on. From one to the next that takes no time.
+    fn look(&mut self) {
+        let window = self.mouse.and_then(|(x, y)| self.window_at(x, y));
+        if self.on.map(|o| o.0) != window {
+            self.on = window.map(|w| (w, Instant::now()));
+        }
+        match self.on {
+            Some((w, since)) if self.peeking.is_some() || since.elapsed() >= PEEK => self.peek(Some(w)),
+            Some(_) => {}
+            None => self.peek(None),
+        }
+    }
+
+    /// Windows itself draws the window into the popup, and keeps it up to date.
+    unsafe fn show_preview(&mut self, window: HWND, cell: &[f32; 4], scale: f32, title: f32) {
+        unsafe {
+            let Ok(thumbnail) = DwmRegisterThumbnail(self.hwnd, window) else { return };
+            self.thumbnails.push(thumbnail);
+            let size = DwmQueryThumbnailSourceSize(thumbnail).unwrap_or_default();
+            let [x, y, w, h] = cell.map(|v| v * scale);
+            let (edge, title) = (6.0 * scale, title * scale);
+            let room = (w - edge * 2.0, h - title - edge);
+            // Never larger than it is.
+            let by = (room.0 / size.cx.max(1) as f32).min(room.1 / size.cy.max(1) as f32).min(1.0);
+            let (w, h) = (size.cx as f32 * by, size.cy as f32 * by);
+            let left = (x + edge + (room.0 - w) / 2.0) as i32;
+            let top = (y + title + (room.1 - h) / 2.0) as i32;
+            let properties = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE,
+                rcDestination: RECT { left, top, right: left + w as i32, bottom: top + h as i32 },
+                fVisible: TRUE,
+                ..Default::default()
+            };
+            let _ = DwmUpdateThumbnailProperties(thumbnail, &properties);
+        }
+    }
+}
+
+/// The main one first.
+fn screens() -> Vec<Screen> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
+        unsafe {
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let (mut dpi, mut dpi_y) = (96, 96);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
+            if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                let screen = Screen { monitor: monitor.0 as isize, rect: info.rcMonitor, dpi };
+                (*(list.0 as *mut Vec<Screen>)).push(screen);
+            }
+        }
+        TRUE
+    }
+    let mut out: Vec<Screen> = Vec::new();
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&mut out as *mut _ as isize)) };
+    out.sort_by_key(|s| (s.rect.left != 0 || s.rect.top != 0, s.rect.left, s.rect.top));
+    out
+}
+
+/// Whether a window takes all of a screen, as games and films do. One that is only maximized has a
+/// title bar.
+fn fills(hwnd: HWND, screen: &Screen) -> bool {
+    let mut r = RECT::default();
+    unsafe {
+        if hwnd.is_invalid() || GetWindowRect(hwnd, &mut r).is_err() || !IsWindowVisible(hwnd).as_bool() {
+            return false;
+        }
+        let s = screen.rect;
+        let all = r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom;
+        let framed = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        let of_windows = ["Progman", "WorkerW", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow"];
+        let mut process = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut process));
+        all && !framed && process != std::process::id() && !of_windows.contains(&&*class(hwnd))
+    }
+}
+
+fn language() -> String {
+    unsafe {
+        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)).0 as usize;
+        let mut name = [0u16; 9];
+        let n = GetLocaleInfoW((layout & 0xffff) as u32, LOCALE_SISO639LANGNAME, Some(&mut name));
+        String::from_utf16_lossy(&name[..(n - 1).max(0) as usize]).to_uppercase()
+    }
+}
+
+unsafe extern "system" fn collect(hwnd: HWND, list: LPARAM) -> BOOL {
+    unsafe { (*(list.0 as *mut Vec<HWND>)).push(hwnd) };
+    TRUE
+}
+
+/// Where a new window goes: after the last one of the same app, or to the end.
+fn place_for<'a>(app: &str, apps: impl ExactSizeIterator<Item = &'a str> + DoubleEndedIterator) -> usize {
+    let end = apps.len();
+    let last = apps.enumerate().rfind(|(_, a)| !app.is_empty() && *a == app);
+    last.map_or(end, |(i, _)| i + 1)
+}
+
+/// Whether Windows would show it in the taskbar.
+fn is_task(hwnd: HWND) -> bool {
+    unsafe {
+        let style = WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
+        let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|o| !o.is_invalid());
+        let hidden = owned || style.contains(WS_EX_TOOLWINDOW) || style.contains(WS_EX_NOACTIVATE);
+        if !IsWindowVisible(hwnd).as_bool() || hidden && !style.contains(WS_EX_APPWINDOW) {
+            return false;
+        }
+        // Those on another desktop, and those of the Store that only wait.
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut c_void, 4);
+        cloaked == 0
+            && GetPropW(hwnd, w!("ITaskList_Deleted")).0.is_null()
+            && GetWindowTextLengthW(hwnd) > 0
+            && class(hwnd) != "Progman"
+    }
+}
+
+fn title(hwnd: HWND) -> String {
+    let mut text = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd, &mut text) };
+    String::from_utf16_lossy(&text[..n.max(0) as usize])
+}
+
+fn class(hwnd: HWND) -> String {
+    let mut text = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut text) };
+    String::from_utf16_lossy(&text[..n.max(0) as usize])
+}
+
+pub fn is_taskbar(hwnd: HWND) -> bool {
+    matches!(&*class(hwnd), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+/// Handles are used again, so its process is part of it.
+fn window_key(hwnd: HWND) -> String {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process)) };
+    format!("window:{}:{process}", hwnd.0 as isize)
+}
+
+fn number(key: PCWSTR, name: PCWSTR) -> Option<u32> {
+    let (mut value, mut size) = (0u32, 4u32);
+    let to = Some(&mut value as *mut u32 as *mut c_void);
+    let err = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, None, to, Some(&mut size)) };
+    err.is_ok().then_some(value)
+}
+
+fn tasks_on() -> u32 {
+    number(w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"), w!("MMTaskbarMode")).unwrap_or(0)
+}
+
+/// The desktop that is shown, from 1, and how many there are.
+pub fn desktops_by_registry() -> (usize, usize) {
+    let read = |key: &str, name: PCWSTR| {
+        let mut data = vec![0u8; 16 * 64];
+        let mut size = data.len() as u32;
+        let to = Some(data.as_mut_ptr() as *mut c_void);
+        let key = HSTRING::from(key);
+        let err = unsafe { RegGetValueW(HKEY_CURRENT_USER, &key, name, RRF_RT_REG_BINARY, None, to, Some(&mut size)) };
+        data.truncate(if err.is_ok() { size as usize } else { 0 });
+        data
+    };
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer";
+    let all = read(&format!(r"{KEY}\VirtualDesktops"), w!("VirtualDesktopIDs"));
+    let mut session = 0;
+    let _ = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
+    let mut now = read(&format!(r"{KEY}\SessionInfo\{session}\VirtualDesktops"), w!("CurrentVirtualDesktop"));
+    if now.len() != 16 {
+        now = read(&format!(r"{KEY}\VirtualDesktops"), w!("CurrentVirtualDesktop"));
+    }
+    let at = all.chunks_exact(16).position(|d| d == now).unwrap_or(0);
+    (at + 1, (all.len() / 16).max(1))
+}
+
+/// As a click in the taskbar does: to the front, or away if it is there already.
+pub fn switch_to(window: isize, active: bool) {
+    let hwnd = HWND(window as _);
+    unsafe {
+        if active && !IsIconic(hwnd).as_bool() {
+            let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
+            return;
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(GetLastActivePopup(hwnd));
+    }
+}
+
+/// What a right click offers. `None` if nothing was chosen.
+pub fn choose(owner: HWND, entries: &[(usize, PCWSTR)]) -> Option<usize> {
+    unsafe {
+        let menu = CreatePopupMenu().ok()?;
+        for &(id, text) in entries {
+            let _ = AppendMenuW(menu, MF_STRING, id, text);
+        }
+        let mut at = POINT::default();
+        let _ = GetCursorPos(&mut at);
+        // Or else a click beside it would not close it.
+        let _ = SetForegroundWindow(owner);
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN;
+        with(|w| w.panels.busy = true);
+        let chosen = TrackPopupMenu(menu, flags, at.x, at.y, None, owner, None).0 as usize;
+        with(|w| w.panels.busy = false);
+        let _ = DestroyMenu(menu);
+        (chosen != 0).then_some(chosen)
+    }
+}
+
+/// The icon of a window, of the app it belongs to, or of its program.
+pub fn window_icon(key: &str) -> Option<Picture> {
+    let hwnd = HWND(key.split(':').nth(1)?.parse::<isize>().ok()? as _);
+    // Windows of the Store are all shown by one program, which has no icon.
+    if class(hwnd) == "ApplicationFrameWindow"
+        && let Some(id) = apps::id_of_window(hwnd)
+        && let Some(icon) = apps::icon(&format!(r"shell:AppsFolder\{id}"), 48)
+    {
+        return Some(icon);
+    }
+    unsafe {
+        for size in [ICON_BIG, ICON_SMALL2, ICON_SMALL] {
+            let mut icon = 0usize;
+            let wait = SMTO_ABORTIFHUNG | SMTO_BLOCK;
+            SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(size as usize), LPARAM(0), wait, 200, Some(&mut icon));
+            if icon != 0
+                && let Some(p) = apps::picture_of(HICON(icon as _), 32)
+            {
+                return Some(p);
+            }
+        }
+        for which in [GCLP_HICON, GCLP_HICONSM] {
+            let icon = GetClassLongPtrW(hwnd, which);
+            if icon != 0
+                && let Some(p) = apps::picture_of(HICON(icon as _), 32)
+            {
+                return Some(p);
+            }
+        }
+    }
+    apps::icon(&apps::program_of_window(hwnd)?, 48)
+}
+
+fn right_click(hwnd: HWND, n: usize, hit: Hit) {
+    match hit {
+        Hit::Window(window, _) => {
+            const DESKTOP: usize = 10;
+            const PIN: usize = 20;
+            const ABOUT: usize = 21;
+            let pin = window::pin_of_window(window);
+            let mut entries = vec![
+                (SC_RESTORE as usize, w!("Restore")),
+                (SC_MINIMIZE as usize, w!("Minimize")),
+                (SC_MAXIMIZE as usize, w!("Maximize")),
+                (DESKTOP + 1, w!("Move to desktop 1")),
+                (DESKTOP + 2, w!("Move to desktop 2")),
+                (DESKTOP + 3, w!("Move to desktop 3")),
+                (DESKTOP + 4, w!("Move to desktop 4")),
+                (SC_CLOSE as usize, w!("Close")),
+            ];
+            let last = entries.len() - 1;
+            if issai::takes_text() {
+                entries.insert(last, (ABOUT, w!("Details in Task Manager")));
+            }
+            if pin.is_some() {
+                entries.insert(last, (PIN, w!("Pin to the panel")));
+            }
+            let to = HWND(window as _);
+            match choose(hwnd, &entries) {
+                Some(PIN) => window::pin(&pin.unwrap_or_default(), true),
+                Some(ABOUT) => {
+                    let mut process = 0;
+                    unsafe { GetWindowThreadProcessId(to, Some(&mut process)) };
+                    let _ = issai::open(issai::Part::Tasks, &format!("pid:{process}"));
+                }
+                Some(d) if d > DESKTOP && d <= DESKTOP + 4 => {
+                    let _ = desktops::send(window, d - DESKTOP);
+                }
+                Some(c) => unsafe {
+                    if c != SC_CLOSE as usize && c != SC_MINIMIZE as usize {
+                        let _ = SetForegroundWindow(to);
+                    }
+                    let _ = PostMessageW(Some(to), WM_SYSCOMMAND, WPARAM(c), LPARAM(0));
+                },
+                None => {}
+            }
+        }
+        Hit::Pinned(i) => {
+            let Some(Some(file)) = with(|w| w.panels.pinned(i)) else { return };
+            let windows: Vec<isize> = with(|w| w.panels.windows_of(i).map(|t| t.window).collect()).unwrap_or_default();
+            let mut entries = vec![(1, w!("New window")), (2, w!("Unpin"))];
+            if !windows.is_empty() {
+                entries.push((3, if windows.len() == 1 { w!("Close") } else { w!("Close all windows") }));
+            }
+            match choose(hwnd, &entries) {
+                Some(1) => window::open(&file),
+                Some(2) => window::pin(&file, false),
+                Some(3) => {
+                    for w in windows {
+                        let to = Some(HWND(w as _));
+                        let _ = unsafe { PostMessageW(to, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) };
+                    }
+                }
+                _ => {}
+            }
+        }
+        Hit::Tray(key) => tell(&key, WM_RBUTTONUP),
+        _ => {
+            let entries = [
+                (1, w!("Task Manager")),
+                (2, w!("Hide the panel by itself")),
+                (3, w!("Next skin")),
+                (4, w!("Use the taskbar of Windows")),
+            ];
+            match choose(hwnd, &entries) {
+                Some(1) => window::task_manager(),
+                Some(2) => window::toggle_autohide(),
+                Some(3) => window::key_skin(),
+                Some(4) => window::toggle_panel(),
+                _ => {}
+            }
+        }
+    }
+    let _ = n;
+}
+
+fn click(n: usize, hit: Hit) {
+    match hit {
+        Hit::Action(a) if a == "drawer" => {
+            with(|w| w.panels.toggle_drawer(&w.menu.skin, n));
+        }
+        Hit::Action(a) => window::panel_action(&a),
+        Hit::Pinned(i) => match with(|w| w.panels.pinned_at(i)).flatten() {
+            Some((_, Some((window, active)))) => switch_to(window, active),
+            Some((file, None)) => window::open(&file),
+            None => {}
+        },
+        Hit::Window(window, active) => switch_to(window, active),
+        Hit::Tray(_) | Hit::Nothing => {}
+    }
+}
+
+fn tell(key: &str, message: u32) {
+    let mut at = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut at) };
+    tray::tell(key, message, at);
+}
+
+unsafe extern "system" fn event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object != OBJID_WINDOW.0 {
+        return;
+    }
+    if event == EVENT_OBJECT_SHOW {
+        // Explorer brings its taskbar back for all kinds of reasons.
+        if class(hwnd).ends_with("TrayWnd") && takeover::is_bar(hwnd) {
+            takeover::put_away();
+        }
+        return;
+    }
+    with(|w| w.refresh_panels());
+}
+
+fn position(lparam: LPARAM) -> (i32, i32) {
+    (lparam.0 as i16 as i32, (lparam.0 >> 16) as i16 as i32)
+}
+
+extern "system" fn edge_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN {
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }.0 as isize;
+        with(|w| w.reveal_panel(monitor));
+        return LRESULT(0);
+    }
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let at = Some(position(lparam));
+    let point = |at, pressed| {
+        with(|w| {
+            let n = w.panels.point(hwnd, at, pressed)?;
+            w.panels.follow(&w.menu.skin);
+            w.panels.paint(&w.menu.skin);
+            Some((n, w.panels.hit(n)))
+        })
+        .flatten()
+    };
+    match msg {
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_MOUSEMOVE => {
+            let down = wparam.0 & 1 != 0;
+            match point(at, down) {
+                Some((_, Hit::Tray(key))) => tell(&key, WM_MOUSEMOVE),
+                Some((_, to)) if down => {
+                    with(|w| {
+                        w.panels.pull(&to);
+                        w.panels.paint(&w.menu.skin);
+                    });
+                }
+                _ => {}
+            }
+            track_leaving(hwnd);
+        }
+        WM_MOUSELEAVE if NO_MOUSE.get() && wparam.0 == 0 => {}
+        WM_MOUSELEAVE => {
+            point(None, false);
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            let hit = point(at, true);
+            if !matches!(&hit, Some((_, Hit::Action(a))) if a == "drawer") {
+                with(|w| w.panels.hush());
+            }
+            match hit {
+                Some((_, Hit::Tray(key))) => tell(&key, msg),
+                Some((_, Hit::Window(window, _))) => {
+                    with(|w| (w.panels.dragged, w.panels.moved) = (Some(window), false));
+                    unsafe { SetCapture(hwnd) };
+                }
+                Some((_, Hit::Pinned(i))) => {
+                    with(|w| (w.panels.pulled, w.panels.moved) = (Some(i), false));
+                    unsafe { SetCapture(hwnd) };
+                }
+                _ => {}
+            }
+        }
+        WM_CAPTURECHANGED => {
+            with(|w| (w.panels.dragged, w.panels.pulled) = (None, None));
+        }
+        WM_LBUTTONUP => {
+            let (dragged, pulled, moved) = with(|w| {
+                let p = &mut w.panels;
+                if p.pulled.is_some() && p.moved {
+                    let _ = p.pins.save();
+                }
+                (p.dragged.take(), p.pulled.take(), std::mem::take(&mut p.moved))
+            })
+            .unwrap_or_default();
+            if dragged.is_some() || pulled.is_some() {
+                let _ = unsafe { ReleaseCapture() };
+            }
+            match (point(at, false), dragged) {
+                (Some((_, Hit::Window(..) | Hit::Pinned(_) | Hit::Nothing)), _) if moved => {}
+                // Let go of elsewhere.
+                (Some((_, ref hit)), None) if pulled.is_some_and(|p| *hit != Hit::Pinned(p)) => {}
+                // Dropped on a desktop.
+                (Some((_, Hit::Action(a))), Some(window)) => {
+                    if let Some(to) = a.strip_prefix("desktop:").and_then(|n| n.parse().ok()) {
+                        let _ = desktops::send(window, to);
+                        with(|w| w.refresh_panels());
+                    }
+                }
+                (Some((n, Hit::Window(window, active))), Some(d)) if window == d => {
+                    click(n, Hit::Window(window, active));
+                }
+                (Some((_, Hit::Tray(key))), None) => tell(&key, WM_LBUTTONUP),
+                (Some((n, hit)), None) => click(n, hit),
+                _ => {}
+            }
+        }
+        // Another window of the same.
+        WM_MBUTTONUP => {
+            if let Some((_, Hit::Pinned(i))) = point(at, false)
+                && let Some(Some((file, _))) = with(|w| w.panels.pinned_at(i))
+            {
+                window::open(&file);
+            }
+        }
+        WM_RBUTTONDOWN => {
+            with(|w| w.panels.hush());
+            if let Some((_, Hit::Tray(key))) = point(at, false) {
+                tell(&key, msg);
+            }
+        }
+        WM_RBUTTONUP => {
+            if let Some((n, hit)) = point(at, false) {
+                right_click(hwnd, n, hit);
+            }
+        }
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+    LRESULT(0)
+}
+
+extern "system" fn popup_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let point = |at: Option<(i32, i32)>, pressed: bool| {
+        with(|w| {
+            let scale = w.panels.list.get(w.panels.popup.as_ref()?.panel)?.scale;
+            let p = w.panels.popup.as_mut()?;
+            p.mouse = at.map(|(x, y)| (x as f32 / scale, y as f32 / scale));
+            p.pressed = pressed;
+            p.left = Instant::now();
+            if p.mouse.is_none() || matches!(p.what, Some(What::Previews(_))) {
+                p.look();
+            }
+            w.panels.paint_popup(&w.menu.skin);
+            w.panels.popup_hit()
+        })
+        .flatten()
+    };
+    let at = Some(position(lparam));
+    match msg {
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_ERASEBKGND => return LRESULT(1),
+        WM_PAINT => unsafe {
+            let mut paint = PAINTSTRUCT::default();
+            let dc = BeginPaint(hwnd, &mut paint);
+            with(|w| {
+                if let Some(p) = &w.panels.popup {
+                    let from = Some(p.painter.dc());
+                    let _ = BitBlt(dc, 0, 0, p.painter.width, p.painter.height, from, 0, 0, SRCCOPY);
+                }
+            });
+            let _ = EndPaint(hwnd, &paint);
+        },
+        WM_MOUSEMOVE => {
+            if let Some(Inside::Tray(key)) = point(at, wparam.0 & 1 != 0) {
+                tell(&key, msg);
+            }
+            track_leaving(hwnd);
+        }
+        WM_MOUSELEAVE if NO_MOUSE.get() && wparam.0 == 0 => {}
+        WM_MOUSELEAVE => {
+            point(None, false);
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP => {
+            match (point(at, msg == WM_LBUTTONDOWN), msg) {
+                (Some(Inside::Tray(key)), _) if msg != WM_MBUTTONUP => tell(&key, msg),
+                (Some(Inside::Window(window)), WM_LBUTTONUP) => {
+                    // First, so that the others do not come back in between.
+                    switch_to(window, false);
+                    with(|w| w.panels.hush());
+                }
+                (Some(Inside::Close(window)), WM_LBUTTONUP)
+                | (Some(Inside::Window(window) | Inside::Close(window)), WM_MBUTTONUP) => {
+                    with(|w| w.panels.popup.as_mut().map(|p| p.peek(None)));
+                    let hwnd = Some(HWND(window as _));
+                    let _ = unsafe { PostMessageW(hwnd, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) };
+                }
+                _ => {}
+            }
+        }
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+    LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(window: isize) -> Task {
+        Task {
+            window,
+            title: "a".into(),
+            icon: "a".into(),
+            active: false,
+            minimized: false,
+            flashing: false,
+            progress: None,
+            badge: None,
+        }
+    }
+
+    #[test]
+    fn previews_fit_on_the_screen() {
+        for (count, shown) in [(1, 1), (3, 3), (9, 9), (90, 18)] {
+            let ([w, h], cells) = preview_cells(count, 2000.0, 24.0);
+            assert_eq!(cells.len(), shown);
+            assert!(w <= 2000.0 && cells.iter().all(|c| c[0] + c[2] <= w && c[1] + c[3] <= h && c[2] >= NARROW));
+        }
+    }
+
+    #[test]
+    fn previews_follow_at_once_except_on_the_way_to_them() {
+        let window = Hit::Window(1, false);
+        assert_eq!(rest(None, &window), REST);
+        assert_eq!(rest(Some(&Hit::Pinned(0)), &Hit::Pinned(1)), Duration::ZERO);
+        assert_eq!(rest(Some(&Hit::Window(2, true)), &window), Duration::ZERO);
+        assert_eq!(rest(Some(&Hit::Pinned(0)), &window), CROSSING);
+        assert!(window.same(&Hit::Window(1, true)) && !window.same(&Hit::Window(2, false)));
+    }
+
+    #[test]
+    fn new_windows_go_beside_those_of_their_app() {
+        let place = |app| place_for(app, ["a", "b", "a", "", "c"].into_iter());
+        assert_eq!((place("a"), place("b"), place("c")), (3, 2, 5));
+        assert_eq!((place("d"), place("")), (5, 5));
+    }
+
+    #[test]
+    fn windows_are_shown_where_the_settings_say() {
+        let tasks = [(task(1), 7), (task(2), 8)];
+        let of =
+            |mode, first, monitor| shown_on(&tasks, mode, first, monitor).iter().map(|t| t.window).collect::<Vec<_>>();
+        assert_eq!(of(0, false, 7), [1, 2]);
+        assert_eq!((of(1, true, 7), of(1, false, 8)), (vec![1, 2], vec![2]));
+        assert_eq!((of(2, true, 7), of(2, false, 8)), (vec![1], vec![2]));
+    }
+
+    #[test]
+    fn buttons_never_leave_the_panel() {
+        let panel = crate::skin::load(crate::skin::DEFAULT).unwrap().panel.unwrap();
+        for e in panel.laid_out(panel.size[0]).iter() {
+            let [x, y, w, h] = e.rect;
+            assert!(x >= 0.0 && x + w <= panel.size[0] + 0.01 && y + h <= panel.size[1] + 0.01, "{:?}", e.rect);
+            for count in [0, 1, 6, 80] {
+                let rects = match e.kind {
+                    Kind::Pinned | Kind::Windows => slots(e, count),
+                    Kind::Tray => cells(e, count),
+                    _ => continue,
+                };
+                assert!(rects.iter().all(|r| r[0] + r[2] <= x + w + 0.01 && r[1] >= y && r[1] + r[3] <= y + h + 0.01));
+            }
+        }
+    }
+
+    #[test]
+    fn a_panel_hides_only_when_nobody_needs_it() {
+        let start = Instant::now();
+        let later = |ms| start + Duration::from_millis(ms);
+        let mut left = None;
+        // It waits a moment, in case the mouse comes back.
+        assert!(stays(true, true, false, false, &mut left, start));
+        assert!(stays(true, true, false, false, &mut left, later(300)));
+        assert!(stays(true, true, false, true, &mut left, later(400)));
+        assert!(stays(true, true, false, false, &mut left, later(700)));
+        assert!(!stays(true, true, false, false, &mut left, later(1200)));
+        // Being needed does not bring it, and what fills the screen always sends it away.
+        assert!(!stays(false, true, false, true, &mut None, start));
+        assert!(!stays(true, true, true, true, &mut None, start) && !stays(true, false, true, true, &mut None, start));
+        assert!(stays(false, false, false, false, &mut None, start));
+    }
+}

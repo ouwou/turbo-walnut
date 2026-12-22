@@ -1,0 +1,380 @@
+//! Skins: a folder with a `skin.toml` and its pictures. A skin is a list of elements, drawn in
+//! order; whatever they leave transparent is not part of the window. See SKINS.md.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::Deserialize;
+
+pub const DEFAULT: &str = "cde";
+
+/// Skins that are always there, even without a skins folder.
+const BUILT_IN: [(&str, &str); 4] = [
+    ("amp", include_str!("../skins/amp/skin.toml")),
+    (DEFAULT, include_str!("../skins/cde/skin.toml")),
+    ("midnight", include_str!("../skins/midnight/skin.toml")),
+    ("ooze", include_str!("../skins/ooze/skin.toml")),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Fill {
+    One(String),
+    /// A gradient, evenly spread along `angle`.
+    Many(Vec<String>),
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// A rectangle, or any shape with `points`.
+    Shape,
+    Image,
+    Text,
+    Button,
+    /// What is typed.
+    Search,
+    /// The results.
+    List,
+    /// The spectrum of what the computer plays.
+    Visualizer,
+    /// With hands.
+    Clock,
+    /// In the panel: what is pinned to the taskbar.
+    Pinned,
+    /// In the panel: the open windows.
+    Windows,
+    /// In the panel: the icons of running programs, in as many rows as fit.
+    Tray,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Element {
+    #[serde(rename = "type")]
+    pub kind: Kind,
+    /// x, y, width, height
+    pub rect: [f32; 4],
+    pub fill: Option<Fill>,
+    pub hover: Option<Fill>,
+    /// Of gradients, in degrees. 90 is top to bottom.
+    #[serde(default = "down")]
+    pub angle: f32,
+    pub stroke: Option<String>,
+    #[serde(default = "one")]
+    pub stroke_width: f32,
+    #[serde(default)]
+    pub radius: f32,
+    /// Light and dark edge.
+    pub bevel: Option<[String; 2]>,
+    #[serde(default = "one")]
+    pub bevel_width: f32,
+    /// Corners of a polygon, relative to the rect.
+    #[serde(default)]
+    pub points: Vec<[f32; 2]>,
+    /// Rounds the corners of the polygon into a blob.
+    #[serde(default)]
+    pub smooth: bool,
+    pub image: Option<String>,
+    /// Left, top, right and bottom edges of the image that are not stretched.
+    pub slice: Option<[f32; 4]>,
+    #[serde(default = "one")]
+    pub opacity: f32,
+
+    #[serde(default)]
+    pub text: String,
+    pub font: Option<String>,
+    #[serde(default = "text_size")]
+    pub size: f32,
+    #[serde(default = "weight")]
+    pub weight: i32,
+    pub color: Option<String>,
+    #[serde(default)]
+    pub align: Align,
+    /// See `Click` for what there is.
+    #[serde(default)]
+    pub action: String,
+
+    #[serde(default = "row")]
+    pub row: f32,
+    #[serde(default = "icon")]
+    pub icon: f32,
+    pub selected: Option<Fill>,
+    pub selected_color: Option<String>,
+    /// Of the second line, and of the hint in the search box.
+    pub dim: Option<String>,
+    /// Of the letters that match.
+    pub mark: Option<String>,
+
+    #[serde(default = "bars")]
+    pub bars: usize,
+    #[serde(default = "gap")]
+    pub gap: f32,
+    /// Height of the blocks bars are made of. 0 for solid bars.
+    #[serde(default)]
+    pub block: f32,
+    pub peak: Option<String>,
+}
+
+fn down() -> f32 {
+    90.0
+}
+fn one() -> f32 {
+    1.0
+}
+fn text_size() -> f32 {
+    13.0
+}
+fn weight() -> i32 {
+    400
+}
+fn row() -> f32 {
+    40.0
+}
+fn icon() -> f32 {
+    24.0
+}
+fn bars() -> usize {
+    24
+}
+fn gap() -> f32 {
+    1.0
+}
+
+impl Element {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        let [l, t, w, h] = self.rect;
+        x >= l && x < l + w && y >= t && y < t + h
+    }
+
+    /// Rows of a list that are on screen at once.
+    pub fn rows(&self) -> usize {
+        (self.rect[3] / self.row.max(8.0)).floor().max(1.0) as usize
+    }
+}
+
+/// Takes the place of the taskbar, at the bottom of each screen.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Panel {
+    /// A width of 0 is that of the screen.
+    pub size: [f32; 2],
+    #[serde(rename = "element", default)]
+    pub elements: Vec<Element>,
+    /// How tips, previews and the drawer look.
+    pub popup: Element,
+}
+
+impl Panel {
+    /// The elements for a panel of a width. An x below 0 counts from the right, and a width of 0
+    /// or less ends that far from it.
+    pub fn laid_out(&self, width: f32) -> Vec<Element> {
+        let mut out = self.elements.clone();
+        for e in &mut out {
+            let [x, _, w, _] = &mut e.rect;
+            if *x < 0.0 {
+                *x += width;
+            }
+            if *w <= 0.0 {
+                *w = (width - *x + *w).max(0.0);
+            }
+        }
+        out
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Skin {
+    pub name: String,
+    /// Only for whoever reads the file.
+    #[serde(default, rename = "author")]
+    pub _author: String,
+    pub size: [f32; 2],
+    /// Hard edges instead of smooth ones, for pixel art.
+    #[serde(default)]
+    pub pixels: bool,
+    pub font: Option<String>,
+    /// Used as "$name" wherever a color goes.
+    #[serde(default)]
+    pub colors: HashMap<String, String>,
+    #[serde(rename = "element", default)]
+    pub elements: Vec<Element>,
+    /// Without one, the taskbar is left as it is.
+    pub panel: Option<Panel>,
+    /// Its folder, for pictures. `None` for a built-in one.
+    #[serde(skip)]
+    pub folder: Option<PathBuf>,
+}
+
+impl Skin {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let skin: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        if !skin.size.iter().all(|s| (50.0..=4000.0).contains(s)) {
+            return Err("size has to be between 50 and 4000".into());
+        }
+        for wanted in [Kind::Search, Kind::List] {
+            if !skin.elements.iter().any(|e| e.kind == wanted) {
+                return Err(format!("there is no element of type {wanted:?}").to_lowercase());
+            }
+        }
+        if skin.panel.as_ref().is_some_and(|p| !(20.0..=400.0).contains(&p.size[1])) {
+            return Err("a panel has to be between 20 and 400 high".into());
+        }
+        let panel = skin.panel.iter().flat_map(|p| p.elements.iter().chain([&p.popup]));
+        for e in skin.elements.iter().chain(panel) {
+            let fills = [&e.fill, &e.hover, &e.selected].into_iter().flatten();
+            let of_fills = fills.flat_map(|f| match f {
+                Fill::One(c) => std::slice::from_ref(c),
+                Fill::Many(c) => c.as_slice(),
+            });
+            let single = [&e.stroke, &e.color, &e.selected_color, &e.dim, &e.mark, &e.peak].into_iter().flatten();
+            for c in of_fills.chain(single).chain(e.bevel.iter().flatten()) {
+                skin.color(c).ok_or_else(|| format!("{c:?} is not a color"))?;
+            }
+            if matches!(&e.fill, Some(Fill::Many(c)) if c.len() < 2) {
+                return Err("a gradient needs two colors or more".into());
+            }
+        }
+        Ok(skin)
+    }
+
+    /// "#rgb", "#rrggbb", "#rrggbbaa" or "$name".
+    pub fn color(&self, text: &str) -> Option<Color> {
+        let text = match text.strip_prefix('$') {
+            Some(name) => self.colors.get(name)?,
+            None => text,
+        };
+        let hex = text.strip_prefix('#').filter(|h| h.is_ascii())?;
+        let long = if hex.len() == 3 { hex.chars().flat_map(|c| [c, c]).collect() } else { hex.to_string() };
+        if !matches!(long.len(), 6 | 8) {
+            return None;
+        }
+        let part = |i: usize| match long.get(i..i + 2) {
+            Some(p) => u8::from_str_radix(p, 16).ok().map(|v| v as f32 / 255.0),
+            None => Some(1.0),
+        };
+        Some(Color { r: part(0)?, g: part(2)?, b: part(4)?, a: part(6)? })
+    }
+
+    pub fn list(&self) -> &Element {
+        self.elements.iter().find(|e| e.kind == Kind::List).expect("checked when it was read")
+    }
+
+    pub fn has_visualizer(&self) -> bool {
+        self.elements.iter().any(|e| e.kind == Kind::Visualizer)
+    }
+}
+
+/// Where skins are looked for; the first folder with a name wins.
+fn folders() -> Vec<PathBuf> {
+    let mut out = vec![crate::home().join("skins")];
+    if let Ok(exe) = std::env::current_exe() {
+        out.extend(exe.ancestors().skip(1).take(3).map(|a| a.join("skins")));
+    }
+    out
+}
+
+/// The ids of all skins, in order.
+pub fn all() -> Vec<String> {
+    let mut out: Vec<String> = BUILT_IN.iter().map(|b| b.0.to_string()).collect();
+    for entry in folders().iter().filter_map(|f| f.read_dir().ok()).flatten().flatten() {
+        if entry.path().join("skin.toml").is_file() {
+            out.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+pub fn load(id: &str) -> Result<Skin, String> {
+    // An id is the name of a folder and nothing more.
+    if id.contains(['/', '\\', ':']) || id.contains("..") {
+        return Err(format!("{id:?} is not a skin"));
+    }
+    for folder in folders().iter().map(|f| f.join(id)) {
+        if let Ok(text) = std::fs::read_to_string(folder.join("skin.toml")) {
+            return Skin::parse(&text).map(|s| Skin { folder: Some(folder), ..s });
+        }
+    }
+    let built_in = BUILT_IN.iter().find(|b| b.0 == id).ok_or_else(|| format!("there is no skin {id:?}"))?;
+    Skin::parse(built_in.1)
+}
+
+/// The folder a skin is read from, and when anything in it was changed last. `None` for a
+/// built-in one that nobody made their own version of.
+pub fn version(id: &str) -> Option<(PathBuf, SystemTime)> {
+    let folder = folders().into_iter().map(|f| f.join(id)).find(|f| f.join("skin.toml").is_file())?;
+    let time = changed(&folder)?;
+    Some((folder, time))
+}
+
+fn changed(folder: &Path) -> Option<SystemTime> {
+    folder.read_dir().ok()?.flatten().filter_map(|f| f.metadata().ok()?.modified().ok()).max()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn built_in_skins_are_fine() {
+        for (id, text) in BUILT_IN {
+            if let Err(e) = Skin::parse(text) {
+                panic!("{id}: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_panel_is_as_wide_as_it_has_to_be() {
+        let e = |rect: &str| format!("[[element]]\ntype='shape'\nrect={rect}\n");
+        let text = format!(
+            "size=[0,40]\n{}{}{}[popup]\ntype='shape'\nrect=[0,0,0,0]",
+            e("[0,0,0,40]"),
+            e("[-50,0,40,40]"),
+            e("[100,0,-60,40]")
+        );
+        let panel: Panel = toml::from_str(&text).unwrap();
+        let rects: Vec<_> = panel.laid_out(1000.0).iter().map(|e| e.rect).collect();
+        assert_eq!(rects, [[0.0, 0.0, 1000.0, 40.0], [950.0, 0.0, 40.0, 40.0], [100.0, 0.0, 840.0, 40.0]]);
+    }
+
+    #[test]
+    fn reads_colors() {
+        let mut skin = Skin::parse(BUILT_IN[0].1).unwrap();
+        skin.colors.insert("x".into(), "#f00".into());
+        assert_eq!(skin.color("$x"), Some(Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }));
+        assert_eq!(skin.color("#00000080").unwrap().a, 128.0 / 255.0);
+        for bad in ["red", "#12", "#gggggg", "$nothing", "#éé"] {
+            assert_eq!(skin.color(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn says_what_is_wrong() {
+        assert!(Skin::parse("name='a'\nsize=[100,100]").unwrap_err().contains("search"));
+        let typo = "name='a'\nsize=[100,100]\n[[element]]\ntype='shape'\nrect=[0,0,1,1]\nfil='#fff'";
+        assert!(Skin::parse(typo).unwrap_err().contains("fil"));
+        assert!(load(r"..\secret").is_err());
+    }
+}

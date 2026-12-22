@@ -1,0 +1,1599 @@
+//! The window, its keys and mouse, and what happens when something is picked.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::SystemTime;
+
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::DataExchange::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::*;
+use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Shutdown::LockWorkStation;
+use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::*;
+
+use crate::apps::{self, App, Picture};
+use crate::audio::{Audio, BANDS};
+use crate::paint::{Now, Painter, Task, View};
+use crate::panel::{self, Panels};
+use crate::results::{self, Action, Command, Item, Memory};
+use crate::skin::{self, Kind, Skin};
+use crate::{Config, Place, home, now};
+use crate::{desktops, issai, takeover, tray, winkey};
+
+const CLASS: PCWSTR = w!("whip");
+/// Of WM_COPYDATA: pin something. One more is to unpin it.
+const PIN: usize = 0x7768_6970;
+const WM_EVENT: u32 = WM_APP + 1;
+const WM_SHOW: u32 = WM_APP + 2;
+const HOTKEY: i32 = 1;
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
+const TIMER: usize = 1;
+const PANEL_TIMER: usize = 2;
+const WATCH_TIMER: usize = 3;
+const SLIDE_TIMER: usize = 4;
+/// Between two pictures, in milliseconds: with a visualizer, and without.
+const FAST: u32 = 33;
+const SLOW: u32 = 500;
+const ICON: i32 = 48;
+/// Shorter texts match too many files to be of use.
+const FILES_FROM: usize = 3;
+
+type Outcome<T> = std::result::Result<T, Box<dyn Error>>;
+
+enum Event {
+    Apps(Vec<App>),
+    Files(u64, Vec<Item>),
+    Icon(String, Option<Picture>),
+    /// Something about the icons beside the clock.
+    Tray,
+}
+
+/// The channel, and a nudge for the window to look at it.
+#[derive(Clone)]
+struct Post(Sender<Event>, isize);
+
+impl Post {
+    fn send(&self, event: Event) {
+        if self.0.send(event).is_ok() {
+            let _ = unsafe { PostMessageW(Some(HWND(self.1 as _)), WM_EVENT, WPARAM(0), LPARAM(0)) };
+        }
+    }
+}
+
+pub struct Menu {
+    config: Config,
+    pub skin: Skin,
+    skin_version: Option<(PathBuf, SystemTime)>,
+    /// Since the panels were made.
+    skin_changed: bool,
+    painter: Painter,
+    apps: Vec<App>,
+    memory: Memory,
+    text: Vec<char>,
+    caret: usize,
+    /// The other end of what is selected of the text, or the same place.
+    anchor: usize,
+    /// The mouse selects.
+    selecting: bool,
+    /// Results up to here do not depend on files.
+    own: usize,
+    items: Vec<Item>,
+    selected: usize,
+    scroll: usize,
+    mouse: Option<(f32, f32)>,
+    levels: [f32; BANDS],
+    peaks: [f32; BANDS],
+    note: String,
+    /// Asked about already.
+    sure: Option<Command>,
+    /// Counts the texts, to tell late answers.
+    turn: u64,
+}
+
+impl Menu {
+    fn new(config: Config) -> Outcome<Self> {
+        let (skin, note) = match skin::load(&config.skin) {
+            Ok(s) => (s, String::new()),
+            Err(e) => (skin::load(skin::DEFAULT)?, e),
+        };
+        Ok(Self {
+            skin_version: skin::version(&config.skin),
+            skin_changed: false,
+            config,
+            skin,
+            painter: Painter::new()?,
+            apps: vec![],
+            memory: Memory::load(),
+            text: vec![],
+            caret: 0,
+            anchor: 0,
+            selecting: false,
+            own: 0,
+            items: vec![],
+            selected: 0,
+            scroll: 0,
+            mouse: None,
+            levels: [0.0; BANDS],
+            peaks: [0.0; BANDS],
+            note,
+            sure: None,
+            turn: 0,
+        })
+    }
+
+    fn typed(&self) -> String {
+        self.text.iter().collect()
+    }
+
+    /// The text is another one: everything starts over.
+    fn search(&mut self) {
+        self.turn += 1;
+        self.items = results::find(&self.typed(), &self.apps, &self.memory, now());
+        self.own = self.items.len();
+        (self.selected, self.scroll, self.sure) = (0, 0, None);
+    }
+
+    /// Files go below the rest, so nothing that is there moves, and the selection stays.
+    fn add_files(&mut self, mut files: Vec<Item>) {
+        self.memory.sort(&self.typed(), &mut files, now());
+        self.items.truncate(self.own);
+        self.items.extend(files);
+        self.selected = self.selected.min(self.items.len().saturating_sub(1));
+    }
+
+    /// Apps were read again, while the menu may be open: stay on what is selected.
+    fn set_apps(&mut self, apps: Vec<App>) {
+        self.apps = apps;
+        let files = self.items.split_off(self.own.min(self.items.len()));
+        let before = self.items.get(self.selected).map(|i| i.action.clone());
+        self.items = results::find(&self.typed(), &self.apps, &self.memory, now());
+        self.own = self.items.len();
+        self.items.extend(files);
+        let same = before.and_then(|b| self.items.iter().position(|i| i.action == b));
+        self.selected = same.unwrap_or(0);
+        self.reveal();
+    }
+
+    fn select(&mut self, to: isize) {
+        let last = self.items.len().saturating_sub(1) as isize;
+        self.selected = to.clamp(0, last) as usize;
+        self.sure = None;
+        self.note.clear();
+        self.reveal();
+    }
+
+    fn reveal(&mut self) {
+        let rows = self.skin.list().rows();
+        self.scroll = self.scroll.clamp((self.selected + 1).saturating_sub(rows), self.selected);
+    }
+
+    fn set_skin(&mut self, id: &str) {
+        match skin::load(id) {
+            Ok(s) => {
+                self.skin_version = skin::version(id);
+                self.skin = s;
+                self.skin_changed = true;
+                self.painter.skin_changed();
+                self.note.clear();
+                self.config.skin = id.into();
+                self.reveal();
+            }
+            // Someone is in the middle of editing it. The one before stays.
+            Err(e) => self.note = e.lines().next().unwrap_or_default().into(),
+        }
+    }
+
+    fn reload_skin(&mut self) {
+        let version = skin::version(&self.config.skin);
+        if version != self.skin_version {
+            self.skin_version = version;
+            self.set_skin(&self.config.skin.clone());
+        }
+    }
+
+    fn next_skin(&mut self) {
+        let all = skin::all();
+        let at = all.iter().position(|s| *s == self.config.skin).map_or(0, |i| i + 1);
+        self.set_skin(&all[at % all.len()].clone());
+    }
+
+    /// Results on screen whose icons are not there yet.
+    fn missing(&self) -> Vec<String> {
+        let shown = self.items.iter().skip(self.scroll).take(self.skin.list().rows() + 2);
+        shown.filter_map(Item::icon).filter(|i| !self.painter.has_icon(i)).collect()
+    }
+
+    fn paint(&mut self, scale: f32) -> Outcome<()> {
+        let [w, h] = self.skin.size.map(|s| (s * scale).round() as i32);
+        self.painter.resize(w, h)?;
+        let text = self.typed();
+        let (from, to) = self.marked();
+        let view = View {
+            caret: self.units(self.caret),
+            marked: (self.units(from), self.units(to)),
+            text: &text,
+            items: &self.items,
+            selected: self.selected,
+            scroll: self.scroll,
+            mouse: self.mouse,
+            levels: self.levels,
+            peaks: self.peaks,
+            now: clock(),
+            note: &self.note,
+            ..Default::default()
+        };
+        Ok(self.painter.paint(&self.skin, &self.skin.elements, &view, scale)?)
+    }
+
+    /// Where a letter is in UTF-16.
+    fn units(&self, at: usize) -> u32 {
+        self.text[..at].iter().map(|c| c.len_utf16() as u32).sum()
+    }
+
+    fn put(&mut self, text: &str) {
+        let new: Vec<char> = text.chars().filter(|c| !c.is_control()).take(200).collect();
+        let (from, to) = self.marked();
+        self.go(from + new.len(), false);
+        self.text.splice(from..to, new);
+        self.note.clear();
+        self.search();
+    }
+
+    fn erase(&mut self, from: usize, to: usize) {
+        self.text.drain(from..to);
+        self.go(from, false);
+        self.note.clear();
+        self.search();
+    }
+
+    /// What is selected of the text.
+    fn marked(&self) -> (usize, usize) {
+        (self.caret.min(self.anchor), self.caret.max(self.anchor))
+    }
+
+    fn go(&mut self, to: usize, selects: bool) {
+        self.caret = to;
+        if !selects {
+            self.anchor = to;
+        }
+    }
+
+    /// Where in the text the mouse is.
+    fn letter_at(&self, x: f32) -> usize {
+        let Some(e) = self.skin.elements.iter().find(|e| e.kind == Kind::Search) else { return 0 };
+        let at = self.painter.text_at(&self.skin, e, &self.typed(), self.units(self.caret), x).unwrap_or(0);
+        (0..self.text.len()).find(|&i| self.units(i) >= at).unwrap_or(self.text.len())
+    }
+
+    fn word_after(&self) -> usize {
+        let rest = &self.text[self.caret..];
+        let word = rest.iter().position(|c| *c == ' ').unwrap_or(rest.len());
+        let gap = rest[word..].iter().take_while(|c| **c == ' ').count();
+        self.caret + word + gap
+    }
+
+    fn word_before(&self) -> usize {
+        let mut at = self.caret;
+        while at > 0 && self.text[at - 1] == ' ' {
+            at -= 1;
+        }
+        while at > 0 && self.text[at - 1] != ' ' {
+            at -= 1;
+        }
+        at
+    }
+}
+
+pub fn clock() -> Now {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let t = unsafe { GetLocalTime() };
+    Now {
+        hour: t.wHour,
+        minute: t.wMinute,
+        day: t.wDay,
+        weekday: DAYS[t.wDayOfWeek as usize % 7],
+        month: MONTHS[(t.wMonth as usize + 11) % 12],
+    }
+}
+
+pub struct Window {
+    hwnd: HWND,
+    pub menu: Menu,
+    pub panels: Panels,
+    /// While the taskbar is put away: what programs send their icons to, and whether the taskbar
+    /// hid itself before.
+    host: Option<tray::Host>,
+    hid_itself: Option<bool>,
+    /// Icons changed since they were compared with Explorer's.
+    tray_changed: bool,
+    /// Explorer's taskbar, and for how many seconds more its icons are looked at. When it starts,
+    /// some are sent before there is anyone else to send them to.
+    bar: Option<HWND>,
+    settling: u32,
+    /// What Windows sends when windows come, go or want attention.
+    shell_hook: u32,
+    audio: Audio,
+    events: Receiver<Event>,
+    icons: Sender<String>,
+    asked: HashSet<String>,
+    files: Sender<(u64, String)>,
+    post: Post,
+    scale: f32,
+    visible: bool,
+    /// What was in front before the menu.
+    before: HWND,
+    ticks: u32,
+}
+
+thread_local! {
+    static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
+}
+
+/// Calls into Windows can lead back here while the window is in use; those messages are skipped.
+pub fn with<T>(f: impl FnOnce(&mut Window) -> T) -> Option<T> {
+    WINDOW.with(|w| w.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+pub fn complain(text: &str) {
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("whip"), MB_ICONERROR) };
+}
+
+pub fn run(show: bool) -> Outcome<()> {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        // Started again: the one that runs already is shown.
+        if let Ok(other) = FindWindowW(CLASS, None) {
+            let mut process = 0;
+            GetWindowThreadProcessId(other, Some(&mut process));
+            let _ = AllowSetForegroundWindow(process);
+            PostMessageW(Some(other), WM_SHOW, WPARAM(0), LPARAM(0))?;
+            return Ok(());
+        }
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        std::fs::create_dir_all(home().join("skins"))?;
+        // Not one that is being worked on.
+        if !cfg!(debug_assertions) {
+            let _ = issai::offer_to_pin();
+        }
+        let config = Config::load();
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let class = WNDCLASSW {
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(procedure),
+            hInstance: instance,
+            lpszClassName: CLASS,
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            ..Default::default()
+        };
+        RegisterClassW(&class);
+        panel::register()?;
+        let style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        let hwnd = CreateWindowExW(style, CLASS, w!("whip"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance), None)?;
+        let (keys, key) = hotkey(&config.hotkey).ok_or_else(|| format!("{:?} is not a hotkey", config.hotkey))?;
+        RegisterHotKey(Some(hwnd), HOTKEY, keys | MOD_NOREPEAT, key.0 as u32).map_err(|_| {
+            format!(
+                "Another program uses {} already. Set another hotkey in {}",
+                config.hotkey,
+                home().join("config.toml").display()
+            )
+        })?;
+        let _ = config.save();
+        // Without it the other hotkey still works.
+        let _ = RegisterHotKey(Some(hwnd), HOTKEY + 1, MOD_WIN | MOD_NOREPEAT, winkey::SIGNAL.0 as u32);
+        winkey::set(config.windows_key);
+        winkey::start();
+
+        let (sender, events) = channel();
+        let post = Post(sender, hwnd.0 as isize);
+        let window = Window {
+            hwnd,
+            menu: Menu::new(config)?,
+            panels: Panels::default(),
+            host: None,
+            hid_itself: None,
+            tray_changed: false,
+            bar: None,
+            settling: 0,
+            shell_hook: RegisterWindowMessageW(w!("SHELLHOOK")),
+            audio: Audio::new(),
+            events,
+            icons: icon_reader(post.clone()),
+            asked: HashSet::new(),
+            files: file_finder(post.clone()),
+            post,
+            scale: 1.0,
+            visible: false,
+            before: HWND::default(),
+            ticks: 0,
+        };
+        window.read_apps();
+        WINDOW.with(|w| *w.borrow_mut() = Some(window));
+        let _ = RegisterShellHookWindow(hwnd);
+        SetTimer(Some(hwnd), PANEL_TIMER, 1000, None);
+        with(Window::build_panels);
+        if show {
+            PostMessageW(Some(hwnd), WM_SHOW, WPARAM(0), LPARAM(0))?;
+        }
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        with(Window::give_back);
+        Ok(())
+    }
+}
+
+/// Draws the menu into a file, with the apps of this computer and a made up sound.
+pub fn shot(skin: &str, text: &str, file: &Path) -> Outcome<()> {
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    skin::load(skin)?;
+    let mut menu = Menu::new(Config { skin: skin.into(), ..Config::default() })?;
+    menu.apps = apps::list();
+    menu.put(text);
+    if menu.text.len() >= FILES_FROM {
+        menu.add_files(results::files(text, &mut issai::Issai::default()));
+    }
+    for of in menu.missing() {
+        let icon = apps::icon(&of, ICON);
+        menu.painter.add_icon(of, icon);
+    }
+    menu.levels = std::array::from_fn(|i| {
+        let i = i as f32;
+        ((1.0 - i / 80.0) * (0.55 + 0.45 * (i * 0.7).sin() * (i * 0.23).cos())).clamp(0.05, 1.0)
+    });
+    menu.peaks = menu.levels.map(|l| (l + 0.08).min(1.0));
+    menu.paint(2.0)?;
+    write_png(&menu.painter, file)
+}
+
+/// The same for the panel, with made up windows.
+pub fn shot_panel(skin: &str, file: &Path) -> Outcome<()> {
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    let skin = skin::load(skin)?;
+    let panel = skin.panel.as_ref().ok_or("this skin has no panel")?;
+    let mut painter = Painter::new()?;
+    let pinned: Vec<String> = apps::pinned_files().iter().map(|f| f.to_string_lossy().into_owned()).collect();
+    for of in &pinned {
+        painter.add_icon(of.clone(), apps::icon(of, ICON));
+    }
+    let task = |n: usize, title: &str| Task {
+        window: n as isize,
+        title: title.into(),
+        icon: pinned.get(n).cloned().unwrap_or_default(),
+        active: n == 0,
+        minimized: n == 1,
+        flashing: n == 2,
+        progress: (n == 3).then_some((0.6, 2)),
+        badge: None,
+    };
+    let tasks = [task(0, "Active window"), task(1, "Minimized"), task(2, "Look at me"), task(3, "A window")];
+    let tray: Vec<String> = pinned.iter().cycle().take(9).cloned().collect();
+    let language = "EN";
+    let view = View { now: clock(), pinned: &pinned, tasks: &tasks, tray: &tray, language, ..Default::default() };
+    let scale = 2.0;
+    let width = if panel.size[0] > 0.0 { panel.size[0] } else { 1280.0 };
+    painter.resize((width * scale) as i32, (panel.size[1] * scale) as i32)?;
+    painter.paint(&skin, &panel.laid_out(width), &view, scale)?;
+    write_png(&painter, file)
+}
+
+fn write_png(painter: &Painter, file: &Path) -> Outcome<()> {
+    let straight = |p: &[u8]| {
+        let a = p[3] as u32;
+        let c = |v: u8| (v as u32 * 255).checked_div(a).unwrap_or(0).min(255) as u8;
+        [c(p[2]), c(p[1]), c(p[0]), p[3]]
+    };
+    let pixels: Vec<u8> = painter.pixels().chunks_exact(4).flat_map(straight).collect();
+    let out = std::io::BufWriter::new(std::fs::File::create(file)?);
+    let mut png = png::Encoder::new(out, painter.width as u32, painter.height as u32);
+    png.set_color(png::ColorType::Rgba);
+    png.write_header()?.write_image_data(&pixels)?;
+    Ok(())
+}
+
+/// "ctrl+alt+space", "win+f1", "alt+`".
+fn hotkey(text: &str) -> Option<(HOT_KEY_MODIFIERS, VIRTUAL_KEY)> {
+    let mut keys = HOT_KEY_MODIFIERS(0);
+    let mut key = None;
+    for part in text.split('+').map(|p| p.trim().to_lowercase()) {
+        match &*part {
+            "ctrl" => keys |= MOD_CONTROL,
+            "alt" => keys |= MOD_ALT,
+            "shift" => keys |= MOD_SHIFT,
+            "win" => keys |= MOD_WIN,
+            "space" => key = Some(VK_SPACE),
+            "`" => key = Some(VK_OEM_3),
+            p if p.len() == 1 && p.as_bytes()[0].is_ascii_alphanumeric() => {
+                key = Some(VIRTUAL_KEY(p.as_bytes()[0].to_ascii_uppercase() as u16))
+            }
+            p => {
+                let n: u16 = p.strip_prefix('f')?.parse().ok().filter(|n| (1..=24).contains(n))?;
+                key = Some(VIRTUAL_KEY(VK_F1.0 + n - 1));
+            }
+        }
+    }
+    // A key alone could not be typed anymore.
+    key.filter(|_| keys.0 != 0).map(|k| (keys, k))
+}
+
+fn icon_reader(post: Post) -> Sender<String> {
+    let (sender, wanted) = channel::<String>();
+    thread::spawn(move || {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        for of in wanted {
+            let icon = if of.starts_with("window:") { panel::window_icon(&of) } else { apps::icon(&of, ICON) };
+            post.send(Event::Icon(of, icon));
+        }
+    });
+    sender
+}
+
+fn file_finder(post: Post) -> Sender<(u64, String)> {
+    let (sender, wanted) = channel::<(u64, String)>();
+    thread::spawn(move || {
+        let mut issai = issai::Issai::default();
+        while let Ok(mut last) = wanted.recv() {
+            // Only the last of what is typed quickly.
+            while let Ok(newer) = wanted.recv_timeout(issai.patience()) {
+                last = newer;
+            }
+            post.send(Event::Files(last.0, results::files(&last.1, &mut issai)));
+        }
+    });
+    sender
+}
+
+impl Window {
+    fn build_panels(&mut self) {
+        if !self.menu.config.panel || self.menu.skin.panel.is_none() {
+            return self.give_back();
+        }
+        let hid_itself = match self.hid_itself {
+            Some(h) => h,
+            None => {
+                let hid_itself = takeover::hid_itself();
+                // Before anything changes, so that there is always a way back.
+                if takeover::start_guard(hid_itself).is_err() {
+                    return;
+                }
+                let post = self.post.clone();
+                self.host = tray::Host::start(move || post.send(Event::Tray));
+                self.compare_trays();
+                if !hid_itself {
+                    takeover::set_hides_itself(true);
+                }
+                self.hid_itself = Some(hid_itself);
+                hid_itself
+            }
+        };
+        takeover::put_away();
+        self.panels.build(&self.menu.skin, self.menu.config.autohide.unwrap_or(hid_itself));
+        self.panels.set_programs(&self.menu.apps);
+        self.run_panels();
+        self.refresh_panels();
+    }
+
+    /// The taskbar is as it was before.
+    fn give_back(&mut self) {
+        self.panels.clear();
+        self.host = None;
+        if let Some(hid_itself) = self.hid_itself.take() {
+            takeover::bring_back(hid_itself);
+        }
+    }
+
+    fn compare_trays(&mut self) {
+        self.tray_changed = false;
+        let post = self.post.clone();
+        thread::spawn(move || {
+            if tray::compare_with_explorer() {
+                post.send(Event::Tray);
+            }
+        });
+    }
+
+    pub fn refresh_panels(&mut self) {
+        self.panels.refresh(&self.menu.skin);
+        self.ask_for_icons();
+    }
+
+    pub fn reveal_panel(&mut self, monitor: isize) {
+        self.panels.reveal(monitor);
+        self.refresh_panels();
+        self.run_panels();
+    }
+
+    /// The timers only run while a panel is there.
+    fn run_panels(&self) {
+        unsafe {
+            if self.panels.is_there() {
+                SetTimer(Some(self.hwnd), WATCH_TIMER, panel::WATCH, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), WATCH_TIMER);
+            }
+            if self.panels.moves() {
+                SetTimer(Some(self.hwnd), SLIDE_TIMER, panel::SLIDE, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), SLIDE_TIMER);
+            }
+        }
+    }
+
+    /// Once a second, for the clock and what Windows says nothing about.
+    fn panel_tick(&mut self) {
+        self.menu.reload_skin();
+        if self.menu.skin_changed || !self.panels.is_empty() && self.panels.outdated() {
+            self.menu.skin_changed = false;
+            return self.build_panels();
+        }
+        if self.panels.look_at_pins() {
+            self.panels.set_programs(&self.menu.apps);
+        }
+        if self.hid_itself.is_some() {
+            takeover::put_away();
+            if let Some(h) = &self.host {
+                h.stay_first();
+            }
+            let bar = takeover::main_bar();
+            if bar != self.bar {
+                (self.bar, self.settling) = (bar, 15);
+            }
+            self.settling = self.settling.saturating_sub(1);
+            // By now Explorer has decided where a new one goes.
+            if self.tray_changed || self.settling > 0 {
+                self.compare_trays();
+            }
+        }
+        self.refresh_panels();
+    }
+
+    fn ask_for_icons(&mut self) {
+        for of in self.panels.missing() {
+            if self.asked.insert(of.clone()) {
+                let _ = self.icons.send(of);
+            }
+        }
+    }
+
+    fn read_apps(&self) {
+        let post = self.post.clone();
+        thread::spawn(move || {
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            post.send(Event::Apps(apps::list()));
+        });
+    }
+
+    fn show(&mut self) {
+        unsafe {
+            let mut mouse = POINT::default();
+            let _ = GetCursorPos(&mut mouse);
+            let monitor = MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(monitor, &mut info);
+            let (mut dpi, mut dpi_y) = (96, 96);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
+            self.scale = dpi as f32 / 96.0 * self.menu.config.scale;
+            self.menu.text.clear();
+            self.menu.go(0, false);
+            self.menu.selecting = false;
+            self.menu.mouse = None;
+            self.menu.reload_skin();
+            self.menu.search();
+            let [w, h] = self.menu.skin.size.map(|s| (s * self.scale).round() as i32);
+            let mut area = info.rcWork;
+            let gap = (8.0 * self.scale) as i32;
+            // Out of the panel, where there is one.
+            if let Some((left, top)) = self.panels.corner_on(monitor.0 as isize) {
+                area.left = (left - gap).max(area.left - gap);
+                area.bottom = area.bottom.min(top);
+            }
+            let (x, y) = match self.menu.config.place {
+                Place::Corner => (area.left + gap, area.bottom - h - gap),
+                Place::Center => ((area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2),
+            };
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y.max(area.top), w, h, SWP_NOACTIVATE);
+            self.visible = true;
+            self.panels.close_popup();
+            self.panels.set_menu_on(Some(monitor.0 as isize));
+            self.reveal_panel(monitor.0 as isize);
+            self.refresh();
+            self.set_timer();
+        }
+        self.read_apps();
+    }
+
+    fn set_timer(&self) {
+        let sound = self.visible && self.menu.skin.has_visualizer();
+        self.audio.listen(sound);
+        unsafe {
+            if self.visible {
+                SetTimer(Some(self.hwnd), TIMER, if sound { FAST } else { SLOW }, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), TIMER);
+            }
+        }
+    }
+
+    /// Paints, and asks for what is missing.
+    fn refresh(&mut self) {
+        for of in self.menu.missing() {
+            if self.asked.insert(of.clone()) {
+                let _ = self.icons.send(of);
+            }
+        }
+        if self.menu.paint(self.scale).is_err() {
+            return;
+        }
+        transfer(self.hwnd, &self.menu.painter, self.menu.painter.height);
+    }
+
+    fn typed(&mut self) {
+        if self.menu.text.len() >= FILES_FROM {
+            let _ = self.files.send((self.menu.turn, self.menu.typed()));
+        }
+        self.refresh();
+    }
+
+    fn tick(&mut self) {
+        self.ticks += 1;
+        let sound = self.menu.skin.has_visualizer();
+        let slow = !sound || self.ticks.is_multiple_of(SLOW / FAST);
+        if slow {
+            self.menu.reload_skin();
+            self.set_timer();
+        }
+        let before = (self.menu.levels, self.menu.peaks);
+        self.menu.levels = self.audio.levels();
+        for (peak, level) in self.menu.peaks.iter_mut().zip(self.menu.levels) {
+            *peak = (*peak - 0.012).max(level);
+        }
+        // While nothing plays, only the clock changes.
+        if slow || before != (self.menu.levels, self.menu.peaks) {
+            self.refresh();
+        }
+    }
+
+    fn take_events(&mut self) {
+        let mut panels = false;
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Event::Apps(apps) => {
+                    if !self.menu.memory.imported {
+                        self.menu.memory.imported = true;
+                        apps::import_counts(&apps, &mut self.menu.memory);
+                        let _ = self.menu.memory.save();
+                    }
+                    self.panels.set_programs(&apps);
+                    self.menu.set_apps(apps);
+                    panels = true;
+                }
+                Event::Files(turn, files) if turn == self.menu.turn => self.menu.add_files(files),
+                Event::Files(..) => {}
+                Event::Tray => {
+                    self.tray_changed = true;
+                    panels = true;
+                }
+                Event::Icon(of, icon) => {
+                    self.asked.remove(&of);
+                    self.panels.add_icon(&of, &icon);
+                    if !of.starts_with("window:") {
+                        self.menu.painter.add_icon(of, icon);
+                    }
+                    panels = true;
+                }
+            }
+        }
+        if panels {
+            self.refresh_panels();
+        }
+        if self.visible {
+            self.refresh();
+        }
+    }
+}
+
+/// Shows what was painted, or only so much from the top.
+pub fn transfer(hwnd: HWND, painter: &Painter, height: i32) {
+    let size = SIZE { cx: painter.width, cy: height.min(painter.height) };
+    let blend = BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        SourceConstantAlpha: 255,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+        ..Default::default()
+    };
+    let from = POINT::default();
+    unsafe {
+        let dc = Some(painter.dc());
+        let (size, from, blend) = (Some(&size as *const _), Some(&from as *const _), Some(&blend as *const _));
+        let _ = UpdateLayeredWindow(hwnd, None, None, size, dc, from, COLORREF(0), blend, ULW_ALPHA);
+    }
+}
+
+/// How something was picked.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Open,
+    ShowInFolder,
+    AsAdmin,
+}
+
+fn hide() {
+    let hwnd = with(|w| {
+        w.visible = false;
+        w.set_timer();
+        w.panels.set_menu_on(None);
+        w.refresh_panels();
+        (w.hwnd, w.before)
+    });
+    if let Some((hwnd, before)) = hwnd {
+        unsafe {
+            // Windows would often pick the taskbar, which then does not hide itself anymore.
+            if GetForegroundWindow() == hwnd {
+                let usable =
+                    IsWindowVisible(before).as_bool() && !IsIconic(before).as_bool() && !panel::is_taskbar(before);
+                let _ = SetForegroundWindow(if usable { before } else { GetShellWindow() });
+            }
+        }
+        let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    }
+}
+
+fn show() {
+    let Some(hwnd) = with(|w| {
+        let front = unsafe { GetForegroundWindow() };
+        if front != w.hwnd {
+            w.before = front;
+        }
+        w.show();
+        w.hwnd
+    }) else {
+        return;
+    };
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+/// Windows is only called once the menu is not in use, as it may send messages meanwhile.
+fn pick(at: usize, how: How) {
+    let picked = with(|w| {
+        let item = w.menu.items.get(at)?.clone();
+        if let Action::Command(c) = item.action
+            && c.asks_first()
+            && w.menu.sure != Some(c)
+        {
+            w.menu.select(at as isize);
+            w.menu.sure = Some(c);
+            w.menu.note = format!("{}: again to confirm", item.title);
+            w.menu.items[at].about = "Press Enter again to confirm".into();
+            w.refresh();
+            return None;
+        }
+        w.menu.memory.picked(&w.menu.typed(), &item, now());
+        let _ = w.menu.memory.save();
+        if let Action::Skin(id) = &item.action {
+            w.menu.set_skin(id);
+            let _ = w.menu.config.save();
+            w.refresh();
+            w.set_timer();
+            return None;
+        }
+        Some(item.action)
+    });
+    if let Some(Some(action)) = picked {
+        hide();
+        if let Err(e) = perform(action, how) {
+            complain(&e.to_string());
+        }
+    }
+}
+
+/// What else there is to do with a result.
+fn offer(hwnd: HWND, at: usize) {
+    let Some(Some(item)) = with(|w| w.menu.items.get(at).cloned()) else { return };
+    let path = match &item.action {
+        Action::App(_, target) => target.clone(),
+        Action::File(path) => path.clone(),
+        _ => return,
+    };
+    let is_app = matches!(item.action, Action::App(..));
+    let there = Path::new(&path).is_absolute();
+    let is_folder = Path::new(&path).is_dir();
+    let pinned = match &item.action {
+        Action::App(id, _) => format!(r"shell:AppsFolder\{id}"),
+        _ => path.clone(),
+    };
+    let place = with(|w| {
+        let app = w.menu.apps.iter().find(|a| matches!(&item.action, Action::App(id, _) if *id == a.id));
+        w.panels.place_of(&pinned, app).and_then(|i| w.panels.pinned(i))
+    })
+    .flatten();
+    let issai = there && issai::is_there();
+    let folder = if is_folder { Some(&*path) } else { Path::new(&path).parent().and_then(Path::to_str) };
+    let all = [
+        (true, 1, w!("Open")),
+        (is_app && path.to_lowercase().ends_with(".exe"), 2, w!("Run as administrator")),
+        (there, 3, w!("Show in its folder")),
+        (issai, 4, w!("Show in issai")),
+        (issai && folder.is_some(), 5, w!("What takes up space in its folder")),
+        (issai, 6, w!("What is using it")),
+        (issai && is_folder, 8, w!("What changed here")),
+        (place.is_none() && !item.private, 9, w!("Pin to the panel")),
+        (place.is_some(), 10, w!("Unpin from the panel")),
+        (true, 7, w!("Forget how often I open it")),
+    ];
+    let entries: Vec<_> = all.into_iter().filter(|e| e.0).map(|(_, id, text)| (id, text)).collect();
+    let part = |part, about: &str| {
+        hide();
+        if let Err(e) = issai::open(part, about) {
+            complain(&e.to_string());
+        }
+    };
+    match panel::choose(hwnd, &entries) {
+        Some(1) => pick(at, How::Open),
+        Some(2) => pick(at, How::AsAdmin),
+        Some(3) => pick(at, How::ShowInFolder),
+        Some(4) => part(issai::Part::Browse, &path),
+        Some(5) => part(issai::Part::Usage, folder.unwrap_or_default()),
+        Some(6) => part(issai::Part::Using, &path),
+        Some(8) => part(issai::Part::Changes, &path),
+        Some(9) => pin(&pinned, true),
+        Some(10) => pin(&place.unwrap_or_default(), false),
+        Some(7) => {
+            with(|w| {
+                w.menu.memory.forget(&item);
+                let _ = w.menu.memory.save();
+                w.menu.note = format!("{}: forgotten", item.title);
+                w.refresh();
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Pins something to the panel, or takes it away.
+pub fn pin(item: &str, on: bool) {
+    with(|w| {
+        w.panels.pin(item, on);
+        w.panels.set_programs(&w.menu.apps);
+        w.refresh_panels();
+    });
+}
+
+/// What to pin for a window, if that is not there yet.
+pub fn pin_of_window(window: isize) -> Option<String> {
+    with(|w| {
+        let app = apps::app_of(HWND(window as _), &w.menu.apps)?;
+        let item = format!(r"shell:AppsFolder\{}", app.id);
+        let program = app.program();
+        let there = w.panels.place_of(&item, Some(app)).is_some() || w.panels.shows(&program);
+        (!there).then_some(item)
+    })
+    .flatten()
+}
+
+/// Hands it to the whip that runs, or else writes it down for the next one.
+pub fn pin_from_outside(what: &str, on: bool) -> Outcome<()> {
+    let item = if what.starts_with("shell:") {
+        what.to_string()
+    } else {
+        let path = std::path::absolute(what)?;
+        if on && !path.exists() {
+            return Err(format!("There is no {}", path.display()).into());
+        }
+        path.to_string_lossy().into_owned()
+    };
+    let units: Vec<u16> = item.encode_utf16().collect();
+    let data = COPYDATASTRUCT {
+        dwData: if on { PIN } else { PIN + 1 },
+        cbData: units.len() as u32 * 2,
+        lpData: units.as_ptr() as *mut _,
+    };
+    unsafe {
+        if let Ok(other) = FindWindowW(CLASS, None) {
+            let mut took = 0;
+            let data = LPARAM(&data as *const _ as isize);
+            SendMessageTimeoutW(other, WM_COPYDATA, WPARAM(0), data, SMTO_ABORTIFHUNG, 3000, Some(&mut took));
+            return if took == 1 { Ok(()) } else { Err("whip did not answer".into()) };
+        }
+    }
+    std::fs::create_dir_all(home())?;
+    let mut pins = crate::pins::Pins::load();
+    if on {
+        pins.add(&item)
+    } else {
+        pins.remove(&item)
+    }
+    Ok(())
+}
+
+/// That of issai if it is there.
+pub fn task_manager() {
+    if issai::open(issai::Part::Tasks, "").is_err() {
+        open("taskmgr.exe");
+    }
+}
+
+fn perform(action: Action, how: How) -> Outcome<()> {
+    let open = |verb: PCWSTR, file: &str, args: Option<&str>| -> Outcome<()> {
+        let args = args.map(HSTRING::from);
+        let args = args.as_ref().map_or(PCWSTR::null(), |a| PCWSTR(a.as_ptr()));
+        let folder = Path::new(file).parent().filter(|p| p.is_absolute()).map(HSTRING::from);
+        let folder = folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr()));
+        let code = unsafe { ShellExecuteW(None, verb, &HSTRING::from(file), args, folder, SW_SHOWNORMAL) }.0 as isize;
+        // 5 is also when someone says no to running it as administrator.
+        if code > 32 || code == 5 { Ok(()) } else { Err(format!("Windows could not open {file} ({code})").into()) }
+    };
+    match action {
+        Action::App(_, target) if how == How::ShowInFolder && !target.is_empty() => {
+            open(w!("open"), "explorer.exe", Some(&format!("/select,\"{target}\"")))
+        }
+        Action::App(_, target) if how == How::AsAdmin && target.to_lowercase().ends_with(".exe") => {
+            open(w!("runas"), &target, None)
+        }
+        Action::App(id, _) => open(w!("open"), &format!(r"shell:AppsFolder\{id}"), None),
+        Action::File(path) if how == How::ShowInFolder => {
+            open(w!("open"), "explorer.exe", Some(&format!("/select,\"{}\"", path.trim_end_matches('\\'))))
+        }
+        Action::File(path) => open(w!("open"), &path, None),
+        Action::Copy(text) => copy(&text),
+        Action::More(text) => Ok(issai::open(issai::Part::Find, &text)?),
+        Action::Skin(_) => Ok(()),
+        Action::Command(c) => match c {
+            Command::Lock => unsafe { LockWorkStation() }.map_err(Into::into),
+            Command::Sleep => open(w!("open"), "rundll32.exe", Some("powrprof.dll,SetSuspendState 0,1,0")),
+            Command::Restart => open(w!("open"), "shutdown.exe", Some("/r /t 0")),
+            Command::ShutDown => open(w!("open"), "shutdown.exe", Some("/s /t 0")),
+            Command::OpenSkins => open(w!("open"), &home().join("skins").to_string_lossy(), None),
+            Command::Panel => {
+                toggle_panel();
+                Ok(())
+            }
+            Command::Autohide => {
+                toggle_autohide();
+                Ok(())
+            }
+            Command::WindowsKey => {
+                with(|w| {
+                    w.menu.config.windows_key = !w.menu.config.windows_key;
+                    winkey::set(w.menu.config.windows_key);
+                    let _ = w.menu.config.save();
+                });
+                Ok(())
+            }
+            Command::Autostart => {
+                let on = !apps::starts_with_windows();
+                apps::start_with_windows(on)?;
+                let text =
+                    if on { w!("whip now starts with Windows.") } else { w!("whip no longer starts with Windows.") };
+                unsafe { MessageBoxW(None, text, w!("whip"), MB_ICONINFORMATION) };
+                Ok(())
+            }
+            Command::Quit => {
+                unsafe { PostQuitMessage(0) };
+                Ok(())
+            }
+        },
+    }
+}
+
+fn copy(text: &str) -> Outcome<()> {
+    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    unsafe {
+        OpenClipboard(None)?;
+        let done = (|| {
+            EmptyClipboard()?;
+            let memory = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2)?;
+            let to = GlobalLock(memory) as *mut u16;
+            if to.is_null() {
+                return Err(windows::core::Error::from_thread());
+            }
+            std::ptr::copy_nonoverlapping(text.as_ptr(), to, text.len());
+            let _ = GlobalUnlock(memory);
+            SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(memory.0)))
+        })();
+        let _ = CloseClipboard();
+        done?;
+    }
+    Ok(())
+}
+
+fn pasted() -> Option<String> {
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let text = (|| {
+            let data = GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?;
+            let memory = HGLOBAL(data.0);
+            let from = GlobalLock(memory) as *const u16;
+            if from.is_null() {
+                return None;
+            }
+            let most = GlobalSize(memory) / 2;
+            let text = std::slice::from_raw_parts(from, most);
+            let end = text.iter().position(|&c| c == 0).unwrap_or(most);
+            let out = String::from_utf16_lossy(&text[..end]);
+            let _ = GlobalUnlock(memory);
+            Some(out)
+        })();
+        let _ = CloseClipboard();
+        text
+    }
+}
+
+fn key(key: VIRTUAL_KEY) {
+    let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+    // Both together are AltGr, which types letters.
+    let (ctrl, shift) = (down(VK_CONTROL) && !down(VK_MENU), down(VK_SHIFT));
+    match key {
+        VK_ESCAPE => {
+            // First the text, then the menu.
+            let closes = with(|w| {
+                let empty = w.menu.text.is_empty();
+                if !empty {
+                    w.menu.erase(0, w.menu.text.len());
+                    w.refresh();
+                }
+                empty
+            });
+            if closes == Some(true) {
+                hide();
+            }
+        }
+        VK_RETURN => {
+            let how = match (ctrl, shift) {
+                (true, true) => How::AsAdmin,
+                (true, false) => How::ShowInFolder,
+                _ => How::Open,
+            };
+            if let Some(at) = with(|w| w.menu.selected) {
+                pick(at, how);
+            }
+        }
+        VK_C | VK_X if ctrl => {
+            let marked = with(|w| {
+                let (from, to) = w.menu.marked();
+                let text: String = w.menu.text[from..to].iter().collect();
+                if key == VK_X && from < to {
+                    w.menu.erase(from, to);
+                    w.typed();
+                }
+                text
+            });
+            if let Some(text) = marked.filter(|t| !t.is_empty()) {
+                let _ = copy(&text);
+            }
+        }
+        VK_V if ctrl => {
+            if let Some(text) = pasted() {
+                with(|w| {
+                    w.menu.put(&text);
+                    w.typed();
+                });
+            }
+        }
+        _ => {
+            with(|w| {
+                let m = &mut w.menu;
+                let rows = m.skin.list().rows() as isize;
+                let at = m.selected as isize;
+                let (from, to) = m.marked();
+                match key {
+                    VK_DOWN => m.select(at + 1),
+                    VK_UP => m.select(at - 1),
+                    VK_NEXT => m.select(at + rows),
+                    VK_PRIOR => m.select(at - rows),
+                    VK_A if ctrl => (m.anchor, m.caret) = (0, m.text.len()),
+                    // Out of what is selected, to that end of it.
+                    VK_LEFT if !shift && !ctrl && from < to => m.go(from, false),
+                    VK_RIGHT if !shift && !ctrl && from < to => m.go(to, false),
+                    VK_LEFT => m.go(if ctrl { m.word_before() } else { m.caret.saturating_sub(1) }, shift),
+                    VK_RIGHT => m.go(if ctrl { m.word_after() } else { (m.caret + 1).min(m.text.len()) }, shift),
+                    VK_HOME => m.go(0, shift),
+                    VK_END => m.go(m.text.len(), shift),
+                    VK_BACK | VK_DELETE if from < to => {
+                        m.erase(from, to);
+                        return w.typed();
+                    }
+                    VK_BACK if m.caret > 0 => {
+                        let from = if ctrl { m.word_before() } else { m.caret - 1 };
+                        m.erase(from, m.caret);
+                        return w.typed();
+                    }
+                    VK_DELETE if m.caret < m.text.len() => {
+                        let to = if ctrl { m.word_after() } else { m.caret + 1 };
+                        m.erase(m.caret, to);
+                        return w.typed();
+                    }
+                    VK_T if ctrl => {
+                        m.next_skin();
+                        let _ = m.config.save();
+                        w.set_timer();
+                    }
+                    _ => return,
+                }
+                w.refresh();
+            });
+        }
+    }
+}
+
+enum Hit {
+    Row(usize),
+    Button(String),
+    Text,
+    Drag(HWND),
+}
+
+fn hit(x: f32, y: f32) -> Option<Hit> {
+    with(|w| {
+        let m = &w.menu;
+        let e = m
+            .skin
+            .elements
+            .iter()
+            .rev()
+            .find(|e| e.contains(x, y) && (matches!(e.kind, Kind::List | Kind::Search) || !e.action.is_empty()));
+        match e {
+            Some(e) if e.kind == Kind::List => Hit::Row(m.scroll + ((y - e.rect[1]) / e.row.max(8.0)) as usize),
+            Some(e) if e.kind == Kind::Search => Hit::Text,
+            Some(e) if !e.action.is_empty() => Hit::Button(e.action.clone()),
+            _ => Hit::Drag(w.hwnd),
+        }
+    })
+}
+
+fn click(x: f32, y: f32) {
+    match hit(x, y) {
+        Some(Hit::Row(at)) => pick(at, How::Open),
+        Some(Hit::Button(action)) => match &*action {
+            "close" => hide(),
+            "next-skin" => key_skin(),
+            // Whatever can be typed: a button "Shut down" is `type:shut down`.
+            other => {
+                if let Some(text) = other.strip_prefix("type:") {
+                    with(|w| {
+                        w.menu.erase(0, w.menu.text.len());
+                        w.menu.put(text);
+                        w.typed();
+                    });
+                }
+            }
+        },
+        Some(Hit::Text) => {
+            let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+            let hwnd = with(|w| {
+                let at = w.menu.letter_at(x);
+                w.menu.go(at, shift);
+                w.menu.selecting = true;
+                w.refresh();
+                w.hwnd
+            });
+            if let Some(hwnd) = hwnd {
+                unsafe { SetCapture(hwnd) };
+            }
+        }
+        Some(Hit::Drag(hwnd)) => unsafe {
+            let _ = ReleaseCapture();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(LPARAM(0)));
+        },
+        None => {}
+    }
+}
+
+pub fn open(what: &str) {
+    if let Err(e) = perform(Action::File(what.into()), How::Open) {
+        complain(&e.to_string());
+    }
+}
+
+pub fn toggle_panel() {
+    with(|w| {
+        w.menu.config.panel = !w.menu.config.panel;
+        let _ = w.menu.config.save();
+        w.build_panels();
+    });
+}
+
+pub fn toggle_autohide() {
+    with(|w| {
+        let now = w.menu.config.autohide.or(w.hid_itself).unwrap_or(false);
+        w.menu.config.autohide = Some(!now);
+        let _ = w.menu.config.save();
+        w.build_panels();
+    });
+}
+
+/// What a button of the panel does.
+pub fn panel_action(action: &str) {
+    match action {
+        "menu" => match with(|w| w.visible) {
+            Some(true) => hide(),
+            _ => show(),
+        },
+        "calendar" => winkey::combine(&[VK_LWIN, VK_MENU], VK_D, 1),
+        "notifications" => winkey::combine(&[VK_LWIN], VK_A, 1),
+        "language" => winkey::combine(&[VK_LWIN], VK_SPACE, 1),
+        "next-skin" => key_skin(),
+        _ => {
+            if let Some(n) = action.strip_prefix("desktop:").and_then(|n| n.parse().ok()) {
+                desktops::go_to(n);
+                with(Window::refresh_panels);
+            } else if let Some(text) = action.strip_prefix("type:") {
+                show();
+                with(|w| {
+                    w.menu.put(text);
+                    w.typed();
+                });
+            }
+        }
+    }
+}
+
+/// Asks for a WM_MOUSELEAVE.
+pub fn track_leaving(hwnd: HWND) {
+    let mut track = TRACKMOUSEEVENT {
+        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: hwnd,
+        dwHoverTime: 0,
+    };
+    let _ = unsafe { TrackMouseEvent(&mut track) };
+}
+
+pub fn key_skin() {
+    with(|w| {
+        w.menu.next_skin();
+        let _ = w.menu.config.save();
+        w.set_timer();
+        w.refresh();
+    });
+}
+
+extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let point = || {
+        let (x, y) = (lparam.0 as i16 as f32, (lparam.0 >> 16) as i16 as f32);
+        with(|w| (x / w.scale, y / w.scale))
+    };
+    match msg {
+        WM_HOTKEY | WM_SHOW => match with(|w| w.visible) {
+            Some(true) if msg == WM_HOTKEY => hide(),
+            _ => show(),
+        },
+        WM_EVENT => {
+            with(Window::take_events);
+        }
+        WM_TIMER if wparam.0 == PANEL_TIMER => {
+            with(Window::panel_tick);
+        }
+        WM_TIMER if wparam.0 == WATCH_TIMER => {
+            with(|w| {
+                w.panels.watch(&w.menu.skin);
+                w.run_panels();
+            });
+        }
+        WM_TIMER if wparam.0 == SLIDE_TIMER => {
+            with(|w| {
+                w.panels.slide();
+                w.run_panels();
+            });
+        }
+        // Windows shuts down, and keeps the settings of the taskbar as they are now.
+        WM_ENDSESSION if wparam.0 != 0 => {
+            with(Window::give_back);
+        }
+        WM_TIMER => {
+            with(Window::tick);
+        }
+        WM_ACTIVATE if wparam.0 as u32 & 0xffff == WA_INACTIVE => hide(),
+        WM_KEYDOWN => key(VIRTUAL_KEY(wparam.0 as u16)),
+        WM_CHAR => {
+            let units = [wparam.0 as u16];
+            // Characters beyond the first plane come in two halves, which are left out.
+            if let Some(Ok(c)) = char::decode_utf16(units).next()
+                && !c.is_control()
+            {
+                with(|w| {
+                    w.menu.put(c.encode_utf8(&mut [0; 4]));
+                    w.typed();
+                });
+            }
+        }
+        WM_MOUSEMOVE => {
+            // Hovering lights things up, and never changes what Enter opens.
+            let at = point();
+            with(|w| {
+                if w.menu.mouse != at {
+                    w.menu.mouse = at;
+                    if let Some((x, _)) = at.filter(|_| w.menu.selecting) {
+                        let to = w.menu.letter_at(x);
+                        w.menu.go(to, true);
+                    }
+                    w.refresh();
+                }
+            });
+            track_leaving(hwnd);
+        }
+        WM_MOUSELEAVE => {
+            with(|w| {
+                w.menu.mouse = None;
+                w.refresh();
+            });
+        }
+        WM_MOUSEWHEEL => {
+            let lines = (wparam.0 >> 16) as i16 as isize / 40;
+            with(|w| {
+                let most = w.menu.items.len().saturating_sub(w.menu.skin.list().rows()) as isize;
+                w.menu.scroll = (w.menu.scroll as isize - lines).clamp(0, most.max(0)) as usize;
+                w.refresh();
+            });
+        }
+        WM_LBUTTONDOWN => {
+            if let Some((x, y)) = point() {
+                click(x, y);
+            }
+        }
+        WM_LBUTTONUP | WM_CAPTURECHANGED => {
+            if with(|w| std::mem::take(&mut w.menu.selecting)) == Some(true) && msg == WM_LBUTTONUP {
+                let _ = unsafe { ReleaseCapture() };
+            }
+        }
+        WM_LBUTTONDBLCLK => {
+            if let Some((x, y)) = point() {
+                match hit(x, y) {
+                    Some(Hit::Text) => {
+                        with(|w| {
+                            (w.menu.anchor, w.menu.caret) = (0, w.menu.text.len());
+                            w.refresh();
+                        });
+                    }
+                    _ => click(x, y),
+                }
+            }
+        }
+        // From another whip that was started with --pin.
+        WM_COPYDATA => {
+            let sent = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
+            if (sent.dwData == PIN || sent.dwData == PIN + 1) && !sent.lpData.is_null() && sent.cbData < 1 << 16 {
+                let units: Vec<u16> = (0..sent.cbData as usize / 2)
+                    .map(|i| unsafe { (sent.lpData as *const u16).add(i).read_unaligned() })
+                    .collect();
+                pin(&String::from_utf16_lossy(&units), sent.dwData == PIN);
+                return LRESULT(1);
+            }
+        }
+        WM_RBUTTONUP => {
+            if let Some((x, y)) = point()
+                && let Some(Hit::Row(at)) = hit(x, y)
+                && with(|w| at < w.menu.items.len()) == Some(true)
+            {
+                with(|w| {
+                    w.menu.select(at as isize);
+                    w.refresh();
+                });
+                offer(hwnd, at);
+            }
+        }
+        // By its key. The mouse was dealt with.
+        WM_CONTEXTMENU if lparam.0 == -1 => {
+            if let Some(at) = with(|w| w.menu.selected) {
+                offer(hwnd, at);
+            }
+        }
+        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        // Registered by its name, so it has no constant.
+        m if m >= 0xC000 && with(|w| w.shell_hook) == Some(m) => {
+            with(|w| {
+                if wparam.0 as u32 == HSHELL_WINDOWCREATED
+                    && let Some(app) = apps::started(HWND(lparam.0 as _), &w.menu.apps)
+                    && w.menu.memory.opened(&app.id, now())
+                {
+                    let _ = w.menu.memory.save();
+                }
+                if wparam.0 as u32 == HSHELL_REDRAW | HSHELL_HIGHBIT {
+                    w.panels.flash(lparam.0);
+                }
+                w.refresh_panels();
+            });
+        }
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+    LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(title: &str) -> Item {
+        Item {
+            title: title.into(),
+            marks: vec![],
+            about: String::new(),
+            action: Action::File(title.into()),
+            private: true,
+        }
+    }
+
+    fn menu(items: &[&str]) -> Menu {
+        let mut m = Menu::new(Config::default()).unwrap();
+        m.items = items.iter().map(|i| item(i)).collect();
+        m.own = m.items.len();
+        m
+    }
+
+    #[test]
+    fn reads_hotkeys() {
+        assert_eq!(hotkey("Ctrl + Alt+Space"), Some((MOD_CONTROL | MOD_ALT, VK_SPACE)));
+        assert_eq!(hotkey("win+f12"), Some((MOD_WIN, VK_F12)));
+        for bad in ["", "a", "ctrl", "ctrl+f25", "ctrl+nope"] {
+            assert_eq!(hotkey(bad), None, "{bad}");
+        }
+    }
+
+    /// The reason for all this.
+    #[test]
+    fn late_files_leave_the_selection_alone() {
+        let mut m = menu(&["a", "a", "b", "c"]);
+        m.select(1);
+        m.add_files((0..12).map(|i| item(&i.to_string())).collect());
+        assert_eq!((m.selected, m.items.len()), (1, 16));
+        assert_eq!(m.items[3].title, "c");
+        m.select(15);
+        m.add_files(vec![]);
+        assert_eq!(m.selected, 3);
+    }
+
+    #[test]
+    fn the_selection_is_always_in_view() {
+        let names: Vec<String> = (0..50).map(|i| i.to_string()).collect();
+        let mut m = menu(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let rows = m.skin.list().rows();
+        for to in [0, 49, 20, 3, 1000, -5] {
+            m.select(to);
+            assert!(m.scroll <= m.selected && m.selected < m.scroll + rows);
+        }
+    }
+
+    #[test]
+    fn edits_the_text() {
+        let mut m = menu(&[]);
+        m.put("héllo wörld\n");
+        assert_eq!((m.typed().as_str(), m.caret), ("héllo wörld", 11));
+        m.erase(m.word_before(), m.caret);
+        assert_eq!(m.typed(), "héllo ");
+        // Typing takes the place of what is selected.
+        (m.anchor, m.caret) = (0, m.text.len());
+        m.put("one two");
+        assert_eq!((m.typed().as_str(), m.marked()), ("one two", (7, 7)));
+        m.go(0, false);
+        m.go(m.word_after(), true);
+        assert_eq!(m.marked(), (0, 4));
+        m.put("");
+        assert_eq!((m.typed().as_str(), m.caret), ("two", 0));
+    }
+
+    #[test]
+    fn finds_the_letter_under_the_mouse() {
+        let mut m = menu(&[]);
+        m.put("a😀b wide");
+        let x = m.skin.elements.iter().find(|e| e.kind == Kind::Search).unwrap().rect[0];
+        assert_eq!((m.letter_at(x - 5.0), m.letter_at(x + 5000.0)), (0, m.text.len()));
+        let all: Vec<usize> = (0..60).map(|i| m.letter_at(x + i as f32)).collect();
+        assert!(all.is_sorted() && all.contains(&1) && all.contains(&2));
+    }
+}

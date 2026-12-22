@@ -1,0 +1,93 @@
+# Quiet and dark, for grown-ups.
+name = "Midnight"
+author = "whip"
+size = [420, 560]
+font = "Segoe UI"
+
+[colors]
+text = "#e9e9f4"
+dim = "#8f8fae"
+accent = "#a78bfa"
+
+[[element]]
+type = "shape"
+rect = [0, 0, 420, 560]
+radius = 18
+fill = ["#1b1830f7", "#0e0e18f7"]
+angle = 115
+stroke = "#ffffff1c"
+
+[[element]]
+type = "visualizer"
+rect = [24, 18, 372, 54]
+fill = ["#f472b6", "$accent", "#38bdf8"]
+angle = 0
+opacity = 0.75
+bars = 48
+gap = 3
+radius = 3
+
+[[element]]
+type = "shape"
+rect = [18, 84, 384, 46]
+radius = 12
+fill = "#ffffff10"
+stroke = "#a78bfa66"
+[[element]]
+type = "search"
+rect = [34, 85, 352, 44]
+text = "Search anything"
+size = 17
+color = "$text"
+dim = "$dim"
+
+[[element]]
+type = "list"
+rect = [18, 142, 384, 368]
+row = 46
+icon = 28
+size = 14
+radius = 10
+color = "$text"
+dim = "$dim"
+mark = "$accent"
+selected = ["#7c5cf0", "#a855f7"]
+selected_color = "#ffffff"
+angle = 0
+hover = "#ffffff0c"
+
+[[element]]
+type = "text"
+rect = [26, 520, 160, 28]
+text = "{time}  ·  {date}"
+size = 12
+color = "$dim"
+[[element]]
+type = "text"
+rect = [180, 520, 130, 28]
+text = "{note}"
+size = 11
+color = "$accent"
+align = "right"
+[[element]]
+type = "button"
+rect = [322, 520, 34, 28]
+radius = 8
+action = "next-skin"
+font = "Segoe MDL2 Assets"
+text = "\uE790"
+size = 14
+color = "$dim"
+align = "center"
+hover = "#ffffff18"
+[[element]]
+type = "button"
+rect = [362, 520, 34, 28]
+radius = 8
+action = "type:shut down"
+font = "Segoe MDL2 Assets"
+text = "\uE7E8"
+size = 14
+color = "$dim"
+align = "center"
+hover = "#ff406040"

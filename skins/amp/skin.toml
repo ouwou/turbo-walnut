@@ -1,0 +1,169 @@
+# Brushed metal, a green display and blocks that jump to the music. It whips.
+name = "Amp"
+author = "whip"
+size = [340, 480]
+pixels = true
+font = "Tahoma"
+
+[colors]
+metal = "#3b3b54"
+light = "#7d7da3"
+dark = "#16161f"
+lcd = "#000000"
+green = "#00e800"
+dimgreen = "#00800a"
+gold = "#d8c274"
+
+[[element]]
+type = "shape"
+rect = [0, 0, 340, 480]
+fill = ["#4c4c6b", "#2c2c3f", "#36364d"]
+bevel = ["$light", "$dark"]
+
+# Title bar
+[[element]]
+type = "shape"
+rect = [5, 5, 330, 14]
+fill = ["#23233a", "#3f3f66"]
+[[element]]
+type = "shape"
+rect = [10, 9, 118, 2]
+fill = "$gold"
+[[element]]
+type = "shape"
+rect = [10, 13, 118, 2]
+fill = "$gold"
+[[element]]
+type = "shape"
+rect = [196, 9, 100, 2]
+fill = "$gold"
+[[element]]
+type = "shape"
+rect = [196, 13, 100, 2]
+fill = "$gold"
+[[element]]
+type = "text"
+rect = [128, 4, 68, 15]
+text = "WHIP"
+size = 11
+weight = 700
+color = "#ffffff"
+align = "center"
+[[element]]
+type = "button"
+rect = [302, 7, 12, 10]
+action = "next-skin"
+text = "~"
+size = 9
+color = "$gold"
+align = "center"
+fill = "$metal"
+hover = "#6a6a92"
+bevel = ["$light", "$dark"]
+[[element]]
+type = "button"
+rect = [318, 7, 12, 10]
+action = "close"
+text = "x"
+size = 9
+color = "$gold"
+align = "center"
+fill = "$metal"
+hover = "#a03030"
+bevel = ["$light", "$dark"]
+
+# Display
+[[element]]
+type = "shape"
+rect = [10, 26, 320, 74]
+fill = "$lcd"
+bevel = ["$dark", "$light"]
+[[element]]
+type = "text"
+rect = [18, 30, 110, 38]
+text = "{time}"
+font = "Consolas"
+size = 34
+weight = 700
+color = "$green"
+[[element]]
+type = "text"
+rect = [18, 72, 110, 20]
+text = "{date}"
+font = "Consolas"
+size = 12
+color = "$dimgreen"
+[[element]]
+type = "visualizer"
+rect = [138, 34, 184, 58]
+fill = ["#e02010", "#e0b010", "#40d010", "#10a010"]
+bars = 32
+gap = 1
+block = 3
+peak = "#a8a8b8"
+
+# Search
+[[element]]
+type = "shape"
+rect = [10, 107, 320, 26]
+fill = "$lcd"
+bevel = ["$dark", "$light"]
+[[element]]
+type = "search"
+rect = [18, 108, 304, 24]
+text = "type something..."
+font = "Consolas"
+size = 14
+color = "$green"
+dim = "$dimgreen"
+
+# Playlist
+[[element]]
+type = "shape"
+rect = [10, 140, 320, 298]
+fill = "$lcd"
+bevel = ["$dark", "$light"]
+[[element]]
+type = "list"
+rect = [13, 144, 314, 290]
+row = 29
+icon = 20
+size = 12
+color = "$green"
+dim = "$dimgreen"
+mark = "#ffffff"
+selected = "#0000c6"
+selected_color = "#ffffff"
+hover = "#101040"
+
+# Bottom
+[[element]]
+type = "text"
+rect = [12, 444, 200, 28]
+text = "{note}"
+size = 11
+color = "$gold"
+[[element]]
+type = "button"
+rect = [222, 446, 50, 24]
+action = "type:lock"
+text = "LOCK"
+size = 10
+weight = 700
+color = "#d0d0e8"
+align = "center"
+fill = ["#5c5c80", "#36364e"]
+hover = ["#7c7ca8", "#50506e"]
+bevel = ["$light", "$dark"]
+[[element]]
+type = "button"
+rect = [278, 446, 50, 24]
+action = "type:shut down"
+text = "OFF"
+size = 10
+weight = 700
+color = "#d0d0e8"
+align = "center"
+fill = ["#5c5c80", "#36364e"]
+hover = ["#b04040", "#702020"]
+bevel = ["$light", "$dark"]

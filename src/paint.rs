@@ -938,8 +938,12 @@ pub const MOST_PIXELS: u32 = 1 << 26;
 
 /// Only from the folder of the skin itself.
 fn read_png(skin: &Skin, name: &str, room: u32) -> Option<Picture> {
-    let file = skin.file(name)?;
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(&file[..]));
+    decode_png(&skin.file(name)?, room)
+}
+
+/// Unless it has more pixels than there is room for.
+pub fn decode_png(file: &[u8], room: u32) -> Option<Picture> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(file));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;
     reader.info().width.checked_mul(reader.info().height).filter(|&p| p <= room)?;

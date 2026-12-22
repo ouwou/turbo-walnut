@@ -20,6 +20,7 @@
   leaves the file alone, instead of starting over with its own settings
 - Settings survive a power cut while they are saved, and damaged files are kept as .bad
 - Skins from others are tried out before they are used, and refused if they could hang the panel
+- Icons of apps from the Store are no longer on a square in the color of Windows
 - Needs less of the processor while nothing happens
 - Needs 4 to 11 MB less memory once the menu was open, depending on the skin
 - Maximized windows still end above the panel after Explorer was started again

@@ -13,6 +13,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
+use crate::paint::decode_png;
 use crate::rank::Name;
 use crate::results::Memory;
 
@@ -377,8 +378,46 @@ pub struct Picture {
     pub pixels: Vec<u8>,
 }
 
+/// Apps of the Store have their icon on a plate in the color of Windows, and one without it that the
+/// taskbar shows. Only Windows' own programs get that from it, but it is a file of the app.
+fn icon_without_plate(of: &str, size: u32) -> Option<Picture> {
+    const LOGO: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x86d40b4d_9069_443c_819a_2a54090dccec), pid: 2 };
+    const FOLDER: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 15 };
+    if !of.starts_with(r"shell:AppsFolder\") {
+        return None;
+    }
+    let text = |key: &PROPERTYKEY| unsafe {
+        let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(of), None).ok()?;
+        let text = item.GetString(key).ok()?;
+        let out = text.to_string().ok();
+        CoTaskMemFree(Some(text.0.cast()));
+        out.filter(|t| !t.is_empty())
+    };
+    let logo = Path::new(&text(&FOLDER)?).join(text(&LOGO)?);
+    let start = format!("{}.targetsize-", logo.file_stem()?.to_string_lossy().to_lowercase());
+    let sizes = logo.parent()?.read_dir().ok()?.flatten().filter_map(|f| {
+        let name = f.file_name().to_string_lossy().to_lowercase();
+        let wide: u32 = name.strip_prefix(&*start)?.strip_suffix("_altform-unplated.png")?.parse().ok()?;
+        // A small one would be blurred.
+        (wide * 3 >= size * 2).then_some((wide < size, wide.abs_diff(size), f.path()))
+    });
+    let picture = decode_png(&std::fs::read(sizes.min()?.2).ok()?, 1 << 20)?;
+    (!is_white(&picture)).then_some(picture)
+}
+
+/// Whether it is only a white sign, which could not be seen everywhere without a plate.
+fn is_white(p: &Picture) -> bool {
+    let seen = || p.pixels.chunks_exact(4).filter(|p| p[3] > 127);
+    let white = seen().filter(|p| p[..3].iter().all(|&c| c as u32 * 255 >= p[3] as u32 * 215)).count();
+    white * 10 >= seen().count() * 9
+}
+
 /// What Windows shows for a file, or for `shell:AppsFolder\id`.
 pub fn icon(of: &str, size: i32) -> Option<Picture> {
+    icon_without_plate(of, size as u32).or_else(|| icon_of_windows(of, size))
+}
+
+fn icon_of_windows(of: &str, size: i32) -> Option<Picture> {
     unsafe {
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(of), None).ok()?;
         let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY).ok()?;
@@ -556,6 +595,43 @@ mod tests {
         for p in pinned_items(&pinned_data()) {
             println!("{p}  icon: {}", icon(&p, 32).is_some());
         }
+    }
+
+    #[test]
+    fn white_signs_keep_their_plate() {
+        let picture = |pixels: &[[u8; 4]]| Picture { width: pixels.len() as u32, height: 1, pixels: pixels.concat() };
+        assert!(is_white(&picture(&[[255; 4], [200; 4], [0; 4], [0, 0, 0, 90]])));
+        assert!(!is_white(&picture(&[[255; 4], [20, 30, 200, 255]])));
+    }
+
+    #[test]
+    #[ignore = "draws the icons of the apps of the Store here, with and without a plate, to WALNUT_SHEET"]
+    fn draws_icons() {
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap() };
+        let of = |a: &App| format!(r"shell:AppsFolder\{}", a.id);
+        let all: Vec<_> = list().into_iter().filter(|a| a.id.contains('!')).collect();
+        let (wide, mut sheet) = (all.len() * 52, vec![0xC0u8; all.len() * 52 * 104 * 4]);
+        for (n, a) in all.iter().enumerate() {
+            let new = icon(&of(a), 48);
+            println!("{n:2} {} {}", icon_without_plate(&of(a), 48).is_some(), a.title);
+            for (row, p) in [icon_of_windows(&of(a), 48), new].into_iter().enumerate() {
+                let Some(p) = p else { continue };
+                for (i, c) in p.pixels.chunks_exact(4).enumerate() {
+                    let (x, y) = (i % p.width as usize, i / p.width as usize);
+                    if x < 52 && y < 52 {
+                        let at = ((row * 52 + y) * wide + n * 52 + x) * 4;
+                        for (to, from) in [(0, 2), (1, 1), (2, 0)] {
+                            sheet[at + to] = c[from] + (sheet[at + to] as u32 * (255 - c[3] as u32) / 255) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        sheet.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        let file = std::fs::File::create(std::env::var_os("WALNUT_SHEET").unwrap()).unwrap();
+        let mut png = png::Encoder::new(file, wide as u32, 104);
+        png.set_color(png::ColorType::Rgba);
+        png.write_header().unwrap().write_image_data(&sheet).unwrap();
     }
 
     #[test]

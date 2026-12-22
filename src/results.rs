@@ -39,20 +39,20 @@ pub enum Command {
 
 const LEAVE: [Command; 4] = [Command::Lock, Command::Sleep, Command::Restart, Command::ShutDown];
 const COMMANDS: [(&str, &str, Command); 14] = [
-    ("Turbo Walnut settings", "Skins, colors, taskbar, widgets", Command::Settings),
+    ("Turbo Walnut settings", "Skins, taskbar, Start menu and widgets", Command::Settings),
     ("Lock", "Lock this computer", Command::Lock),
     ("Sleep", "Put this computer to sleep", Command::Sleep),
     ("Restart", "Restart this computer", Command::Restart),
-    ("Shut down", "Turn this computer off", Command::ShutDown),
-    ("Quit Turbo Walnut", "Until it is started again", Command::Quit),
-    ("Open skins folder", "Make your own", Command::OpenSkins),
-    ("Share this skin", "As one file, for others to open", Command::Share),
-    ("Taskbar", "Between that of the skin and that of Windows", Command::Panel),
-    ("Auto-hide", "The panel, while it is not used", Command::Autohide),
-    ("Windows key", "Opens Turbo Walnut, or what it did before", Command::WindowsKey),
-    ("Start with Windows", "On or off", Command::Autostart),
-    ("Check for updates", "And install the newest Turbo Walnut", Command::Update),
-    ("Automatic updates", "Look for them once a day, or not", Command::Updates),
+    ("Shut down", "Shut down this computer", Command::ShutDown),
+    ("Quit Turbo Walnut", "Return to the Windows taskbar and Start menu", Command::Quit),
+    ("Open skins folder", "View and edit skin files", Command::OpenSkins),
+    ("Export skin", "Save the current skin as a file to share", Command::Share),
+    ("Switch taskbar", "Turbo Walnut or Windows taskbar", Command::Panel),
+    ("Auto-hide taskbar", "Turn on or off", Command::Autohide),
+    ("Windows key", "Turn on or off for Turbo Walnut", Command::WindowsKey),
+    ("Start with Windows", "Turn on or off", Command::Autostart),
+    ("Check for updates", "Install the latest version of Turbo Walnut", Command::Update),
+    ("Automatic updates", "Turn on or off", Command::Updates),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -367,7 +367,7 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
             Item {
                 title: a.shown,
                 marks: vec![],
-                about: "Enter copies it".into(),
+                about: "Press Enter to copy".into(),
                 action: Action::Copy(a.plain),
                 private: false,
             },

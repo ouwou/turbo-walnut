@@ -54,13 +54,11 @@ fn ask(text: PCWSTR, kind: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 }
 
 pub fn install_and_ask() -> Outcome<()> {
-    let text = w!(
-        "Install Turbo Walnut?\n\nIt takes the place of the taskbar and of the start menu, until you quit or remove it."
-    );
+    let text = w!("Install Turbo Walnut?\n\nIt replaces the taskbar and Start menu until you quit or uninstall it.");
     if ask(text, MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
-    let with_windows = ask(w!("Start Turbo Walnut together with Windows?"), MB_YESNO | MB_ICONQUESTION) == IDYES;
+    let with_windows = ask(w!("Start Turbo Walnut with Windows?"), MB_YESNO | MB_ICONQUESTION) == IDYES;
     install(with_windows)
 }
 
@@ -101,7 +99,10 @@ pub fn install(with_windows: bool) -> Outcome<()> {
         std::fs::rename(&old, &to)?;
         let _ = start(&to);
         let _ = retry(|| std::fs::remove_file(&new));
-        return Err(format!("The new Turbo Walnut did not start, so the one from before is back: {why}.").into());
+        return Err(format!(
+            "The new version of Turbo Walnut did not start, so the previous version was restored: {why}."
+        )
+        .into());
     }
     if replaces {
         // The process that watches over the old one needs a moment to end.
@@ -189,11 +190,15 @@ fn answers(program: &Path) -> bool {
 }
 
 pub fn uninstall(quiet: bool) -> Outcome<()> {
-    if !quiet && ask(w!("Remove Turbo Walnut? The taskbar of Windows comes back."), MB_YESNO | MB_ICONQUESTION) != IDYES
+    if !quiet
+        && ask(
+            w!("Uninstall Turbo Walnut? The Windows taskbar and Start menu will be restored."),
+            MB_YESNO | MB_ICONQUESTION,
+        ) != IDYES
     {
         return Ok(());
     }
-    let text = w!("Delete your settings, your own skins, and what Turbo Walnut learned as well?");
+    let text = w!("Also delete your settings, custom skins and search history?");
     let all = !quiet && ask(text, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
     stop_running()?;
     let _ = apps::start_with_windows(None);
@@ -220,7 +225,7 @@ pub fn uninstall(quiet: bool) -> Outcome<()> {
         command.raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn()?;
     }
     if !quiet {
-        ask(w!("Turbo Walnut is gone."), MB_OK | MB_ICONINFORMATION);
+        ask(w!("Turbo Walnut was uninstalled."), MB_OK | MB_ICONINFORMATION);
     }
     Ok(())
 }
@@ -249,7 +254,7 @@ fn stop_running() -> Outcome<()> {
         PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0))?;
         let ended = WaitForSingleObject(process, 10_000) == WAIT_OBJECT_0;
         let _ = CloseHandle(process);
-        if ended { Ok(()) } else { Err("The Turbo Walnut that is running does not end".into()) }
+        if ended { Ok(()) } else { Err("The running copy of Turbo Walnut could not be closed".into()) }
     }
 }
 

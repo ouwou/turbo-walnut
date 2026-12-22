@@ -246,7 +246,7 @@ impl Flyout {
         for p in &sound.programs {
             let app = apps.iter().filter(|a| !p.file.is_empty() && a.target.eq_ignore_ascii_case(&p.file));
             let name = match app.min_by_key(|a| a.title.len()) {
-                _ if p.file.is_empty() => "Sounds of Windows".to_string(),
+                _ if p.file.is_empty() => "System sounds".to_string(),
                 Some(app) => app.title.clone(),
                 None => std::path::Path::new(&p.file).file_stem().unwrap_or_default().to_string_lossy().into_owned(),
             };
@@ -306,7 +306,7 @@ impl Flyout {
 
     /// A newer Turbo Walnut, and what is new in it.
     pub fn of_update(version: &str, news: &[String]) -> Self {
-        let mut rows = vec![Row::new("\u{E896}", &format!("Turbo Walnut {version} is ready"), None)];
+        let mut rows = vec![Row::new("\u{E896}", &format!("Turbo Walnut {version} is available"), None)];
         rows.extend(news.iter().map(|n| Row::new("", n, None)));
         rows.push(Row { on: true, ..Row::new("\u{E72C}", "Update now", Some(Act::Update)) });
         rows.push(Row::new("", "Later", Some(Act::Later)));

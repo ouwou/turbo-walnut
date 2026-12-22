@@ -182,10 +182,44 @@ pub fn cells(e: &Element, count: usize) -> Vec<[f32; 4]> {
     (0..used).map(|i| [x + (i % columns) as f32 * size, top + (i / columns) as f32 * size, size, size]).collect()
 }
 
+/// Which elements look another way because of the mouse, and which of their rows, icons or buttons it is
+/// on. While that is the same, so is the picture.
+pub fn under(
+    elements: &[Element],
+    mouse: Option<(f32, f32)>,
+    count: impl Fn(&Element) -> usize,
+) -> Vec<(usize, Option<usize>)> {
+    let Some((x, y)) = mouse else { return vec![] };
+    let inside = |[l, t, w, h]: &[f32; 4]| x >= *l && y >= *t && x < l + w && y < t + h;
+    let part = |(n, e): (usize, &Element)| {
+        let on = match e.kind {
+            Kind::Pinned | Kind::Windows => slots(e, count(e)).iter().position(inside),
+            Kind::Tray => cells(e, count(e)).iter().position(inside),
+            Kind::List => Some(((y - e.rect[1]) / e.row.max(1.0)) as usize),
+            _ => None,
+        };
+        (n, on)
+    };
+    let changes = |e: &Element| {
+        let parts = matches!(e.kind, Kind::Pinned | Kind::Windows | Kind::Tray | Kind::List);
+        let hover = e.hover.is_some() || e.hover_image.is_some() || e.hover_color.is_some();
+        parts || hover || e.flat || !e.action.is_empty()
+    };
+    let there = |e: &Element| e.contains(x, y) && e.clip.as_ref().is_none_or(inside) && changes(e);
+    elements.iter().enumerate().filter(|(_, e)| there(e)).map(part).collect()
+}
+
+thread_local!(static SHARED: RefCell<Option<ManuallyDrop<ID2D1Factory>>> = const { RefCell::new(None) });
+
+/// The next painter gets a new factory. That of now goes with the last painter that has it, and with it
+/// all it keeps, which is 20 MB after many skins.
+pub fn start_over() {
+    drop(SHARED.take().map(ManuallyDrop::into_inner));
+}
+
 /// One for all windows of a thread, as each has buffers of several MB for gradients and round corners.
-/// It is never let go: at the end of a process that would be too late for it.
+/// At the end of a process it is not let go, as that would be too late for it.
 fn factory() -> Result<ID2D1Factory> {
-    thread_local!(static SHARED: RefCell<Option<ManuallyDrop<ID2D1Factory>>> = const { RefCell::new(None) });
     SHARED.with_borrow_mut(|shared| {
         if let Some(factory) = shared {
             return Ok(ID2D1Factory::clone(factory));

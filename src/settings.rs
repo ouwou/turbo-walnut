@@ -19,7 +19,7 @@ use windows::core::*;
 use crate::apps::{self, Picture};
 use crate::form::{self, Look, Row, Spot};
 use crate::line::{Did, Line};
-use crate::paint::{Painter, View};
+use crate::paint::{Painter, View, under};
 use crate::panel::joined;
 use crate::preview::{self, Wanted};
 use crate::shape::PARTS;
@@ -34,6 +34,7 @@ const WM_PICTURE: u32 = WM_APP + 1;
 /// Looks whether something was changed elsewhere.
 const TIMER: usize = 1;
 const EVERY: u32 = 500;
+const FRAME: Duration = Duration::from_millis(15);
 /// In units of the skin.
 const SIZE: [f32; 2] = [880.0, 660.0];
 const LEAST: [f32; 2] = [330.0, 360.0];
@@ -58,7 +59,7 @@ pub enum Page {
 
 const PAGES: [(Page, &str, &str); 6] = [
     (Page::Skins, "\u{E790}", "Skins"),
-    (Page::Colors, "\u{E771}", "Colors and shape"),
+    (Page::Colors, "\u{E771}", "Appearance"),
     (Page::Taskbar, "\u{E90E}", "Taskbar"),
     (Page::Menu, "\u{E700}", "Start menu"),
     (Page::Widgets, "\u{E74C}", "Clock and widgets"),
@@ -150,8 +151,15 @@ enum Knob {
 }
 
 const FONTS: [&str; 8] = ["", "Segoe UI", "Tahoma", "Verdana", "Georgia", "Consolas", "Bahnschrift", "Comic Sans MS"];
-const TIMES: [(u64, &str); 7] =
-    [(2, "2 s"), (10, "10 s"), (60, "1 min"), (300, "5 min"), (1800, "30 min"), (3600, "1 h"), (21_600, "6 h")];
+const TIMES: [(u64, &str); 7] = [
+    (2, "2 sec"),
+    (10, "10 sec"),
+    (60, "1 min"),
+    (300, "5 min"),
+    (1800, "30 min"),
+    (3600, "1 hour"),
+    (21_600, "6 hours"),
+];
 const WEATHER: &str = "curl -s \"https://wttr.in/?format=3\"";
 
 impl Slide {
@@ -187,8 +195,9 @@ impl Slide {
         match self {
             Self::Hue | Self::ColorHue => format!("{value:.0}\u{b0}"),
             Self::Wide(_) => format!("{value:.0}"),
-            Self::Light => format!("{:+.0} %", value * 100.0),
-            _ => format!("{:.0} %", value * 100.0),
+            Self::Light if value.abs() >= 0.005 => format!("{:+.0}%", value * 100.0),
+            Self::Light => "0%".into(),
+            _ => format!("{:.0}%", value * 100.0),
         }
     }
 }
@@ -226,6 +235,8 @@ struct Settings {
     unsaved: Option<Instant>,
     typing: Option<(Knob, Line)>,
     selecting: bool,
+    /// When a slider was last moved with the mouse.
+    slid: Instant,
     /// What the Tab key has come to.
     focus: Option<Knob>,
     /// The color that is open, and what its sliders say. A gray has no hue, but the slider does.
@@ -247,6 +258,10 @@ thread_local! {
 
 /// The window, if it is open.
 static OPEN: AtomicIsize = AtomicIsize::new(0);
+
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::Relaxed) != 0
+}
 
 fn with<T>(f: impl FnOnce(&mut Settings) -> T) -> Option<T> {
     SETTINGS.with(|s| s.try_borrow_mut().ok()?.as_mut().map(f))
@@ -413,6 +428,7 @@ impl Settings {
             unsaved: None,
             typing: None,
             selecting: false,
+            slid: Instant::now(),
             focus: None,
             color: None,
             sure: None,
@@ -460,30 +476,27 @@ impl Settings {
         let note = |text: &str| Row::Note(text.into());
         let press = |press, text: &str| {
             let sure = self.sure == Some(press);
-            (Knob::Press(press), if sure { format!("{text}: click again") } else { text.to_string() })
+            (Knob::Press(press), if sure { "Click again to confirm".into() } else { text.to_string() })
         };
         let mut out = Vec::new();
         match self.page {
             Page::Skins => {
-                out.push(note(
-                    "Click a skin to use it. Everything about it can be changed under \"Colors and shape\".",
-                ));
+                out.push(note("Select a skin to apply it. To customize it, go to Appearance."));
                 let picture = |(id, name): &(String, String)| {
                     (Knob::Skin(id.clone()), name.clone(), format!("skin:{id}"), *id == c.skin)
                 };
                 out.push(Row::Gallery(self.skins.iter().map(picture).collect()));
-                let mut all =
-                    vec![press(Press::Share, "Share this skin"), press(Press::OpenFolder, "Open skins folder")];
+                let mut all = vec![press(Press::Share, "Export skin"), press(Press::OpenFolder, "Open skins folder")];
                 if self.is_own() {
-                    all.push(press(Press::EditText, "Edit its file"));
-                    all.push(press(Press::DeleteSkin, "Delete this skin"));
+                    all.push(press(Press::EditText, "Edit skin file"));
+                    all.push(press(Press::DeleteSkin, "Delete skin"));
                 }
                 out.push(Row::Buttons(all));
-                out.push(note("A skin somebody shared is a .walnut file. Open it, and it is added here."));
+                out.push(note("To install a skin, open its .walnut file."));
             }
             Page::Colors => {
                 out.push(Row::Picture("now:skin".into(), preview::HIGH));
-                out.push(title("All colors"));
+                out.push(title("Colors"));
                 let turned = |by: f32| {
                     let color = self.key_color();
                     let [h, s, v] = hsv(color);
@@ -497,104 +510,132 @@ impl Settings {
                     says: hue.says(t.hue),
                     track: (0..=12).map(|i| turned(i as f32 * 30.0 - 180.0)).collect(),
                 });
-                out.push(slider(Slide::Strength, "Strength", t.strength));
+                out.push(slider(Slide::Strength, "Saturation", t.strength));
                 out.push(slider(Slide::Light, "Brightness", t.light));
-                out.push(title("Shape and text"));
-                out.push(slider(Slide::Round, "Round corners", t.round));
+                out.push(title("Corners and text"));
+                out.push(slider(Slide::Round, "Corner roundness", t.round));
                 out.push(slider(Slide::Text, "Text size", t.text));
                 let font = |f: &&'static str| {
-                    let name = if f.is_empty() { "That of the skin" } else { f };
+                    let name = if f.is_empty() { "Skin default" } else { f };
                     (Knob::Font(f), name.to_string(), t.font == **f)
                 };
                 let all = FONTS.iter().map(font).collect();
                 out.push(Row::Choice { text: "Font".into(), about: String::new(), all });
-                out.push(self.field(Field::Font, "Another font", &t.font, "Any font of this computer"));
-                out.push(title("Each color"));
-                out.push(note("Click one to change it."));
+                out.push(self.field(Field::Font, "Custom font", &t.font, "Font name"));
+                out.push(title("Individual colors"));
+                out.push(note("Select a color to edit it."));
                 out.extend(self.color_rows());
-                out.push(title("Keep it"));
+                out.push(title("Save as new skin"));
                 out.push(note(
-                    "Changes stay with this skin. As a skin of your own they get their own name and a file \
-                     that you can edit by hand, and share.",
+                    "Changes to this skin are saved automatically. Save them as a new skin to keep the original \
+                     as it is, or to edit the skin file yourself.",
                 ));
-                out.push(self.field(Field::Name, "Name", &self.name, "What to call it"));
-                let mut all = vec![press(Press::MakeOwn, "Make it a skin of my own"), press(Press::Share, "Share it")];
+                out.push(self.field(Field::Name, "Name", &self.name, "Skin name"));
+                let mut all = vec![press(Press::MakeOwn, "Save as new skin"), press(Press::Share, "Export skin")];
                 if !t.is_none() {
-                    all.push(press(Press::Reset, "Undo all changes"));
+                    all.push(press(Press::Reset, "Reset to default"));
                 }
                 out.push(Row::Buttons(all));
             }
             Page::Taskbar => {
-                out.push(switch(Flag::Panel, "Use the taskbar of the skin", "Or else that of Windows stays", c.panel));
+                out.push(switch(
+                    Flag::Panel,
+                    "Use the Turbo Walnut taskbar",
+                    "Turn off to use the Windows taskbar",
+                    c.panel,
+                ));
                 if !c.panel {
                     return out;
                 }
-                out.push(title("Where it is"));
+                out.push(title("Position"));
                 let edge = |e: Edge| (Knob::Edge(e), format!("{e:?}"), c.edge == e);
                 let all = Edge::ALL.into_iter().map(edge).collect();
-                out.push(Row::Choice { text: "Edge of the screen".into(), about: String::new(), all });
-                out.push(switch(Flag::Locked, "Lock it", "It cannot be dragged to another edge", c.locked));
-                out.push(switch(Flag::Autohide, "Hide it by itself", "Until the mouse gets there", self.now.autohide));
-                out.push(title("How large it is"));
-                out.push(slider(Slide::TaskbarScale, "All of it", c.taskbar_scale));
-                out.push(slider(Slide::Icons, "Icons", c.icons));
+                out.push(Row::Choice { text: "Taskbar location on screen".into(), about: String::new(), all });
+                out.push(switch(Flag::Locked, "Lock the taskbar", "Prevents it from being moved", c.locked));
+                out.push(switch(
+                    Flag::Autohide,
+                    "Automatically hide the taskbar",
+                    "Move the mouse to the edge of the screen to show it",
+                    self.now.autohide,
+                ));
+                out.push(title("Size"));
+                out.push(slider(Slide::TaskbarScale, "Taskbar size", c.taskbar_scale));
+                out.push(slider(Slide::Icons, "Icon size", c.icons));
                 let (titles, joined) = self.buttons();
                 if titles {
-                    out.push(slider(Slide::Buttons, "Widest window button", c.buttons));
+                    out.push(slider(Slide::Buttons, "Maximum button width", c.buttons));
                 }
-                out.push(switch(Flag::Titles, "Names on window buttons", "Or one icon for each app", titles));
-                out.push(switch(Flag::Joined, "Pinned apps hold their windows", "One button for both", joined));
-                out.push(title("What is on it"));
+                out.push(switch(
+                    Flag::Titles,
+                    "Show labels on window buttons",
+                    "Turn off to show one icon per app",
+                    titles,
+                ));
+                out.push(switch(
+                    Flag::Joined,
+                    "Combine pinned apps with their windows",
+                    "Uses a single button for both",
+                    joined,
+                ));
+                out.push(title("Taskbar items"));
                 for (part, name) in PARTS {
                     out.push(switch(Flag::Part(part), name, "", !c.hide.iter().any(|h| h == part)));
                 }
-                out.push(note("Drag pinned apps, windows and icons to put them in another order. Drag an app onto the taskbar to pin it."));
+                out.push(note("Drag items on the taskbar to reorder them. Drag an app onto the taskbar to pin it."));
             }
             Page::Menu => {
                 let place = |p, name: &str| (Knob::Place(p), name.to_string(), c.place == p);
-                let all = vec![place(Place::Corner, "By the start button"), place(Place::Center, "In the middle")];
-                out.push(Row::Choice { text: "Where it opens".into(), about: String::new(), all });
+                let all = vec![
+                    place(Place::Corner, "Next to the Start button"),
+                    place(Place::Center, "Center of the screen"),
+                ];
+                out.push(Row::Choice { text: "Position".into(), about: String::new(), all });
                 out.push(slider(Slide::Scale, "Size", c.scale));
-                out.push(Row::Buttons(vec![press(Press::ShowMenu, "Show it")]));
-                out.push(title("Keys"));
-                out.push(switch(Flag::WindowsKey, "Open it with the Windows key", "", c.windows_key));
-                out.push(self.field(Field::Hotkey, "Another hotkey", &c.hotkey, "Press the keys"));
-                out.push(title("What it finds"));
+                out.push(Row::Buttons(vec![press(Press::ShowMenu, "Open Start menu")]));
+                out.push(title("Keyboard shortcuts"));
+                out.push(switch(Flag::WindowsKey, "Open with the Windows key", "", c.windows_key));
+                out.push(self.field(
+                    Field::Hotkey,
+                    "Custom shortcut",
+                    &keys_as_shown(&c.hotkey),
+                    "Press a key combination",
+                ));
+                out.push(title("Search"));
                 out.push(switch(
                     Flag::Pages,
-                    "Pages of the Windows Settings",
-                    "Such as \"wifi\" or \"dark mode\"",
+                    "Include Windows settings",
+                    "For example, \"wifi\" or \"dark mode\"",
                     c.pages,
                 ));
+                out.push(switch(Flag::Files, "Include files and folders", "Requires issai", c.files));
                 out.push(switch(
-                    Flag::Files,
-                    "Files and folders",
-                    "If issai is installed, which knows them all",
-                    c.files,
+                    Flag::Learn,
+                    "Personalize results",
+                    "Shows the apps and files you open most often first",
+                    c.learn,
                 ));
-                out.push(switch(Flag::Learn, "Learn what I open", "What you open often comes first", c.learn));
-                out.push(Row::Buttons(vec![press(Press::Forget, "Forget what it learned")]));
+                out.push(Row::Buttons(vec![press(Press::Forget, "Clear search history")]));
             }
             Page::Widgets => {
                 out.push(title("Clock"));
-                let hours = [(None, "As in the skin"), (Some(false), "17:30"), (Some(true), "5:30 PM")];
+                let hours = [(None, "Skin default"), (Some(false), "24-hour"), (Some(true), "12-hour")];
                 let all = hours.iter().map(|h| (Knob::Hours(h.0), h.1.to_string(), h.0 == c.twelve_hours)).collect();
-                out.push(Row::Choice { text: "Time".into(), about: String::new(), all });
-                out.push(switch(Flag::Seconds, "Seconds", "Takes a little more work every second", c.seconds));
+                out.push(Row::Choice { text: "Time format".into(), about: String::new(), all });
+                out.push(switch(Flag::Seconds, "Show seconds", "Uses slightly more power", c.seconds));
                 out.push(title("Widgets"));
-                out.push(note("They are at the end of the windows on the taskbar, in the look of the skin."));
+                out.push(note("Widgets appear on the taskbar, after the window buttons."));
                 for (n, w) in c.widgets.iter().enumerate() {
                     out.extend(self.widget_rows(n, w));
                 }
                 if c.widgets.len() < MOST {
-                    out.push(title("Add one"));
+                    out.push(title("Add a widget"));
                     let mut all: Vec<_> = KINDS.iter().map(|k| press(Press::AddWidget(k.0), k.1)).collect();
                     all.push(press(Press::AddWidget("weather"), "Weather"));
-                    all.push(press(Press::AddWidget(""), "A command"));
+                    all.push(press(Press::AddWidget(""), "Custom command"));
                     out.push(Row::Buttons(all));
                     out.push(note(
-                        "The weather comes from wttr.in, which sees your internet address. A command can be anything \
-                         you could type into a command prompt; the first line it prints is shown.",
+                        "Weather data comes from wttr.in, which can see your IP address. A custom command shows the \
+                         first line of its output.",
                     ));
                 }
             }
@@ -602,15 +643,15 @@ impl Settings {
                 out.push(switch(Flag::Autostart, "Start with Windows", "", self.now.autostart));
                 out.push(switch(
                     Flag::Updates,
-                    "Look for updates",
-                    "Once a day, on GitHub. They are never installed without you",
+                    "Check for updates automatically",
+                    "Once a day, on GitHub. You choose when to install them",
                     c.updates,
                 ));
-                out.push(Row::Buttons(vec![press(Press::CheckUpdates, "Update now")]));
+                out.push(Row::Buttons(vec![press(Press::CheckUpdates, "Check and install updates")]));
                 out.push(title("About"));
-                out.push(note(&format!("Turbo Walnut {}", update::CURRENT)));
+                out.push(note(&format!("Turbo Walnut version {}", update::CURRENT)));
                 out.push(Row::Buttons(vec![
-                    press(Press::Website, "Open its page"),
+                    press(Press::Website, "GitHub page"),
                     press(Press::OpenConfig, "Open the settings file"),
                     press(Press::Quit, "Quit Turbo Walnut"),
                 ]));
@@ -632,15 +673,15 @@ impl Settings {
         let mut out = vec![Row::Title(match known {
             Some(k) => k.1.to_string(),
             None if w.run == WEATHER => "Weather".into(),
-            None => "Command".into(),
+            None => "Custom command".into(),
         })];
         if known.is_none() {
             out.push(self.field(Field::Run(n), "Command", &w.run, "echo hello"));
-            out.push(self.field(Field::Link(n), "Opens when clicked", &w.open, "A page, a file or a program"));
+            out.push(self.field(Field::Link(n), "Open on click", &w.open, "Website, file or program"));
         }
         let time = |(s, name): &(u64, &str)| (Knob::Every(n, *s), name.to_string(), w.every == *s);
         let all = TIMES.iter().map(time).collect();
-        out.push(Row::Choice { text: "How often".into(), about: String::new(), all });
+        out.push(Row::Choice { text: "Update every".into(), about: String::new(), all });
         let wide = Slide::Wide(n);
         out.push(Row::Slider {
             knob: Knob::Slide(wide),
@@ -649,7 +690,7 @@ impl Settings {
             says: wide.says(w.wide),
             track: vec![],
         });
-        out.push(Row::Buttons(vec![(Knob::Press(Press::RemoveWidget(n)), "Remove".into())]));
+        out.push(Row::Buttons(vec![(Knob::Press(Press::RemoveWidget(n)), "Remove widget".into())]));
         out
     }
 
@@ -680,7 +721,7 @@ impl Settings {
         let names = uses(&self.skin_as_it_was());
         let shown = |(key, color): (String, [u8; 4])| {
             let name = match key.strip_prefix('$') {
-                Some(own) => own.to_string(),
+                Some(own) => titled(&own.replace(['-', '_'], " ")),
                 None => names.iter().find(|n| n.0 == key).map_or_else(|| key.clone(), |n| n.1.clone()),
             };
             let changed = if self.now.tweak.colors.contains_key(&key) { " \u{2022}" } else { "" };
@@ -701,13 +742,13 @@ impl Settings {
             track,
         };
         out.push(slider(Slide::ColorHue, "Hue", *h, track(&|i| of_hsv([i * 360.0, 1.0, 1.0], 255), 12)));
-        out.push(slider(Slide::ColorStrength, "Strength", *s, track(&|i| of_hsv([*h, i, v.max(0.3)], 255), 4)));
+        out.push(slider(Slide::ColorStrength, "Saturation", *s, track(&|i| of_hsv([*h, i, v.max(0.3)], 255), 4)));
         out.push(slider(Slide::ColorLight, "Brightness", *v, track(&|i| of_hsv([*h, *s, i], 255), 4)));
-        out.push(slider(Slide::ColorSolid, "Solid", *solid as f32 / 255.0, vec![]));
-        out.push(self.field(Field::Color, "As text", &hex(of_hsv([*h, *s, *v], *solid)), "#rrggbb"));
+        out.push(slider(Slide::ColorSolid, "Opacity", *solid as f32 / 255.0, vec![]));
+        out.push(self.field(Field::Color, "Hex code", &hex(of_hsv([*h, *s, *v], *solid)), "#rrggbb"));
         let mut all = vec![(Knob::Press(Press::CloseColor), "Done".to_string())];
         if self.now.tweak.colors.contains_key(key) {
-            all.insert(0, (Knob::Press(Press::ResetColor), "As it was".into()));
+            all.insert(0, (Knob::Press(Press::ResetColor), "Reset color".into()));
         }
         out.push(Row::Buttons(all));
         out
@@ -962,6 +1003,17 @@ impl Settings {
     }
 }
 
+/// With a capital at the start.
+fn titled(text: &str) -> String {
+    let mut all = text.chars();
+    all.next().map_or(String::new(), |first| first.to_uppercase().chain(all).collect())
+}
+
+/// "ctrl+alt+space" as it is on keyboards.
+fn keys_as_shown(keys: &str) -> String {
+    keys.split('+').map(|k| titled(k.trim())).collect::<Vec<_>>().join("+")
+}
+
 /// What literal colors are used for, by the first place where each is.
 fn uses(skin: &Skin) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
@@ -978,7 +1030,7 @@ fn uses(skin: &Skin) -> Vec<(String, String)> {
     let parts = [("Menu", &skin.elements[..]), ("Taskbar", skin.panel.as_ref().map_or(&[], |p| &p.elements[..]))];
     let popup = skin.panel.iter().flat_map(|p| {
         let side = p.side.as_ref().map_or(&[][..], |s| &s.elements[..]);
-        [("Pop-up", std::slice::from_ref(&p.popup)), ("Tip", p.tip.as_slice()), ("Taskbar at the side", side)]
+        [("Pop-up", std::slice::from_ref(&p.popup)), ("Tooltip", p.tip.as_slice()), ("Vertical taskbar", side)]
     });
     for (place, elements) in parts.into_iter().chain(popup) {
         for e in elements {
@@ -1007,13 +1059,13 @@ fn uses(skin: &Skin) -> Vec<(String, String)> {
             add(e.color.as_ref(), name(if e.kind == Kind::Text { "" } else { "text" }));
             add(e.selected_color.as_ref(), name("selected text"));
             add(e.hover_color.as_ref(), name("hover text"));
-            add(e.mark_color.as_ref(), name("mark text"));
-            add(e.dim.as_ref(), name("faint"));
-            add(e.mark.as_ref(), name("mark"));
+            add(e.mark_color.as_ref(), name("highlighted text"));
+            add(e.dim.as_ref(), name("dim text"));
+            add(e.mark.as_ref(), name("highlight"));
             add(e.peak.as_ref(), name("peak"));
-            add(e.stroke.as_ref(), name("line"));
+            add(e.stroke.as_ref(), name("outline"));
             for c in e.bevel.iter().chain(&e.inner_bevel).flatten() {
-                add(Some(c), name("edge"));
+                add(Some(c), name("border"));
             }
         }
     }
@@ -1137,13 +1189,13 @@ fn typed(field: Field, text: String) {
         }
         Field::Font => {
             if !text.is_empty() && with(|s| s.painter.has_font(&text)) == Some(false) {
-                return say(format!("There is no font called \"{text}\"."));
+                return say(format!("The font \"{text}\" is not installed."));
             }
             change(true, |_, t| t.font = text);
         }
         Field::Color => {
             let Some(color) = rgba(&if text.starts_with('#') { text.clone() } else { format!("#{text}") }) else {
-                return say(format!("\"{text}\" is not a color. They look like #ff8800."));
+                return say(format!("\"{text}\" is not a valid color. Use a hex code such as #ff8800."));
             };
             let key = with(|s| {
                 let (key, now, solid) = s.color.as_mut()?;
@@ -1212,7 +1264,7 @@ fn press(press: Press) {
                 // The changes are in the new one, so the old one is as it was.
                 change(true, |_, t| *t = Tweak::default());
                 change(true, |c, _| c.skin = new.clone());
-                say(format!("\"{}\" is yours now. Its file is in the skins folder, under {new}.", name.trim()));
+                say(format!("Saved as \"{}\". The skin file is in the skins folder, under {new}.", name.trim()));
             }
             Err(e) => say(e),
         },
@@ -1221,7 +1273,7 @@ fn press(press: Press) {
         Press::EditText => {
             let file = home().join("skins").join(&id).join("skin.toml");
             let _ = std::process::Command::new("notepad.exe").arg(file).spawn();
-            say("It is read again whenever you save it.");
+            say("Changes are applied each time you save the file.");
         }
         Press::DeleteSkin => {
             let next = with(|s| s.skins.iter().map(|k| k.0.clone()).find(|k| *k != id)).flatten();
@@ -1235,7 +1287,7 @@ fn press(press: Press) {
                 *t = Tweak::default();
                 c.skin = if there { id } else { next.unwrap_or_else(|| skin::DEFAULT.into()) };
             });
-            say("It is in the recycle bin.");
+            say("The skin was moved to the Recycle Bin.");
         }
         Press::AddWidget(kind) => {
             let new = match (kind, KINDS.iter().find(|k| k.0 == kind)) {
@@ -1262,10 +1314,10 @@ fn press(press: Press) {
         Press::ShowMenu => window::show_menu(),
         Press::Forget => {
             window::forget_all();
-            say("Everything it learned is forgotten.");
+            say("Search history cleared.");
         }
         Press::CheckUpdates => {
-            say("Looking for updates\u{2026}");
+            say("Checking for updates\u{2026}");
             window::update_now_or_look();
         }
         Press::OpenConfig => window::open(&home().join("config.toml").to_string_lossy()),
@@ -1577,7 +1629,12 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         WM_MOUSEMOVE => {
             let Some(at) = point() else { return LRESULT(0) };
             let held = with(|s| {
+                let on = |s: &Settings| under(&s.elements, s.mouse, |_| 0);
+                let before = on(s);
                 s.mouse = Some(at);
+                if !s.selecting && s.held.is_none() && on(s) != before {
+                    s.paint();
+                }
                 if s.selecting
                     && let Some(to) = s.letter_at(at.0)
                     && let Some((_, line)) = &mut s.typing
@@ -1587,10 +1644,17 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                 s.held.clone()
             });
             match held.flatten() {
-                Some(spot) if spot.track.is_some() && !spot.field => drag_slider(&spot, at.0, false),
-                _ => {
+                // Everything gets new clothes each time, which nobody sees more often than the screen shows it.
+                Some(spot) if spot.track.is_some() && !spot.field => {
+                    if with(|s| s.slid.elapsed() > FRAME) == Some(true) {
+                        drag_slider(&spot, at.0, false);
+                        with(|s| s.slid = Instant::now());
+                    }
+                }
+                Some(_) => {
                     with(Settings::paint);
                 }
+                None => {}
             }
             window::track_leaving(hwnd);
         }

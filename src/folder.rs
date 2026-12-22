@@ -121,7 +121,7 @@ impl Folder {
         out.push(Element { hover: None, ..symbol([WIDE - EDGE - row, EDGE, row, row], "\u{E8A7}") });
         let list = self.list(style, room);
         if self.items.is_empty() {
-            let text = "Nothing in here".into();
+            let text = "This folder is empty".into();
             out.push(Element {
                 kind: Kind::Text,
                 rect: list,

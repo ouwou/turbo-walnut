@@ -27,7 +27,7 @@ use crate::flyout::{self, Act, Flyout, Strip};
 use crate::folder::{self, Folder};
 use crate::media::Media;
 use crate::meter::Meter;
-use crate::paint::{Painter, Task, View, busy_part, cells, slots};
+use crate::paint::{Painter, Task, View, busy_part, cells, slots, under};
 use crate::pins::Pins;
 use crate::results::Item;
 use crate::side::{Edge, pack};
@@ -74,7 +74,7 @@ const CROSS: f32 = 20.0;
 
 thread_local! {
     /// Tests send the mouse without there being one.
-    static NO_MOUSE: Cell<bool> =
+    pub static NO_MOUSE: Cell<bool> =
         Cell::new(cfg!(debug_assertions) && std::env::var_os("WALNUT_NO_MOUSE").is_some());
 }
 
@@ -228,6 +228,8 @@ pub struct Panels {
     moved: bool,
     /// Counts the icons that were read.
     pictures: usize,
+    /// Those of them that panels show, for new painters.
+    kept: HashMap<String, Option<Picture>>,
     pub meter: Meter,
     /// The flyout that is open or on its way, and where it goes.
     wants: Option<(flyout::About, usize, Hit)>,
@@ -243,8 +245,8 @@ pub struct Panels {
     painted: Option<Seen>,
 }
 
-/// Whether it is there, the mouse on it, and its button.
-type SeenPanel = (bool, Option<(f32, f32)>, bool);
+/// Whether it is there, what the mouse is on, and its button.
+type SeenPanel = (bool, Vec<(usize, Option<usize>)>, bool);
 
 /// All that a picture depends on.
 #[derive(PartialEq)]
@@ -666,9 +668,17 @@ impl Panels {
         let dragging = self.dragged.is_some() || of_pinned;
         let mut badges: Vec<u64> = self.marks.values().map(|m| m.serial).collect();
         badges.sort();
+        let count = |n: usize, e: &Element| match e.kind {
+            Kind::Pinned => self.pins.items.len(),
+            Kind::Tray => tray.len(),
+            _ => self.buttons_on(n).len(),
+        };
+        let panels = (self.list.iter().enumerate())
+            .map(|(n, p)| (p.there > 0.0, under(&p.elements, p.mouse, |e| count(n, e)), p.pressed))
+            .collect();
         let seen = Seen {
             now: clock(),
-            panels: self.list.iter().map(|p| (p.there > 0.0, p.mouse, p.pressed)).collect(),
+            panels,
             tasks: self.tasks.clone(),
             icons: self.icons.iter().map(|i| (i.key(), i.serial, i.promoted)).collect(),
             badges,
@@ -757,10 +767,34 @@ impl Panels {
 
     pub fn add_icon(&mut self, of: &str, icon: &Option<Picture>) {
         self.pictures += 1;
+        let shown = |of: &String| self.pins.items.contains(of) || self.tasks.iter().any(|t| t.0.icon == *of);
+        self.kept.retain(|k, _| shown(k));
+        if shown(&of.to_string()) {
+            self.kept.insert(of.into(), icon.clone());
+        }
         let popup = self.popup.iter_mut().map(|p| &mut p.painter);
         for painter in self.list.iter_mut().map(|p| &mut p.painter).chain(popup) {
             painter.add_icon(of.into(), icon.clone());
         }
+    }
+
+    /// Whether nothing is open or on its way.
+    pub fn rests(&self) -> bool {
+        !self.moves() && !self.pulls() && self.popup.as_ref().is_none_or(|p| p.what.is_none())
+    }
+
+    /// See `paint::start_over`. Nothing of it is to be seen.
+    pub fn renew(&mut self) {
+        let painters = self.list.iter_mut().map(|p| (&mut p.painter, &mut p.pictures));
+        for (painter, pictures) in painters.chain(self.popup.iter_mut().map(|p| (&mut p.painter, &mut p.pictures))) {
+            let Ok(new) = Painter::new() else { continue };
+            *painter = new;
+            pictures.clear();
+            for (of, icon) in &self.kept {
+                painter.add_icon(of.clone(), icon.clone());
+            }
+        }
+        self.painted = None;
     }
 
     // ---- coming and going
@@ -2337,7 +2371,7 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
             let pin = window::pin_of_window(window);
             let mut entries = vec![(1, w!("Close all windows"))];
             if pin.is_some() {
-                entries.insert(0, (2, w!("Pin to the panel")));
+                entries.insert(0, (2, w!("Pin to taskbar")));
             }
             match choose_with_jumps(hwnd, window::app_of_window(window), &entries) {
                 Some(1) => close_all(group),
@@ -2362,10 +2396,10 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
             ];
             let last = entries.len() - 1;
             if issai::takes_text() {
-                entries.insert(last, (ABOUT, w!("Details in Task Manager")));
+                entries.insert(last, (ABOUT, w!("Show process details")));
             }
             if pin.is_some() {
-                entries.insert(last, (PIN, w!("Pin to the panel")));
+                entries.insert(last, (PIN, w!("Pin to taskbar")));
             }
             let to = HWND(window as _);
             match choose_with_jumps(hwnd, window::app_of_window(window), &entries) {
@@ -2390,7 +2424,7 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
         Hit::Pinned(i) => {
             let Some(Some(file)) = with(|w| w.panels.pinned(i)) else { return };
             let windows: Vec<isize> = with(|w| w.panels.windows_of(i).map(|t| t.window).collect()).unwrap_or_default();
-            let mut entries = vec![(1, w!("New window")), (2, w!("Unpin"))];
+            let mut entries = vec![(1, w!("New window")), (2, w!("Unpin from taskbar"))];
             if !windows.is_empty() {
                 entries.push((3, if windows.len() == 1 { w!("Close") } else { w!("Close all windows") }));
             }
@@ -2408,10 +2442,10 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
             // Locked, there is only the way out of it.
             if !locked {
                 let edges = [
-                    (Edge::Bottom, w!("Move to the bottom")),
-                    (Edge::Top, w!("Move to the top")),
-                    (Edge::Left, w!("Move to the left")),
-                    (Edge::Right, w!("Move to the right")),
+                    (Edge::Bottom, w!("Move to bottom")),
+                    (Edge::Top, w!("Move to top")),
+                    (Edge::Left, w!("Move to left")),
+                    (Edge::Right, w!("Move to right")),
                 ];
                 entries.push((0, w!("")));
                 entries.extend(edges.iter().filter(|e| e.0 != now).map(|(e, text)| (10 + *e as usize, *text)));
@@ -2419,9 +2453,9 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
             entries.extend([
                 (5, if locked { w!("Unlock the taskbar") } else { w!("Lock the taskbar") }),
                 (0, w!("")),
-                (2, w!("Hide the panel by itself")),
+                (2, w!("Auto-hide the taskbar")),
                 (3, w!("Next skin")),
-                (4, w!("Use the taskbar of Windows")),
+                (4, w!("Use the Windows taskbar")),
                 (0, w!("")),
                 (6, w!("Turbo Walnut settings")),
             ]);
@@ -2713,14 +2747,21 @@ extern "system" fn popup_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
     let point = |at: Option<(i32, i32)>, pressed: bool| {
         with(|w| {
             let scale = w.panels.list.get(w.panels.popup.as_ref()?.panel)?.scale;
+            let drawer = w.panels.keys(false).len();
             let p = w.panels.popup.as_mut()?;
+            let count = |e: &Element| if e.kind == Kind::Tray { drawer } else { p.fitting };
+            let on = |p: &Popup| (under(&p.elements, p.mouse, count), p.pressed);
+            let before = on(p);
             p.mouse = at.map(|(x, y)| (x as f32 / scale, y as f32 / scale));
             p.pressed = pressed;
+            let same = on(p) == before;
             p.left = Instant::now();
             if p.mouse.is_none() || matches!(p.what, Some(What::Previews(..))) {
                 p.look();
             }
-            w.panels.paint_popup(&w.menu.skin);
+            if !same {
+                w.panels.paint_popup(&w.menu.skin);
+            }
             w.panels.popup_hit()
         })
         .flatten()

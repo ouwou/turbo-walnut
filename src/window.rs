@@ -37,7 +37,7 @@ use crate::folder::{self, Folder};
 use crate::light::{self, Light};
 use crate::line::{Did, Line};
 use crate::media::{Button, Media, Player};
-use crate::paint::{Now, Painter, Task, View};
+use crate::paint::{Now, Painter, Task, View, under};
 use crate::panel::{self, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
 use crate::shape::Shape;
@@ -422,6 +422,8 @@ pub struct Window {
     events: Receiver<Event>,
     icons: Sender<String>,
     asked: HashSet<String>,
+    /// How many skins were worn when all painters were made.
+    renewed: u32,
     files: Sender<(u64, String)>,
     post: Post,
     scale: f32,
@@ -498,7 +500,7 @@ fn run_with(show: bool, with_settings: bool) -> Outcome<()> {
         let (keys, key) = hotkey(&config.hotkey).ok_or_else(|| format!("{:?} is not a hotkey", config.hotkey))?;
         RegisterHotKey(Some(hwnd), HOTKEY, keys | MOD_NOREPEAT, key.0 as u32).map_err(|_| {
             format!(
-                "Another program uses {} already. Set another hotkey in {}",
+                "The shortcut {} is already used by another program. Choose a different one in {}",
                 config.hotkey,
                 home().join("config.toml").display()
             )
@@ -508,8 +510,8 @@ fn run_with(show: bool, with_settings: bool) -> Outcome<()> {
             let path = home().join("config.toml");
             thread::spawn(move || {
                 let what =
-                    "It is not used, and nothing is saved until that is corrected and Turbo Walnut started again.";
-                complain(&format!("There is a mistake in {}.\n{what}\n\n{mistake}", path.display()));
+                    "Default settings are used, and changes are not saved, until you fix it and restart Turbo Walnut.";
+                complain(&format!("There is an error in {}.\n{what}\n\n{mistake}", path.display()));
             });
         }
         // Without it the other hotkey still works.
@@ -541,6 +543,7 @@ fn run_with(show: bool, with_settings: bool) -> Outcome<()> {
             events,
             icons: icon_reader(post.clone()),
             asked: HashSet::new(),
+            renewed: 0,
             files: file_finder(post.clone()),
             post,
             scale: 1.0,
@@ -784,7 +787,7 @@ fn update_now(post: Post) {
         let found = update::check().and_then(|r| r.map(|r| update::download(&r).map(|i| (i, r))).transpose());
         post.send(match found {
             Ok(Some((installer, release))) => Event::Update(installer, release.summary(4), true),
-            Ok(None) => Event::Tell(format!("Turbo Walnut {} is the newest.", update::CURRENT)),
+            Ok(None) => Event::Tell(format!("Turbo Walnut {} is up to date.", update::CURRENT)),
             Err(e) => Event::Tell(e),
         });
     });
@@ -1042,6 +1045,10 @@ impl Window {
             return self.build_panels();
         }
         self.dress(true);
+        // Not while somebody still goes through skins.
+        if self.menu.changes - self.renewed >= 3 && !self.visible && !settings::is_open() && self.panels.rests() {
+            self.start_over();
+        }
         if self.panels.look_at_pins() {
             self.panels.set_programs(&self.menu.apps);
         }
@@ -1068,6 +1075,18 @@ impl Window {
             }
         }
         self.refresh_panels();
+    }
+
+    /// Lets go of what was only needed for the skins somebody tried.
+    fn start_over(&mut self) {
+        self.renewed = self.menu.changes;
+        crate::paint::start_over();
+        if let Ok(new) = Painter::new() {
+            self.menu.painter = new;
+            self.panels.renew();
+            self.asked.clear();
+            crate::preview::give_back();
+        }
     }
 
     pub fn ask_for_icons(&mut self) {
@@ -1263,7 +1282,7 @@ impl Window {
                     self.was_read(About::Network);
                 }
                 Event::Update(newer, news, now) => {
-                    self.menu.note = format!("Turbo Walnut {} is ready", newer.version);
+                    self.menu.note = format!("Turbo Walnut {} is available", newer.version);
                     if now && let Err(e) = newer.run() {
                         tell = Some(e.to_string());
                     }
@@ -1430,14 +1449,14 @@ fn offer(hwnd: HWND, at: usize) {
     let all = [
         (true, 1, w!("Open")),
         (is_app && path.to_lowercase().ends_with(".exe"), 2, w!("Run as administrator")),
-        (there, 3, w!("Show in its folder")),
+        (there, 3, w!("Open file location")),
         (issai, 4, w!("Show in issai")),
-        (issai && folder.is_some(), 5, w!("What takes up space in its folder")),
-        (issai, 6, w!("What is using it")),
-        (issai && is_folder, 8, w!("What changed here")),
-        (place.is_none() && !item.private, 9, w!("Pin to the panel")),
-        (place.is_some(), 10, w!("Unpin from the panel")),
-        (true, 7, w!("Forget how often I open it")),
+        (issai && folder.is_some(), 5, w!("Show folder disk usage")),
+        (issai, 6, w!("Show what's using this")),
+        (issai && is_folder, 8, w!("Show recent changes")),
+        (place.is_none() && !item.private, 9, w!("Pin to taskbar")),
+        (place.is_some(), 10, w!("Unpin from taskbar")),
+        (true, 7, w!("Remove from search history")),
     ];
     let entries: Vec<_> = all.into_iter().filter(|e| e.0).map(|(_, id, text)| (id, text)).collect();
     let part = |part, about: &str| {
@@ -1571,7 +1590,7 @@ fn try_skin(skin: Skin) -> std::result::Result<(), String> {
         let _ = done.send(menu.and(panel).map_err(|e| e.message()));
     });
     // The first time takes longest. No skin that is any use comes near to it.
-    wait.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err("It takes too long to draw this skin.".into()))
+    wait.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err("This skin takes too long to draw.".into()))
 }
 
 fn use_skin(id: &str) {
@@ -1717,7 +1736,7 @@ fn perform(action: Action, how: How) -> Outcome<()> {
             if running::end(&program) {
                 Ok(())
             } else {
-                Err(format!("Windows did not end {program}").into())
+                Err(format!("Windows could not end {program}").into())
             }
         }
         Action::Command(c) => match c {
@@ -1757,9 +1776,9 @@ fn perform(action: Action, how: How) -> Outcome<()> {
                 let program = std::env::current_exe()?;
                 apps::start_with_windows(on.then_some(&*program))?;
                 let text = if on {
-                    w!("Turbo Walnut now starts with Windows.")
+                    w!("Turbo Walnut will start with Windows.")
                 } else {
-                    w!("Turbo Walnut no longer starts with Windows.")
+                    w!("Turbo Walnut will no longer start with Windows.")
                 };
                 unsafe { MessageBoxW(None, text, w!("Turbo Walnut"), MB_ICONINFORMATION) };
                 Ok(())
@@ -1776,9 +1795,9 @@ fn perform(action: Action, how: How) -> Outcome<()> {
                     w.menu.config.updates
                 });
                 let text = if on == Some(true) {
-                    w!("Turbo Walnut now looks for updates once a day.")
+                    w!("Turbo Walnut will check for updates once a day.")
                 } else {
-                    w!("Turbo Walnut no longer looks for updates by itself.")
+                    w!("Turbo Walnut will no longer check for updates automatically.")
                 };
                 unsafe { MessageBoxW(None, text, w!("Turbo Walnut"), MB_ICONINFORMATION) };
                 Ok(())
@@ -1848,7 +1867,7 @@ pub fn set_hotkey(text: &str) -> std::result::Result<(), String> {
     };
     if register((keys, key)).is_err() {
         let _ = hotkey(&before).map(register);
-        return Err(format!("Another program uses {text} already."));
+        return Err(format!("{text} is already used by another program."));
     }
     change(true, |c, _| c.hotkey = text.into());
     Ok(())
@@ -2384,19 +2403,25 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             // Hovering lights things up, and never changes what Enter opens.
             let at = point();
             with(|w| {
-                if w.menu.mouse != at {
-                    w.menu.mouse = at;
-                    if let Some((x, _)) = at.filter(|_| w.menu.selecting) {
-                        let to = w.menu.letter_at(x);
-                        w.menu.line.go(to, true);
-                    }
+                let on = |menu: &Menu| under(&menu.skin.elements, menu.mouse, |_| 0);
+                let before = on(&w.menu);
+                w.menu.mouse = at;
+                if let Some((x, _)) = at.filter(|_| w.menu.selecting) {
+                    let to = w.menu.letter_at(x);
+                    w.menu.line.go(to, true);
+                }
+                if w.menu.selecting || on(&w.menu) != before {
                     w.refresh();
                 }
             });
             track_leaving(hwnd);
         }
+        WM_MOUSELEAVE if panel::NO_MOUSE.get() && wparam.0 == 0 => {}
         WM_MOUSELEAVE => {
             with(|w| {
+                if under(&w.menu.skin.elements, w.menu.mouse, |_| 0).is_empty() {
+                    return w.menu.mouse = None;
+                }
                 w.menu.mouse = None;
                 w.refresh();
             });

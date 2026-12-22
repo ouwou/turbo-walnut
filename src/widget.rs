@@ -50,10 +50,10 @@ impl Default for Widget {
 pub const KINDS: [(&str, &str, u64); 6] = [
     ("network", "Network speed", 2),
     ("memory", "Free memory", 5),
-    ("disk", "Free room on the disk", 60),
+    ("disk", "Free disk space", 60),
     ("battery", "Battery", 30),
-    ("uptime", "Time since the start", 60),
-    ("week", "Week of the year", 600),
+    ("uptime", "Uptime", 60),
+    ("week", "Week number", 600),
 ];
 
 pub const MOST: usize = 8;

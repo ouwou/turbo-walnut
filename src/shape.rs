@@ -7,10 +7,10 @@ use crate::skin::{Align, Element, Kind, Panel, When};
 pub const PARTS: [(&str, &str); 9] = [
     ("start", "Start button"),
     ("pins", "Pinned apps"),
-    ("media", "Music controls"),
+    ("media", "Media controls"),
     ("desktops", "Virtual desktops"),
-    ("tray", "Icons of running programs"),
-    ("meter", "Processor and memory"),
+    ("tray", "System tray"),
+    ("meter", "CPU and memory"),
     ("language", "Keyboard language"),
     ("notifications", "Notifications"),
     ("clock", "Clock and calendar"),

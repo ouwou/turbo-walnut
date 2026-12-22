@@ -22,7 +22,7 @@ pub fn pack(id: &str, tweak: &Tweak, folder: &Path) -> Result<PathBuf, String> {
     let path = (1..1000)
         .map(|n| folder.join(if n == 1 { format!("{id}.walnut") } else { format!("{id} ({n}).walnut") }))
         .find(|p| !p.exists())
-        .ok_or("There are too many of it already")?;
+        .ok_or("There are too many files with this name")?;
     // Whoever gets it has to be able to open it, with everything in it.
     let kept = check(files.clone())?;
     if let Some((lost, _)) = files.iter().find(|f| !kept.contains(f)) {
@@ -40,13 +40,14 @@ pub fn pack(id: &str, tweak: &Tweak, folder: &Path) -> Result<PathBuf, String> {
 /// name stays as it is. It is only added if `try_it` finds nothing wrong with it.
 pub fn unpack(file: &Path, skins: &Path, try_it: impl Fn(Skin) -> Result<(), String>) -> Result<String, String> {
     if std::fs::metadata(file).map_err(|e| e.to_string())?.len() as usize > MOST_BYTES {
-        return Err("This is too large for a skin.".into());
+        return Err("This file is too large to be a skin.".into());
     }
-    let all = unzip(&std::fs::read(file).map_err(|e| e.to_string())?).ok_or("This is not a skin, or it is damaged.")?;
+    let all =
+        unzip(&std::fs::read(file).map_err(|e| e.to_string())?).ok_or("This file is not a skin, or it is damaged.")?;
     let files = check(all)?;
     let text = files.iter().find(|f| f.0 == TEXT).map(|f| String::from_utf8_lossy(&f.1).into_owned());
     let name =
-        Skin::parse(&text.unwrap_or_default()).map_err(|e| format!("There is a mistake in this skin:\n{e}"))?.name;
+        Skin::parse(&text.unwrap_or_default()).map_err(|e| format!("There is an error in this skin:\n{e}"))?.name;
     let base = id_of(&name);
     for n in 1..1000 {
         let id = if n == 1 { base.clone() } else { format!("{base}-{n}") };
@@ -69,14 +70,14 @@ pub fn unpack(file: &Path, skins: &Path, try_it: impl Fn(Skin) -> Result<(), Str
         }
         return done.map(|()| id);
     }
-    Err("There are too many skins of this name.".into())
+    Err("There are too many skins with this name.".into())
 }
 
 /// Makes a skin of its own out of one and what was changed about it, and says what it is called there.
 pub fn copy_as(id: &str, tweak: &Tweak, name: &str, skins: &Path) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("It needs a name.".into());
+        return Err("Enter a name for the skin.".into());
     }
     let mut files = skin::files_of(id, tweak)?;
     let text = String::from_utf8_lossy(&files[0].1).into_owned();
@@ -88,7 +89,7 @@ pub fn copy_as(id: &str, tweak: &Tweak, name: &str, skins: &Path) -> Result<Stri
     let base = id_of(name);
     let free = |id: &String| !skins.join(id).exists() && !skin::is_built_in(id);
     let id = (1..1000).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(free);
-    let id = id.ok_or("There are too many skins of this name.")?;
+    let id = id.ok_or("There are too many skins with this name.")?;
     let folder = skins.join(&id);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     for (name, bytes) in files {

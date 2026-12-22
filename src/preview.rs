@@ -1,7 +1,8 @@
 //! Small pictures of skins for the settings: the taskbar with the menu over it, and nothing in them
 //! that is of this computer.
 
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
 
 use windows::Win32::System::Com::*;
 
@@ -19,6 +20,7 @@ use crate::tweak::Tweak;
 pub const HIGH: f32 = 0.62;
 /// How wide the screen in them is, if the taskbar is as wide as that.
 const SCREEN: f32 = 1280.0;
+const IDLE: Duration = Duration::from_millis(700);
 /// From the top to the bottom of the desktop: blue, green, red.
 const DESKTOP: [[f32; 3]; 2] = [[122.0, 96.0, 70.0], [74.0, 52.0, 38.0]];
 
@@ -35,8 +37,13 @@ pub struct Wanted {
 /// Paints one after the other until nobody wants any more. Of several with the same name, only the last.
 pub fn paint_all(wanted: Receiver<Wanted>, done: Sender<(String, Picture)>, tell: impl Fn()) {
     let there = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    if let Ok(painter) = ready() {
-        paint_with(painter, wanted, done, tell);
+    // What it paints with is only there while something is wanted, as that is a lot.
+    while let Ok(first) = wanted.recv() {
+        let Ok(painter) = ready() else { break };
+        if !paint_with(painter, first, &wanted, &done, &tell) {
+            break;
+        }
+        give_back();
     }
     if there.is_ok() {
         unsafe { CoUninitialize() };
@@ -63,13 +70,20 @@ fn ready() -> windows::core::Result<Painter> {
     Ok(painter)
 }
 
-fn paint_with(mut painter: Painter, wanted: Receiver<Wanted>, done: Sender<(String, Picture)>, tell: impl Fn()) {
-    let mut waiting: Vec<Wanted> = Vec::new();
+/// Until nothing was wanted for a while. False if nobody can want anything any more.
+fn paint_with(
+    mut painter: Painter,
+    first: Wanted,
+    wanted: &Receiver<Wanted>,
+    done: &Sender<(String, Picture)>,
+    tell: &impl Fn(),
+) -> bool {
+    let mut waiting = vec![first];
     loop {
         if waiting.is_empty() {
-            match wanted.recv() {
+            match wanted.recv_timeout(IDLE) {
                 Ok(w) => waiting.push(w),
-                Err(_) => return,
+                Err(why) => return why == RecvTimeoutError::Timeout,
             }
         }
         while let Ok(w) = wanted.try_recv() {
@@ -81,7 +95,7 @@ fn paint_with(mut painter: Painter, wanted: Receiver<Wanted>, done: Sender<(Stri
         let next = waiting.remove(at);
         if let Some(picture) = paint(&mut painter, &next) {
             if done.send((next.name, picture)).is_err() {
-                return;
+                return false;
             }
             tell();
         }

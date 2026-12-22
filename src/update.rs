@@ -137,7 +137,7 @@ pub fn download(release: &Release) -> Outcome<Installer> {
     if sha256(&written) != release.sha256 {
         drop(locked);
         let _ = fs::remove_file(&path);
-        return Err("The download is damaged, or not what was released".into());
+        return Err("The download is damaged or does not match the release".into());
     }
     Ok(Installer { path, version: release.version.clone(), _locked: locked })
 }
@@ -172,8 +172,8 @@ impl From<Error> for Failed {
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Self::Answer(403 | 429) => write!(f, "GitHub wants fewer questions. Try again in an hour"),
-            Self::Answer(n) => write!(f, "GitHub answered with error {n}"),
+            Self::Answer(403 | 429) => write!(f, "GitHub is limiting requests. Try again in an hour"),
+            Self::Answer(n) => write!(f, "GitHub returned error {n}"),
             Self::Network(e) => write!(f, "GitHub cannot be reached ({})", e.code().0 & 0xffff),
             Self::TooMuch => write!(f, "GitHub sent more than expected"),
         }

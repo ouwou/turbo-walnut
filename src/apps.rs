@@ -457,6 +457,12 @@ pub fn id_of_window(hwnd: HWND) -> Option<String> {
 
 /// Tells the windows of one app from those of others: the package of those of the Store, and the
 /// program of the rest. In lower case.
+pub fn app_of_program(program: &str) -> String {
+    let program = program.to_lowercase();
+    package_of_program(&program).unwrap_or(program)
+}
+
+/// The same for a window.
 pub fn app_of_window(hwnd: HWND) -> String {
     let program = program_of_window(hwnd).unwrap_or_default().to_lowercase();
     let id = || id_of_window(hwnd).filter(|id| id.contains('!'));

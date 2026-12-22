@@ -10,6 +10,7 @@ use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
+use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
@@ -44,9 +45,22 @@ pub struct Icon {
     pub serial: u64,
     /// Beside the clock rather than in the drawer.
     pub promoted: bool,
+    /// What it is known by after a restart, once that was asked for.
+    name: String,
 }
 
 impl Icon {
+    /// Its program and its number, or what it has instead of a number.
+    fn find_name(&self) -> String {
+        if let Some(g) = self.guid {
+            return g.iter().map(|b| format!("{b:02x}")).collect();
+        }
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(HWND(self.window as _), Some(&mut process)) };
+        let program = apps::program_of_process(process).unwrap_or_default().to_lowercase();
+        format!("{}:{}", program.rsplit('\\').next().unwrap_or_default(), self.id)
+    }
+
     pub fn key(&self) -> String {
         format!("tray:{}:{}", self.window, self.id)
     }
@@ -82,6 +96,7 @@ struct State {
     icons: Vec<Icon>,
     marks: HashMap<isize, Mark>,
     serial: u64,
+    own: Option<Own>,
     /// Where each is on screen, for programs that ask.
     places: Vec<(String, RECT)>,
 }
@@ -198,6 +213,7 @@ impl State {
                 picture: None,
                 serial: 0,
                 promoted: false,
+                name: String::new(),
             });
             self.icons.len() - 1
         });
@@ -228,8 +244,54 @@ pub fn icons() -> Vec<Icon> {
     state(|s| {
         // Programs that crashed do not say goodbye.
         s.icons.retain(|i| unsafe { IsWindow(Some(HWND(i.window as _))) }.as_bool());
-        s.icons.iter().filter(|i| !i.hidden && i.picture.is_some()).cloned().collect()
+        let own = s.own.get_or_insert_with(Own::load);
+        for i in s.icons.iter_mut().filter(|i| i.name.is_empty()) {
+            i.name = i.find_name();
+        }
+        let shown = s.icons.iter().filter(|i| !i.hidden && i.picture.is_some());
+        shown.map(|i| Icon { promoted: own.beside(&i.name).unwrap_or(i.promoted), ..i.clone() }).collect()
     })
+}
+
+/// Which icons someone put beside the clock, or into the drawer. The rest are where Windows has them.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+struct Own {
+    beside_the_clock: Vec<String>,
+    in_the_drawer: Vec<String>,
+}
+
+impl Own {
+    fn load() -> Self {
+        let text = std::fs::read_to_string(crate::home().join("tray.toml")).unwrap_or_default();
+        toml::from_str(&text).unwrap_or_default()
+    }
+
+    fn beside(&self, name: &String) -> Option<bool> {
+        match self.beside_the_clock.contains(name) {
+            true => Some(true),
+            false => self.in_the_drawer.contains(name).then_some(false),
+        }
+    }
+
+    fn put(&mut self, name: &str, beside: bool) {
+        self.beside_the_clock.retain(|n| n != name);
+        self.in_the_drawer.retain(|n| n != name);
+        if beside { &mut self.beside_the_clock } else { &mut self.in_the_drawer }.push(name.into());
+    }
+}
+
+/// Moves one beside the clock, or into the drawer, for good.
+pub fn put_beside_clock(key: &str, beside: bool) {
+    let text = state(|s| {
+        let name = s.icons.iter().find(|i| i.key() == key).map(|i| i.name.clone()).filter(|n| !n.is_empty())?;
+        let own = s.own.get_or_insert_with(Own::load);
+        own.put(&name, beside);
+        toml::to_string(own).ok()
+    });
+    if let Some(text) = text {
+        let _ = std::fs::write(crate::home().join("tray.toml"), text);
+    }
 }
 
 pub fn marks() -> HashMap<isize, Mark> {
@@ -367,6 +429,7 @@ unsafe fn read_toolbar(bar: HWND, promoted: bool, out: &mut Vec<Icon>) -> Option
                     picture: apps::picture_of(icon, 32).map(Arc::new),
                     serial: 0,
                     promoted,
+                    name: String::new(),
                 });
             }
             let _ = VirtualFreeEx(explorer, memory, 0, MEM_RELEASE);
@@ -663,6 +726,18 @@ mod tests {
 
     fn picture(_: u32) -> Option<Picture> {
         Some(Picture { width: 1, height: 1, pixels: vec![0; 4] })
+    }
+
+    #[test]
+    fn own_places_of_icons_are_kept() {
+        let mut own = Own::default();
+        let (a, b) = ("a.exe:1".to_string(), "b.exe:1".to_string());
+        own.put(&a, true);
+        own.put(&b, false);
+        assert_eq!((own.beside(&a), own.beside(&b), own.beside(&"c".into())), (Some(true), Some(false), None));
+        own.put(&a, false);
+        let again: Own = toml::from_str(&toml::to_string(&own).unwrap()).unwrap();
+        assert_eq!((again.beside(&a), again.beside_the_clock.len(), again.in_the_drawer.len()), (Some(false), 0, 2));
     }
 
     #[test]

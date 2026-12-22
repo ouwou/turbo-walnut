@@ -26,7 +26,10 @@ use windows::core::*;
 
 use crate::apps::{self, App, Picture};
 use crate::audio::{Audio, BANDS};
+use crate::calendar::Month;
 use crate::flyout::{About, Act, Flyout};
+use crate::folder::{self, Folder};
+use crate::media::{Button, Media, Player};
 use crate::paint::{Now, Painter, Task, View};
 use crate::panel::{self, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
@@ -66,6 +69,12 @@ enum Event {
     Tray,
     Sound(sound::Sound),
     Network(network::Network),
+    /// What is in a folder, the panel and what it was opened from. Or else it is opened itself.
+    Folder(Option<Folder>, String, usize, panel::Hit),
+    /// All that plays.
+    Media(Vec<Media>),
+    /// The programs that can be heard.
+    Sounds(Vec<sound::Program>),
     /// A newer Turbo Walnut was downloaded. If it was asked for, it is installed at once.
     Update(update::Installer, Vec<String>, bool),
     /// An answer for who asked for updates.
@@ -328,6 +337,9 @@ pub struct Window {
     /// While the taskbar is put away: what programs send their icons to, and whether the taskbar
     /// hid itself before.
     host: Option<tray::Host>,
+    player: Option<Player>,
+    /// The month the calendar shows, from the current one.
+    month: i32,
     hid_itself: Option<bool>,
     /// Icons changed since they were compared with Explorer's.
     tray_changed: bool,
@@ -433,6 +445,8 @@ pub fn run(show: bool) -> Outcome<()> {
             menu: Menu::new(config)?,
             panels: Panels::default(),
             host: None,
+            player: None,
+            month: 0,
             hid_itself: None,
             tray_changed: false,
             bar: None,
@@ -518,6 +532,8 @@ pub fn shot_panel(skin: &str, file: &Path) -> Outcome<()> {
     let tray: Vec<String> = pinned.iter().cycle().take(9).cloned().collect();
     let language = "EN";
     let busy: Vec<f32> = (0..60).map(|i| 0.35 + 0.3 * (i as f32 * 0.31).sin() * (i as f32 * 0.17).cos()).collect();
+    let media =
+        Media { title: "A song".into(), artist: "Somebody".into(), playing: true, after: true, ..Default::default() };
     let view = View {
         now: clock(),
         pinned: &pinned,
@@ -526,12 +542,46 @@ pub fn shot_panel(skin: &str, file: &Path) -> Outcome<()> {
         language,
         busy: &busy,
         memory: 0.55,
+        media: Some(&media),
         ..Default::default()
     };
     let scale = 2.0;
     let width = if panel.size[0] > 0.0 { panel.size[0] } else { 1280.0 };
     painter.resize((width * scale) as i32, (panel.size[1] * scale) as i32)?;
-    painter.paint(&skin, &panel.laid_out(width), &view, scale)?;
+    painter.paint(&skin, &panel.laid_out(width, true), &view, scale)?;
+    write_png(&painter, file)
+}
+
+/// The calendar and the volume, as they open over the panel.
+pub fn shot_popups(skin: &str, file: &Path) -> Outcome<()> {
+    let skin = skin::load(skin)?;
+    let style = &skin.panel.as_ref().ok_or("this skin has no panel")?.popup;
+    let program = |file: &str, level, muted| sound::Program { file: file.into(), level, muted };
+    let device = |name: &str, used| sound::Device { id: name.into(), name: name.into(), used };
+    let sound = sound::Sound {
+        level: 0.6,
+        muted: false,
+        devices: vec![device("Speakers", true), device("Headphones", false)],
+        programs: vec![program("Music.exe", 0.8, false), program("Game.exe", 0.3, true)],
+    };
+    let all = [Flyout::of_month(Month::from_now(0)), Flyout::of_sound(&sound, &[])];
+    const GAP: f32 = 12.0;
+    let (mut elements, mut left, mut high) = (Vec::new(), 0.0, 0.0f32);
+    for f in all {
+        let [w, h] = f.size();
+        let frame = skin::Element { kind: Kind::Shape, rect: [0.0, 0.0, w, h], hover: None, ..style.clone() };
+        for mut e in [frame].into_iter().chain(f.elements(style)) {
+            e.rect[0] += left;
+            elements.push(e);
+        }
+        (left, high) = (left + w + GAP, high.max(h));
+    }
+    let scale = 2.0;
+    let mut painter = Painter::new()?;
+    painter.resize(((left - GAP) * scale) as i32, (high * scale) as i32)?;
+    // The mouse is on a device.
+    let view = View { mouse: Some((400.0, 180.0)), ..Default::default() };
+    painter.paint(&skin, &elements, &view, scale)?;
     write_png(&painter, file)
 }
 
@@ -641,13 +691,20 @@ fn update_now(post: Post) {
 impl Window {
     pub fn toggle_flyout(&mut self, about: About, panel: usize, over: panel::Hit) {
         if self.panels.toggle_flyout(about, panel, over) {
+            self.month = 0;
             self.read_flyout();
         }
     }
 
     /// What the one that is open shows, or is about to.
-    pub fn read_flyout(&self) {
-        let Some(about) = self.panels.flyout_about().filter(|a| *a != About::Update) else { return };
+    pub fn read_flyout(&mut self) {
+        let Some(about) = self.panels.flyout_about() else { return };
+        if about == About::Calendar {
+            return self.panels.show_flyout(&self.menu.skin, Flyout::of_month(Month::from_now(self.month)));
+        }
+        if !matches!(about, About::Sound | About::Network) {
+            return;
+        }
         let post = self.post.clone();
         thread::spawn(move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -659,6 +716,15 @@ impl Window {
                 }
                 _ => post.send(Event::Network(network::read())),
             }
+            unsafe { CoUninitialize() };
+        });
+    }
+
+    fn read_sounds(&self) {
+        let post = self.post.clone();
+        thread::spawn(move || {
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            post.send(Event::Sounds(sound::programs().unwrap_or_default()));
             unsafe { CoUninitialize() };
         });
     }
@@ -687,6 +753,8 @@ impl Window {
                 let post = self.post.clone();
                 self.host = tray::Host::start(move || post.send(Event::Tray));
                 self.compare_trays();
+                let post = self.post.clone();
+                self.player = Some(Player::start(move |all| post.send(Event::Media(all))));
                 if !hid_itself {
                     takeover::set_hides_itself(true);
                 }
@@ -706,7 +774,7 @@ impl Window {
     fn give_back(&mut self) {
         winkey::set_numbers(false);
         self.panels.clear();
-        self.host = None;
+        (self.host, self.player) = (None, None);
         if let Some(hid_itself) = self.hid_itself.take() {
             takeover::bring_back(hid_itself);
         }
@@ -792,7 +860,7 @@ impl Window {
         self.refresh_panels();
     }
 
-    fn ask_for_icons(&mut self) {
+    pub fn ask_for_icons(&mut self) {
         for of in self.panels.missing() {
             if self.asked.insert(of.clone()) {
                 let _ = self.icons.send(of);
@@ -898,9 +966,10 @@ impl Window {
         }
     }
 
-    fn take_events(&mut self) -> Option<String> {
+    /// Something to tell, and something to open, both of which other messages may come in between.
+    fn take_events(&mut self) -> (Option<String>, Option<String>) {
         let mut panels = false;
-        let mut tell = None;
+        let (mut tell, mut to_open) = (None, None);
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::Apps(apps) => {
@@ -919,6 +988,16 @@ impl Window {
                     let new = Flyout::of_sound(&s, &self.menu.apps);
                     self.panels.show_flyout(&self.menu.skin, new);
                 }
+                Event::Folder(Some(f), _, panel, over) => {
+                    self.panels.show_folder(&self.menu.skin, f, panel, &over);
+                    self.ask_for_icons();
+                }
+                Event::Folder(None, path, ..) => to_open = Some(path),
+                Event::Media(all) => {
+                    self.panels.set_media(&self.menu.skin, all);
+                    panels = true;
+                }
+                Event::Sounds(all) => self.panels.set_sounds(all),
                 Event::Network(n) => self.panels.show_flyout(&self.menu.skin, Flyout::of_network(&n)),
                 Event::Update(newer, news, now) => {
                     self.menu.note = format!("Turbo Walnut {} is ready", newer.version);
@@ -948,7 +1027,7 @@ impl Window {
         if self.visible {
             self.refresh();
         }
-        tell
+        (tell, to_open)
     }
 }
 
@@ -1180,6 +1259,22 @@ pub fn act(act: Act) {
         Act::Level(of, level) => sound::set_level(of.as_deref(), *level),
         Act::Mute(of, on) => sound::mute(of.as_deref(), *on),
         Act::Device(id) => sound::use_device(id),
+        Act::Month(by) => {
+            with(|w| w.month += by);
+            Ok(())
+        }
+        Act::ThisMonth => {
+            with(|w| w.month = 0);
+            Ok(())
+        }
+        Act::Calendar => {
+            with(|w| w.panels.close_popup());
+            return winkey::combine(&[VK_LWIN, VK_MENU], VK_D, 1);
+        }
+        Act::Press(app, button) => {
+            with(|w| w.player.as_ref().map(|p| p.press(app, *button)));
+            return;
+        }
         Act::Join(to) => {
             network::join(to);
             Ok(())
@@ -1204,7 +1299,10 @@ pub fn act(act: Act) {
         complain(&e.message());
     }
     if !matches!(act, Act::Level(..)) {
-        with(|w| w.read_flyout());
+        with(|w| {
+            w.read_flyout();
+            w.read_sounds();
+        });
     }
 }
 
@@ -1586,11 +1684,27 @@ pub fn panel_action(action: &str) {
             Some(true) => hide(),
             _ => show(),
         },
-        "calendar" => winkey::combine(&[VK_LWIN, VK_MENU], VK_D, 1),
         "notifications" => winkey::combine(&[VK_LWIN], VK_A, 1),
         "language" => winkey::combine(&[VK_LWIN], VK_SPACE, 1),
         "next-skin" => key_skin(),
         "tasks" => task_manager(),
+        "media:open" => {
+            if let Some(Some(window)) = with(|w| w.panels.window_that_plays()) {
+                panel::switch_to(window, false);
+            }
+        }
+        "media:toggle" | "media:next" | "media:previous" => {
+            let button = match action {
+                "media:toggle" => Button::Toggle,
+                "media:next" => Button::Next,
+                _ => Button::Previous,
+            };
+            with(|w| {
+                if let (Some(player), Some(media)) = (&w.player, w.panels.plays()) {
+                    player.press(&media.app, button);
+                }
+            });
+        }
         _ => {
             if let Some(n) = action.strip_prefix("desktop:").and_then(|n| n.parse().ok()) {
                 desktops::go_to(n);
@@ -1604,6 +1718,30 @@ pub fn panel_action(action: &str) {
             }
         }
     }
+}
+
+/// Opens something, or shows what is in it over its button if it is a folder.
+pub fn open_or_show(path: &str, root: &str, panel: usize, over: panel::Hit) {
+    let end = path.rsplit('.').next().unwrap_or_default().to_lowercase();
+    if path.starts_with("shell:") || matches!(&*end, "lnk" | "exe" | "url") {
+        return open(path);
+    }
+    open_or_show_folder(path, root.to_string(), panel, over);
+}
+
+/// From one folder to another.
+pub fn go_to_folder(path: &str) {
+    if let Some(Some((root, panel, over))) = with(|w| w.panels.folder()) {
+        open_or_show_folder(path, root, panel, over);
+    }
+}
+
+fn open_or_show_folder(path: &str, root: String, panel: usize, over: panel::Hit) {
+    let path = path.to_string();
+    with(|w| {
+        let post = w.post.clone();
+        thread::spawn(move || post.send(Event::Folder(folder::read(&path, &root), path, panel, over)));
+    });
 }
 
 /// Asks for a WM_MOUSELEAVE.
@@ -1638,7 +1776,11 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             _ => show(),
         },
         WM_EVENT => {
-            if let Some(Some(text)) = with(Window::take_events) {
+            let (tell, to_open) = with(Window::take_events).unwrap_or_default();
+            if let Some(path) = to_open {
+                open(&path);
+            }
+            if let Some(text) = tell {
                 unsafe {
                     MessageBoxW(None, &HSTRING::from(text), w!("Turbo Walnut"), MB_ICONINFORMATION | MB_SETFOREGROUND)
                 };
@@ -1651,6 +1793,9 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         WM_TIMER if wparam.0 == WATCH_TIMER => {
             with(|w| {
                 w.panels.watch(&w.menu.skin);
+                if w.panels.listens() {
+                    w.read_sounds();
+                }
                 w.run_panels();
             });
         }

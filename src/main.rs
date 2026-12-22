@@ -4,12 +4,15 @@
 
 mod apps;
 mod audio;
+mod calendar;
 mod desktops;
 mod drop;
 mod flyout;
+mod folder;
 mod issai;
 mod jumps;
 mod math;
+mod media;
 mod meter;
 mod network;
 mod pages;
@@ -125,12 +128,18 @@ fn main() {
         // turbo-walnut --shot SKIN TEXT FILE.png draws the menu into a file, to look at a skin.
         ["--shot", skin, text, file] => window::shot(skin, text, file.as_ref()),
         ["--shot-panel", skin, file] => window::shot_panel(skin, file.as_ref()),
+        ["--shot-popups", skin, file] => window::shot_popups(skin, file.as_ref()),
         _ => Err(
-            "usage: turbo-walnut [--show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png]"
+            "usage: turbo-walnut [--show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png | --shot-popups SKIN FILE.png]"
                 .into(),
         ),
     };
     if let Err(e) = result {
+        // Those who draw a skin look at the command line.
+        if args.first().is_some_and(|a| a.starts_with("--shot")) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
         window::complain(&e.to_string());
         std::process::exit(1);
     }

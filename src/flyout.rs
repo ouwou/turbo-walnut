@@ -1,15 +1,18 @@
 //! What opens over the volume and network icons: rows with a slider, or to pick from.
 
 use crate::apps::App;
+use crate::calendar::{self, Month};
+use crate::media::{Button, Media};
 use crate::network::{Network, Wireless};
 use crate::skin::{Align, Element, Fill, Kind};
-use crate::sound::Sound;
+use crate::sound::{Program, Sound};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum About {
     Sound,
     Network,
     Update,
+    Calendar,
 }
 
 /// What a row does. Levels and silence are of a program, or of everything.
@@ -19,9 +22,16 @@ pub enum Act {
     Mute(Option<String>, bool),
     Device(String),
     Join(Wireless),
+    /// A button of what an app plays.
+    Press(String, Button),
     Open(&'static str),
     Update,
     Later,
+    /// So many months on, or back.
+    Month(i32),
+    ThisMonth,
+    /// The one of Windows, which knows about appointments.
+    Calendar,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +49,8 @@ pub struct Row {
 pub struct Flyout {
     pub about: About,
     pub rows: Vec<Row>,
+    /// Above the rows.
+    month: Option<Month>,
 }
 
 const WIDE: f32 = 300.0;
@@ -49,19 +61,161 @@ const SYMBOL: f32 = 30.0;
 /// More networks than this are left to the settings.
 const NETWORKS: usize = 8;
 
+fn speaker(level: f32, muted: bool) -> &'static str {
+    match level {
+        _ if muted => "\u{E74F}",
+        l if l < 0.01 => "\u{E992}",
+        l if l < 0.34 => "\u{E993}",
+        l if l < 0.67 => "\u{E994}",
+        _ => "\u{E995}",
+    }
+}
+
+/// Without any look of its own.
+fn plain(style: &Element) -> Element {
+    Element {
+        fill: None,
+        hover: None,
+        bevel: None,
+        stroke: None,
+        radius: 0.0,
+        text: String::new(),
+        action: String::new(),
+        ..style.clone()
+    }
+}
+
+/// The line of a slider, how far it is, and what to take it by.
+fn slider(style: &Element, track: [f32; 4], level: f32) -> [Element; 3] {
+    let color = style.color.clone().unwrap_or("#ffffff".into());
+    let bar = |rect, opacity| Element {
+        kind: Kind::Shape,
+        rect,
+        opacity,
+        fill: Some(Fill::One(color.clone())),
+        radius: if style.radius > 0.0 { 3.0 } else { 0.0 },
+        ..plain(style)
+    };
+    let far = track[2] * level.clamp(0.0, 1.0);
+    [
+        bar(track, 0.28),
+        bar([track[0], track[1], far, track[3]], 1.0),
+        bar([track[0] + far - 3.0, track[1] - 4.0, 6.0, track[3] + 8.0], 1.0),
+    ]
+}
+
+fn level_at([left, _, wide, _]: [f32; 4], x: f32) -> f32 {
+    ((x - left) / wide.max(1.0)).clamp(0.0, 1.0)
+}
+
+/// Below the previews of an app: the buttons of what it plays, and how loud it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Strip {
+    pub media: Option<Media>,
+    pub sound: Option<Program>,
+}
+
+impl Strip {
+    const HIGH: f32 = 28.0;
+    const BUTTON: f32 = 28.0;
+    const PERCENT: f32 = 38.0;
+
+    pub fn high(&self) -> f32 {
+        if self.media.is_some() || self.sound.is_some() { Self::HIGH } else { 0.0 }
+    }
+
+    /// The places of the buttons and what they are, and then of the speaker and the slider.
+    #[allow(clippy::type_complexity)]
+    fn places(&self, [x, y, w, h]: [f32; 4]) -> (Vec<([f32; 4], Button)>, Option<([f32; 4], [f32; 4])>) {
+        let at = |n: usize| [x + n as f32 * Self::BUTTON, y, Self::BUTTON, h];
+        let all = [Button::Previous, Button::Toggle, Button::Next];
+        let buttons: Vec<_> =
+            all.into_iter().enumerate().filter(|_| self.media.is_some()).map(|(n, b)| (at(n), b)).collect();
+        let speaker = at(buttons.len());
+        let left = speaker[0] + Self::BUTTON + 4.0;
+        let track = [left, y + h / 2.0 - 3.0, (x + w - left - Self::PERCENT - 8.0).max(8.0), 6.0];
+        (buttons, self.sound.as_ref().map(|_| (speaker, track)))
+    }
+
+    /// In the look of a skin's pop-ups.
+    pub fn elements(&self, style: &Element, rect: [f32; 4]) -> Vec<Element> {
+        let symbol = |rect, text: &str, opacity| Element {
+            kind: Kind::Button,
+            rect,
+            text: text.into(),
+            opacity,
+            font: Some("Segoe MDL2 Assets".into()),
+            size: style.size * 1.1,
+            weight: 400,
+            align: Align::Center,
+            hover: style.hover.clone().filter(|_| opacity == 1.0),
+            radius: style.radius.min(6.0),
+            ..plain(style)
+        };
+        let (buttons, sound) = self.places(rect);
+        let mut out = Vec::new();
+        for (rect, button) in buttons {
+            let Some(m) = &self.media else { break };
+            let (text, can) = match button {
+                Button::Previous => ("\u{E892}", m.before),
+                Button::Toggle => (m.symbol(), true),
+                Button::Next => ("\u{E893}", m.after),
+            };
+            out.push(symbol(rect, text, if can { 1.0 } else { 0.35 }));
+        }
+        if let (Some((at, track)), Some(p)) = (sound, &self.sound) {
+            out.push(symbol(at, speaker(p.level, p.muted), 1.0));
+            out.extend(slider(style, track, p.level));
+            let text = if p.muted { "off".into() } else { format!("{:.0} %", p.level * 100.0) };
+            let [x, y, w, h] = rect;
+            let rect = [x + w - Self::PERCENT - 4.0, y, Self::PERCENT, h];
+            out.push(Element { kind: Kind::Text, rect, text, align: Align::Right, ..plain(style) });
+        }
+        out
+    }
+
+    pub fn act_at(&self, rect: [f32; 4], x: f32, y: f32) -> Option<Act> {
+        let on = |[l, t, w, h]: [f32; 4]| x >= l && x < l + w && y >= t && y < t + h;
+        let (buttons, sound) = self.places(rect);
+        if let (Some((speaker, _)), Some(p)) = (sound, &self.sound)
+            && on(speaker)
+        {
+            return Some(Act::Mute(Some(p.file.clone()), !p.muted));
+        }
+        let button = buttons.into_iter().find(|b| on(b.0))?.1;
+        self.media.as_ref().map(|m| Act::Press(m.app.clone(), button))
+    }
+
+    pub fn has_slider_at(&self, rect: [f32; 4], x: f32, y: f32) -> bool {
+        let Some((_, [l, _, w, _])) = self.places(rect).1 else { return false };
+        x >= l - 6.0 && x < l + w + 6.0 && y >= rect[1] && y < rect[1] + rect[3]
+    }
+
+    /// Moves the slider to where the mouse is.
+    pub fn slide(&mut self, rect: [f32; 4], x: f32) -> Option<Act> {
+        let level = level_at(self.places(rect).1?.1, x);
+        self.set(level)
+    }
+
+    pub fn change(&mut self, by: f32) -> Option<Act> {
+        let level = (self.sound.as_ref()?.level + by).clamp(0.0, 1.0);
+        self.set(level)
+    }
+
+    fn set(&mut self, level: f32) -> Option<Act> {
+        let p = self.sound.as_mut()?;
+        p.level = level;
+        Some(Act::Level(Some(p.file.clone()), level))
+    }
+}
+
 impl Row {
     fn new(symbol: &'static str, text: &str, act: Option<Act>) -> Self {
         Self { symbol, text: text.into(), about: String::new(), level: None, on: false, act }
     }
 
     fn slider(text: &str, of: Option<String>, level: f32, muted: bool) -> Self {
-        let symbol = match level {
-            _ if muted => "\u{E74F}",
-            l if l < 0.01 => "\u{E992}",
-            l if l < 0.34 => "\u{E993}",
-            l if l < 0.67 => "\u{E994}",
-            _ => "\u{E995}",
-        };
+        let symbol = speaker(level, muted);
         let about = if muted { "off".into() } else { format!("{:.0} %", level * 100.0) };
         Self { about, level: Some(level), ..Self::new(symbol, text, Some(Act::Mute(of, !muted))) }
     }
@@ -91,7 +245,7 @@ impl Flyout {
             }));
         }
         rows.push(Row::new("\u{E713}", "Sound settings", Some(Act::Open("ms-settings:sound"))));
-        Self { about: About::Sound, rows }
+        Self { about: About::Sound, rows, month: None }
     }
 
     pub fn of_network(network: &Network) -> Self {
@@ -124,7 +278,7 @@ impl Flyout {
             rows.push(Row { about: about.into(), on: w.connected, ..Row::new(symbol, &w.name, act) });
         }
         rows.push(Row::new("\u{E713}", "Network settings", Some(Act::Open("ms-settings:network"))));
-        Self { about: About::Network, rows }
+        Self { about: About::Network, rows, month: None }
     }
 
     /// A newer Turbo Walnut, and what is new in it.
@@ -133,11 +287,20 @@ impl Flyout {
         rows.extend(news.iter().map(|n| Row::new("", n, None)));
         rows.push(Row { on: true, ..Row::new("\u{E72C}", "Update now", Some(Act::Update)) });
         rows.push(Row::new("", "Later", Some(Act::Later)));
-        Self { about: About::Update, rows }
+        Self { about: About::Update, rows, month: None }
+    }
+
+    pub fn of_month(month: Month) -> Self {
+        let rows = vec![Row::new("\u{E787}", "Appointments", Some(Act::Calendar))];
+        Self { about: About::Calendar, rows, month: Some(month) }
+    }
+
+    fn above(&self) -> [f32; 4] {
+        [EDGE, EDGE, WIDE - EDGE * 2.0, if self.month.is_some() { calendar::HIGH } else { 0.0 }]
     }
 
     fn places(&self) -> impl Iterator<Item = (&Row, [f32; 4])> {
-        let mut top = EDGE;
+        let mut top = EDGE + self.above()[3];
         self.rows.iter().map(move |r| {
             let rect = [EDGE, top, WIDE - EDGE * 2.0, r.high()];
             top += r.high();
@@ -146,7 +309,7 @@ impl Flyout {
     }
 
     pub fn size(&self) -> [f32; 2] {
-        [WIDE, self.rows.iter().map(Row::high).sum::<f32>() + EDGE * 2.0]
+        [WIDE, self.rows.iter().map(Row::high).sum::<f32>() + self.above()[3] + EDGE * 2.0]
     }
 
     fn track([x, y, w, _]: [f32; 4]) -> [f32; 4] {
@@ -155,18 +318,8 @@ impl Flyout {
 
     /// In the look of a skin's pop-ups.
     pub fn elements(&self, style: &Element) -> Vec<Element> {
-        let plain = Element {
-            fill: None,
-            hover: None,
-            bevel: None,
-            stroke: None,
-            radius: 0.0,
-            text: String::new(),
-            action: String::new(),
-            ..style.clone()
-        };
-        let color = style.color.clone().unwrap_or("#ffffff".into());
-        let mut out = Vec::new();
+        let plain = plain(style);
+        let mut out = self.month.map(|m| m.elements(style, &plain, self.above())).unwrap_or_default();
         for (row, rect) in self.places() {
             let [x, y, w, h] = rect;
             if row.act.is_some() && row.level.is_none() || row.on {
@@ -197,19 +350,7 @@ impl Flyout {
                 out.push(text([x + w - right - 8.0, y, right, line], &row.about, Align::Right));
             }
             if let Some(level) = row.level {
-                let track = Self::track(rect);
-                let bar = |rect, opacity| Element {
-                    kind: Kind::Shape,
-                    rect,
-                    opacity,
-                    fill: Some(Fill::One(color.clone())),
-                    radius: if style.radius > 0.0 { 3.0 } else { 0.0 },
-                    ..plain.clone()
-                };
-                let far = track[2] * level.clamp(0.0, 1.0);
-                out.push(bar(track, 0.28));
-                out.push(bar([track[0], track[1], far, track[3]], 1.0));
-                out.push(bar([track[0] + far - 3.0, track[1] - 4.0, 6.0, track[3] + 8.0], 1.0));
+                out.extend(slider(style, Self::track(rect), level));
             }
         }
         out
@@ -224,8 +365,7 @@ impl Flyout {
 
     /// Moves a slider to where the mouse is.
     pub fn slide(&mut self, row: usize, x: f32) -> Option<Act> {
-        let [left, _, wide, _] = Self::track(self.places().nth(row)?.1);
-        let level = ((x - left) / wide).clamp(0.0, 1.0);
+        let level = level_at(Self::track(self.places().nth(row)?.1), x);
         let row = self.rows.get_mut(row)?;
         let Some(Act::Mute(of, _)) = row.act.clone() else { return None };
         *row = Row::slider(&row.text, of.clone(), level, false);
@@ -233,6 +373,9 @@ impl Flyout {
     }
 
     pub fn act_at(&self, x: f32, y: f32) -> Option<Act> {
+        if let Some(act) = self.month.and_then(|_| Month::act_at(self.above(), x, y)) {
+            return Some(act);
+        }
         let (row, [l, ..]) = self.places().find(|(_, [l, t, w, h])| x >= *l && x < l + w && y >= *t && y < t + h)?;
         row.act.clone().filter(|_| row.level.is_none() || x < l + SYMBOL)
     }
@@ -241,7 +384,7 @@ impl Flyout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sound::{Device, Program};
+    use crate::sound::Device;
 
     fn sound() -> Flyout {
         let device = |id: &str, used| Device { id: id.into(), name: id.into(), used };
@@ -267,6 +410,31 @@ mod tests {
         // One that was off is heard again.
         assert!(matches!(f.slide(1, 150.0), Some(Act::Level(Some(_), l)) if l > 0.3 && l < 0.7));
         assert_eq!(f.rows[1].act, Some(Act::Mute(Some(r"C:\a\Game.exe".into()), true)));
+    }
+
+    #[test]
+    fn what_an_app_plays_is_below_its_previews() {
+        let sound = Program { file: "a".into(), level: 0.5, muted: false };
+        let media = Media { app: "A".into(), after: true, ..Media::default() };
+        let mut both = Strip { media: Some(media), sound: Some(sound) };
+        let rect = [4.0, 100.0, 230.0, both.high()];
+        let press = |b| Some(Act::Press("A".into(), b));
+        assert_eq!(both.act_at(rect, 10.0, 110.0), press(Button::Previous));
+        assert_eq!(both.act_at(rect, 40.0, 110.0), press(Button::Toggle));
+        assert_eq!(both.act_at(rect, 70.0, 110.0), press(Button::Next));
+        assert_eq!(both.act_at(rect, 100.0, 110.0), Some(Act::Mute(Some("a".into()), true)));
+        assert_eq!((both.act_at(rect, 10.0, 90.0), both.has_slider_at(rect, 10.0, 110.0)), (None, false));
+        assert!(both.has_slider_at(rect, 150.0, 110.0));
+        assert_eq!(both.slide(rect, 900.0), Some(Act::Level(Some("a".into()), 1.0)));
+        assert_eq!(both.change(-0.25), Some(Act::Level(Some("a".into()), 0.75)));
+        let style = crate::skin::load(crate::skin::DEFAULT).unwrap().panel.unwrap().popup;
+        let inside = |e: &Element| e.rect[0] >= 4.0 && e.rect[0] + e.rect[2] <= 234.0;
+        assert!(both.elements(&style, rect).iter().all(inside));
+        // Only the volume moves to the left, and nothing takes no room.
+        both.media = None;
+        assert_eq!(both.act_at(rect, 10.0, 110.0), Some(Act::Mute(Some("a".into()), true)));
+        assert_eq!(Strip::default().high(), 0.0);
+        assert!(Strip::default().elements(&style, rect).is_empty());
     }
 
     #[test]

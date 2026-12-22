@@ -14,6 +14,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::apps::Picture;
 use crate::audio::BANDS;
+use crate::media::Media;
 use crate::results::Item;
 use crate::skin::{Align, Color, Element, Fill, Kind, Skin};
 
@@ -53,6 +54,8 @@ pub struct View<'a> {
     /// How busy the processor was, from 0 to 1, the newest last, and how full the memory is.
     pub busy: &'a [f32],
     pub memory: f32,
+    /// What plays.
+    pub media: Option<&'a Media>,
 }
 
 impl Default for View<'_> {
@@ -81,6 +84,7 @@ impl Default for View<'_> {
             dragging: false,
             busy: &[],
             memory: 0.0,
+            media: None,
         }
     }
 }
@@ -315,10 +319,20 @@ impl Painter {
                         .replace("{memory}", &format!("{:.0}", view.memory * 100.0))
                         .replace("{skin}", &skin.name)
                         .replace("{note}", view.note)
-                        .replace("{count}", &view.items.len().to_string());
+                        .replace("{count}", &view.items.len().to_string())
+                        .replace("{play}", view.media.map_or("", Media::symbol))
+                        .replace("{artist}", view.media.map_or("", |m| &m.artist))
+                        .replace("{title}", view.media.map_or("", |m| &m.title));
+                    // There is nothing before or after it.
+                    let faint = view.media.is_some_and(|m| match &*e.action {
+                        "media:previous" => !m.before,
+                        "media:next" => !m.after,
+                        _ => false,
+                    });
+                    let opacity = if faint { e.opacity * 0.35 } else { e.opacity };
                     let layout = self.layout(skin, e, &text, e.size, e.rect[2], e.rect[3], e.align)?;
                     let color = e.selected_color.as_deref().filter(|_| on).or(e.color.as_deref());
-                    self.text(&layout, e.rect[0], e.rect[1], self.color(skin, color, e.opacity)?)?;
+                    self.text(&layout, e.rect[0], e.rect[1], self.color(skin, color, opacity)?)?;
                 }
                 Kind::Clock => self.clock(skin, e, view)?,
                 Kind::Meter => self.meter(skin, e, view)?,
@@ -884,11 +898,8 @@ fn area([x, y, w, h]: [f32; 4]) -> D2D_RECT_F {
 
 /// Only from the folder of the skin itself.
 fn read_png(skin: &Skin, name: &str) -> Option<Picture> {
-    if name.contains("..") || name.contains(':') || name.starts_with(['/', '\\']) {
-        return None;
-    }
-    let file = std::fs::File::open(skin.folder.as_ref()?.join(name)).ok()?;
-    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    let file = skin.file(name)?;
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(&file[..]));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;
     let mut data = vec![0; reader.output_buffer_size()?];
@@ -913,7 +924,7 @@ mod tests {
             let skin = crate::skin::load(&id).unwrap();
             let Some(panel) = &skin.panel else { continue };
             for scale in [1.0, 1.25] {
-                let elements = panel.laid_out(1600.0);
+                let elements = panel.laid_out(1600.0, false);
                 let paint = |p: &mut Painter, all: &[f32], part| {
                     let view = View { busy: all, memory: all[0], ..Default::default() };
                     p.paint_part(&skin, &elements, &view, scale, part).unwrap();

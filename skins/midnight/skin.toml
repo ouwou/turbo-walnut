@@ -136,6 +136,7 @@ radius = 8
 # Open windows
 
 [[panel.element]]
+when = "no media"
 type = "windows"
 rect = [314, 4, -480, 44]
 row = 190
@@ -148,6 +149,88 @@ fill = "#ffffff0a"
 hover = "#ffffff18"
 selected = "#a78bfa45"
 mark = "#f472b680"
+radius = 8
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [314, 4, -688, 44]
+row = 190
+gap = 3
+icon = 18
+size = 12
+color = "$text"
+dim = "$dim"
+fill = "#ffffff0a"
+hover = "#ffffff18"
+selected = "#a78bfa45"
+mark = "#f472b680"
+radius = 8
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-682, 4, 118, 44]
+action = "media:open"
+hover = "#ffffff18"
+radius = 8
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-676, 9, 106, 18]
+text = "{title}"
+size = 12
+color = "$text"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-676, 26, 106, 16]
+text = "{artist}"
+size = 10.5
+weight = 400
+color = "$dim"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-562, 4, 26, 44]
+action = "media:previous"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+hover = "#ffffff18"
+radius = 8
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-536, 4, 26, 44]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+hover = "#ffffff18"
+radius = 8
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-510, 4, 26, 44]
+action = "media:next"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+hover = "#ffffff18"
 radius = 8
 
 # Workspaces

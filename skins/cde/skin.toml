@@ -408,12 +408,14 @@ bevel = ["$light", "$dark"]
 # Open windows
 
 [[panel.element]]
+when = "no media"
 type = "shape"
 rect = [17, 4, 1176, 25]
 fill = "#9ba1b5"
 bevel = ["$dark", "$light"]
 
 [[panel.element]]
+when = "no media"
 type = "windows"
 rect = [19, 6, 1172, 21]
 row = 182
@@ -426,6 +428,90 @@ fill = "$gray"
 hover = "#bfc3d0"
 selected = "#dcdee5"
 mark = "#e0a3bd"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [17, 4, 952, 25]
+fill = "#9ba1b5"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [19, 6, 948, 21]
+row = 182
+gap = 2
+icon = 16
+size = 11.5
+color = "$ink"
+dim = "#565a66"
+fill = "$gray"
+hover = "#bfc3d0"
+selected = "#dcdee5"
+mark = "#e0a3bd"
+bevel = ["$light", "$dark"]
+
+# What plays, at the end of them
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [971, 4, 142, 25]
+action = "media:open"
+fill = "$deep"
+hover = "#4b6877"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [978, 5, 130, 23]
+text = "{title}"
+size = 11.5
+color = "$paper"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [1115, 4, 26, 25]
+action = "media:previous"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcc0ce"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [1141, 4, 26, 25]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcc0ce"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [1167, 4, 26, 25]
+action = "media:next"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcc0ce"
 bevel = ["$light", "$dark"]
 
 # Start

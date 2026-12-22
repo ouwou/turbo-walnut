@@ -171,6 +171,7 @@ bevel = ["$light", "$deep"]
 # Open windows
 
 [[panel.element]]
+when = "no media"
 type = "windows"
 rect = [314, 4, -480, 48]
 row = 190
@@ -183,6 +184,93 @@ fill = "$gray"
 hover = "#bcbcbc"
 selected = "#ffffff"
 mark = "#d8a0a0"
+bevel = ["$light", "$deep"]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [314, 4, -688, 48]
+row = 190
+gap = 3
+icon = 18
+size = 12
+color = "$ink"
+dim = "$deep"
+fill = "$gray"
+hover = "#bcbcbc"
+selected = "#ffffff"
+mark = "#d8a0a0"
+bevel = ["$light", "$deep"]
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-682, 4, 118, 48]
+action = "media:open"
+fill = "$gray"
+hover = "#bcbcbc"
+bevel = ["$light", "$deep"]
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-676, 11, 106, 18]
+text = "{title}"
+size = 12
+color = "$ink"
+weight = 700
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-676, 28, 106, 16]
+text = "{artist}"
+size = 10.5
+weight = 400
+color = "$ink"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-562, 4, 26, 48]
+action = "media:previous"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcbcbc"
+bevel = ["$light", "$deep"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-536, 4, 26, 48]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcbcbc"
+bevel = ["$light", "$deep"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-510, 4, 26, 48]
+action = "media:next"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$ink"
+fill = "$gray"
+hover = "#bcbcbc"
 bevel = ["$light", "$deep"]
 
 # Workspaces

@@ -16,7 +16,11 @@ A start menu and taskbar for Windows that look however you want.
 - **Taskbar.** A skin can have a panel that takes its place on every screen: windows with previews,
   what is pinned, virtual desktops to drop windows on, and the icons of running programs. The one of
   Windows is hidden meanwhile, and a second process brings it back should Turbo Walnut crash.
-- **Volume and network** open in the look of the skin, a right click on an app offers its recent
+- **What plays** has its buttons on the panel, and below the previews of its app, with the volume of
+  that app alone.
+- **Folders** that are pinned open as a menu, and icons beside the clock are dragged to where you
+  want them. When the panel is full, the windows of an app share a button.
+- **Volume, network and a calendar** open in the look of the skin, a right click on an app offers its recent
   files and tasks, and a small meter shows how busy the computer is.
 - **Updates itself.** See below.
 - **Visualizer** for skins that want one. It only listens while the menu is open, and nothing is

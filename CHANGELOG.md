@@ -5,6 +5,11 @@
 - Hold a file over a button to bring up its window
 - The Windows key and a number open what is at that place of the panel
 - Settings of Windows in the search, and "kill" for programs that hang
+- Play, pause and skip on the panel and below the previews, with the volume of that app
+- The clock opens a calendar in the look of the skin
+- What is in a pinned folder opens as a menu
+- Icons beside the clock can be dragged into the drawer, and out of it
+- The windows of an app share a button when the panel is full
 - Needs less of the processor while nothing happens
 - Only one process watches over the taskbar, however often it comes and goes
 

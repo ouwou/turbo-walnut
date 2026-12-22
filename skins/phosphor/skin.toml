@@ -131,6 +131,7 @@ hover = "$low"
 # Open windows
 
 [[panel.element]]
+when = "no media"
 type = "windows"
 rect = [314, 5, -480, 42]
 row = 190
@@ -144,6 +145,85 @@ hover = "$low"
 selected = "#14602f"
 mark = "$dim"
 stroke = "$low"
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [314, 5, -688, 42]
+row = 190
+gap = 3
+icon = 16
+size = 12.5
+color = "$green"
+dim = "$dim"
+fill = "#07160c"
+hover = "$low"
+selected = "#14602f"
+mark = "$dim"
+stroke = "$low"
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-682, 5, 118, 42]
+action = "media:open"
+hover = "$low"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-676, 9, 106, 18]
+text = "{title}"
+size = 12
+color = "$green"
+weight = 700
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-676, 26, 106, 16]
+text = "{artist}"
+size = 10.5
+weight = 400
+color = "$dim"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-562, 5, 26, 42]
+action = "media:previous"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$green"
+hover = "$low"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-536, 5, 26, 42]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$green"
+hover = "$low"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-510, 5, 26, 42]
+action = "media:next"
+text = ""
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$green"
+hover = "$low"
 
 # Workspaces
 

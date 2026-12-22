@@ -72,7 +72,7 @@ impl Action {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub title: String,
     pub marks: Vec<Range<usize>>,

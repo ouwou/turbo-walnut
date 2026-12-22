@@ -1,6 +1,7 @@
 //! Skins: a folder with a `skin.toml` and its pictures. A skin is a list of elements, drawn in
 //! order; whatever they leave transparent is not part of the window. See SKINS.md.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -10,15 +11,10 @@ use serde::Deserialize;
 pub const DEFAULT: &str = "cde";
 
 /// Skins that are always there, even without a skins folder.
-const BUILT_IN: [(&str, &str); 7] = [
-    ("amp", include_str!("../skins/amp/skin.toml")),
-    (DEFAULT, include_str!("../skins/cde/skin.toml")),
-    ("midnight", include_str!("../skins/midnight/skin.toml")),
-    ("next", include_str!("../skins/next/skin.toml")),
-    ("ooze", include_str!("../skins/ooze/skin.toml")),
-    ("paper", include_str!("../skins/paper/skin.toml")),
-    ("phosphor", include_str!("../skins/phosphor/skin.toml")),
-];
+/// The name of a file and what is in it.
+type File = (&'static str, &'static [u8]);
+// All that is in the folder skins, as `BUILT_IN: &[(&str, &str, &[File])]`: the id, the text and the pictures.
+include!(concat!(env!("OUT_DIR"), "/skins.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color {
@@ -71,6 +67,16 @@ pub enum Kind {
     Meter,
 }
 
+/// Of what is only in a panel at times.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub enum When {
+    /// While something plays, or is paused.
+    #[serde(rename = "media")]
+    Media,
+    #[serde(rename = "no media")]
+    NoMedia,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Element {
@@ -78,6 +84,7 @@ pub struct Element {
     pub kind: Kind,
     /// x, y, width, height
     pub rect: [f32; 4],
+    pub when: Option<When>,
     pub fill: Option<Fill>,
     pub hover: Option<Fill>,
     /// Of gradients, in degrees. 90 is top to bottom.
@@ -191,8 +198,9 @@ pub struct Panel {
 impl Panel {
     /// The elements for a panel of a width. An x below 0 counts from the right, and a width of 0
     /// or less ends that far from it.
-    pub fn laid_out(&self, width: f32) -> Vec<Element> {
-        let mut out = self.elements.clone();
+    pub fn laid_out(&self, width: f32, media: bool) -> Vec<Element> {
+        let now = if media { When::Media } else { When::NoMedia };
+        let mut out: Vec<Element> = self.elements.iter().filter(|e| e.when.is_none_or(|w| w == now)).cloned().collect();
         for e in &mut out {
             let [x, _, w, _] = &mut e.rect;
             if *x < 0.0 {
@@ -227,7 +235,9 @@ pub struct Skin {
     pub panel: Option<Panel>,
     /// Its folder, for pictures. `None` for a built-in one.
     #[serde(skip)]
-    pub folder: Option<PathBuf>,
+    folder: Option<PathBuf>,
+    #[serde(skip)]
+    files: &'static [File],
 }
 
 impl Skin {
@@ -280,6 +290,17 @@ impl Skin {
         Some(Color { r: part(0)?, g: part(2)?, b: part(4)?, a: part(6)? })
     }
 
+    /// What is in one of its files.
+    pub fn file(&self, name: &str) -> Option<Cow<'static, [u8]>> {
+        if name.contains("..") || name.contains(':') || name.starts_with(['/', '\\']) {
+            return None;
+        }
+        match &self.folder {
+            Some(folder) => std::fs::read(folder.join(name)).ok().map(Cow::Owned),
+            None => self.files.iter().find(|f| f.0 == name).map(|f| Cow::Borrowed(f.1)),
+        }
+    }
+
     pub fn list(&self) -> &Element {
         self.elements.iter().find(|e| e.kind == Kind::List).expect("checked when it was read")
     }
@@ -322,7 +343,13 @@ pub fn load(id: &str) -> Result<Skin, String> {
         }
     }
     let built_in = BUILT_IN.iter().find(|b| b.0 == id).ok_or_else(|| format!("there is no skin {id:?}"))?;
-    Skin::parse(built_in.1)
+    Skin::parse(built_in.1).map(|s| Skin { files: built_in.2, ..s })
+}
+
+#[cfg(test)]
+pub fn built_in() -> Vec<Skin> {
+    let parse = |b: &(&str, &str, &'static [File])| Skin { files: b.2, ..Skin::parse(b.1).expect(b.0) };
+    BUILT_IN.iter().map(parse).collect()
 }
 
 /// The folder a skin is read from, and when anything in it was changed last. `None` for a
@@ -343,7 +370,7 @@ mod tests {
 
     #[test]
     fn built_in_skins_are_fine() {
-        for (id, text) in BUILT_IN {
+        for (id, text, _) in BUILT_IN {
             if let Err(e) = Skin::parse(text) {
                 panic!("{id}: {e}");
             }
@@ -360,7 +387,7 @@ mod tests {
             e("[100,0,-60,40]")
         );
         let panel: Panel = toml::from_str(&text).unwrap();
-        let rects: Vec<_> = panel.laid_out(1000.0).iter().map(|e| e.rect).collect();
+        let rects: Vec<_> = panel.laid_out(1000.0, false).iter().map(|e| e.rect).collect();
         assert_eq!(rects, [[0.0, 0.0, 1000.0, 40.0], [950.0, 0.0, 40.0, 40.0], [100.0, 0.0, 840.0, 40.0]]);
     }
 
@@ -373,6 +400,37 @@ mod tests {
         for bad in ["red", "#12", "#gggggg", "$nothing", "#éé"] {
             assert_eq!(skin.color(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn panels_have_all_there_is_to_do() {
+        for skin in built_in() {
+            let Some(panel) = &skin.panel else { continue };
+            for media in [true, false] {
+                let all = panel.laid_out(1600.0, media);
+                let has = |action: &str| all.iter().any(|e| e.action == action);
+                for a in ["menu", "drawer", "calendar", "notifications", "desktop:1", "desktop:4"] {
+                    assert!(has(a), "{}: {a}", skin.name);
+                }
+                for a in ["media:previous", "media:toggle", "media:next", "media:open"] {
+                    assert_eq!(has(a), media, "{}: {a}", skin.name);
+                }
+                for kind in [Kind::Windows, Kind::Pinned, Kind::Tray] {
+                    assert_eq!(all.iter().filter(|e| e.kind == kind).count(), 1, "{}: {kind:?}", skin.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pictures_of_built_in_skins_are_there() {
+        for skin in built_in() {
+            let panel = skin.panel.iter().flat_map(|p| p.elements.iter().chain([&p.popup]));
+            for name in skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()) {
+                assert!(skin.file(name).is_some(), "{}: {name}", skin.name);
+            }
+        }
+        assert!(built_in().iter().all(|s| s.file("../amp/skin.toml").is_none()));
     }
 
     #[test]

@@ -14,12 +14,33 @@ fn main() {
     let file = Path::new(&std::env::var("OUT_DIR").unwrap()).join("walnut.res");
     std::fs::write(&file, resources(&std::fs::read(ICON_FILE).unwrap())).unwrap();
     println!("cargo:rustc-link-arg-bins={}", file.display());
+    let skins = Path::new(&std::env::var("OUT_DIR").unwrap()).join("skins.rs");
+    std::fs::write(skins, built_in_skins()).unwrap();
     // Loads DLLs from System32 only, not from wherever the setup was downloaded to.
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     // Keeps the path of the build folder out of the program.
     println!("cargo:rustc-link-arg-bins=/PDBALTPATH:%_PDB%");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=skins");
     println!("cargo:rerun-if-changed={ICON_FILE}");
+}
+
+/// All skins, with their pictures, as a table for the program.
+fn built_in_skins() -> String {
+    let list = |folder: &Path| {
+        let mut all: Vec<_> = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).collect();
+        all.sort();
+        all
+    };
+    let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    let here = std::path::absolute("skins").unwrap();
+    let mut out = "const BUILT_IN: &[(&str, &str, &[File])] = &[\n".to_string();
+    for skin in list(&here).iter().filter(|s| s.join("skin.toml").is_file()) {
+        let pictures = list(skin).into_iter().filter(|f| f.extension().is_some_and(|e| e == "png"));
+        let pictures: String = pictures.map(|f| format!("({:?}, include_bytes!({f:?})), ", name(&f))).collect();
+        out += &format!("({:?}, include_str!({:?}), &[{pictures}]),\n", name(skin), skin.join("skin.toml"));
+    }
+    out + "];\n"
 }
 
 /// A compiled resource file holding the program icon as group 1, and the version.

@@ -86,19 +86,25 @@ pub fn read() -> Result<Sound> {
             let name = device.OpenPropertyStore(STGM_READ)?.GetValue(&NAME)?.to_string();
             devices.push(Device { used: id == now, id, name });
         }
-        let mut programs: Vec<Program> = Vec::new();
-        each_program(|file, volume, active| {
-            // Programs may have several, and keep some they are done with.
-            if active && !programs.iter().any(|p| p.file == file) {
-                let (level, muted) = (volume.GetMasterVolume()?, volume.GetMute()?.as_bool());
-                programs.push(Program { file, level, muted });
-            }
-            Ok(())
-        })?;
-        programs.sort_by_key(|p| p.file.to_lowercase());
+        let programs = programs()?;
         let (level, muted) = (volume.GetMasterVolumeLevelScalar()?, volume.GetMute()?.as_bool());
         Ok(Sound { level, muted, devices, programs })
     }
+}
+
+/// Those that can be heard.
+pub fn programs() -> Result<Vec<Program>> {
+    let mut programs: Vec<Program> = Vec::new();
+    each_program(|file, volume, active| unsafe {
+        // Programs may have several, and keep some they are done with.
+        if active && !programs.iter().any(|p| p.file == file) {
+            let (level, muted) = (volume.GetMasterVolume()?, volume.GetMute()?.as_bool());
+            programs.push(Program { file, level, muted });
+        }
+        Ok(())
+    })?;
+    programs.sort_by_key(|p| p.file.to_lowercase());
+    Ok(programs)
 }
 
 fn each_program(mut f: impl FnMut(String, ISimpleAudioVolume, bool) -> Result<()>) -> Result<()> {

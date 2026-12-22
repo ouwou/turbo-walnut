@@ -85,6 +85,13 @@ icon = 18
   or `desktop:1` and so on. The button of the desktop that is shown gets `selected` and
   `selected_color`, and windows can be dropped on it.
 - Texts can also have `{language}`, `{weekday}`, `{cpu}` and `{memory}` in them, the last two in percent.
-- `popup` is also how the volume and the network look, with rows of the height `row`.
+- `when = "media"` is for elements that are only there while something plays or is paused, and
+  `when = "no media"` for those that make room for them. The actions `media:previous`, `media:toggle`,
+  `media:next` and `media:open` (its window) go with them, and the texts `{play}` (the symbol of the
+  button, in the font `Segoe MDL2 Assets`), `{title}` and `{artist}`.
+- `popup` is also how the volume, the network, the calendar and folders look. Its `fill` should not be
+  see-through, `color` has to be easy to read on it, and today is marked with the two swapped.
+- Where windows would get less than 84 wide, those of an app share a button.
 
-`turbo-walnut --shot-panel NAME out.png` draws it into a file.
+`turbo-walnut --shot-panel NAME out.png` draws it into a file, as it looks while something plays, and
+`--shot-popups` what opens over it. What is wrong with a skin is written to the command line then.

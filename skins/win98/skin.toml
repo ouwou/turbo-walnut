@@ -1,0 +1,842 @@
+# Windows 98: the grey menu with the blue strip, and the taskbar with Quick Launch. All sizes and
+# colors are those of the original at 96 dpi, and 10.67 is 8 points.
+name = "Windows 98"
+author = "Turbo Walnut"
+size = [440, 382]
+pixels = true
+sharp = true
+font = "Microsoft Sans Serif"
+gap = [2, -4]              # over the edge of the taskbar, as menus were
+
+[colors]
+face = "#c0c0c0"
+light = "#dfdfdf"
+white = "#ffffff"
+shadow = "#808080"
+dark = "#000000"
+black = "#000000"
+navy = "#000080"
+
+# The menu
+
+[[element]]
+type = "shape"
+rect = [0, 0, 168, 382]
+fill = "$face"
+bevel = ["$light", "$dark"]
+inner_bevel = ["$white", "$shadow"]
+
+[[element]]
+type = "image"
+rect = [3, 3, 21, 376]
+image = "banner.png"
+
+# Windows Update
+
+[[element]]
+type = "button"
+rect = [24, 3, 141, 36]
+action = "type:windows update"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 4, 141, 35]
+text = "Windows Update"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 6, 32, 32]
+image = "update.png"
+
+[[element]]
+type = "shape"
+rect = [26, 42, 137, 1]
+fill = "$shadow"
+
+[[element]]
+type = "shape"
+rect = [26, 43, 137, 1]
+fill = "$white"
+
+# Programs
+
+[[element]]
+type = "button"
+rect = [24, 47, 141, 36]
+action = "type:all programs"
+fill = "$navy"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 48, 141, 35]
+text = "Programs"
+inset = [39, 0]
+size = 10.67
+color = "$white"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 48, 141, 35]
+text = "_"
+inset = [39, 0]
+size = 10.67
+color = "$white"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 50, 32, 32]
+image = "programs.png"
+
+[[element]]
+type = "text"
+rect = [24, 47, 141, 36]
+text = "\uf038"
+font = "Marlett"
+inset = [0, 1]
+align = "right"
+size = 10.67
+color = "$white"
+hover_color = "$white"
+
+# Favorites
+
+[[element]]
+type = "button"
+rect = [24, 83, 141, 36]
+action = "open:favorites"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 84, 141, 35]
+text = "Favorites"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 84, 141, 35]
+text = "_"
+inset = [45, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 86, 32, 32]
+image = "favorites.png"
+
+[[element]]
+type = "text"
+rect = [24, 83, 141, 36]
+text = "\uf038"
+font = "Marlett"
+inset = [0, 1]
+align = "right"
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+# Documents
+
+[[element]]
+type = "button"
+rect = [24, 119, 141, 36]
+action = "open:recent"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 120, 141, 35]
+text = "Documents"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 120, 141, 35]
+text = "_"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 122, 32, 32]
+image = "documents.png"
+
+[[element]]
+type = "text"
+rect = [24, 119, 141, 36]
+text = "\uf038"
+font = "Marlett"
+inset = [0, 1]
+align = "right"
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+# Settings
+
+[[element]]
+type = "button"
+rect = [24, 155, 141, 36]
+action = "open:control"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 156, 141, 35]
+text = "Settings"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 156, 141, 35]
+text = "_"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 158, 32, 32]
+image = "settings.png"
+
+[[element]]
+type = "text"
+rect = [24, 155, 141, 36]
+text = "\uf038"
+font = "Marlett"
+inset = [0, 1]
+align = "right"
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+# Find
+
+[[element]]
+type = "button"
+rect = [24, 191, 141, 36]
+action = "type:"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 192, 141, 35]
+text = "Find"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 192, 141, 35]
+text = "_"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 194, 32, 32]
+image = "find.png"
+
+[[element]]
+type = "text"
+rect = [24, 191, 141, 36]
+text = "\uf038"
+font = "Marlett"
+inset = [0, 1]
+align = "right"
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+# Help
+
+[[element]]
+type = "button"
+rect = [24, 227, 141, 36]
+action = "open:help"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 228, 141, 35]
+text = "Help"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 228, 141, 35]
+text = "_"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 230, 32, 32]
+image = "help.png"
+
+# Run...
+
+[[element]]
+type = "button"
+rect = [24, 263, 141, 36]
+action = "open:run"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 264, 141, 35]
+text = "Run..."
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 264, 141, 35]
+text = "_"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 266, 32, 32]
+image = "run.png"
+
+[[element]]
+type = "shape"
+rect = [26, 302, 137, 1]
+fill = "$shadow"
+
+[[element]]
+type = "shape"
+rect = [26, 303, 137, 1]
+fill = "$white"
+
+# Log Off {user}...
+
+[[element]]
+type = "button"
+rect = [24, 307, 141, 36]
+action = "type:lock"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 308, 141, 35]
+text = "Log Off {user}..."
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 308, 141, 35]
+text = "_"
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 310, 32, 32]
+image = "logoff.png"
+
+# Shut Down...
+
+[[element]]
+type = "button"
+rect = [24, 343, 141, 36]
+action = "type:shut down"
+hover = "$navy"
+
+[[element]]
+type = "text"
+rect = [24, 344, 141, 35]
+text = "Shut Down..."
+inset = [39, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [24, 344, 141, 35]
+text = "_"
+inset = [52, 0]
+size = 10.67
+color = "$black"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [29, 346, 32, 32]
+image = "shutdown.png"
+
+# What Programs opens: what is found, below a field to type in
+
+[[element]]
+type = "shape"
+rect = [163, 44, 277, 338]
+fill = "$face"
+bevel = ["$light", "$dark"]
+inner_bevel = ["$white", "$shadow"]
+
+[[element]]
+type = "image"
+rect = [171, 50, 16, 16]
+image = "magnifier.png"
+
+[[element]]
+type = "shape"
+rect = [191, 48, 243, 21]
+fill = "$white"
+bevel = ["$shadow", "$white"]
+inner_bevel = ["$dark", "$light"]
+
+[[element]]
+type = "search"
+rect = [195, 50, 235, 17]
+size = 10.67
+color = "$black"
+dim = "$shadow"
+text = "Type the name of a program or document"
+
+[[element]]
+type = "text"
+rect = [263, 50, 167, 17]
+text = "{note}"
+align = "right"
+size = 10.67
+color = "$navy"
+
+[[element]]
+type = "shape"
+rect = [167, 73, 269, 1]
+fill = "$shadow"
+
+[[element]]
+type = "shape"
+rect = [167, 74, 269, 1]
+fill = "$white"
+
+[[element]]
+type = "list"
+rect = [166, 79, 271, 300]
+row = 20
+icon = 16
+inset = [5, 2]
+size = 10.67
+color = "$black"
+dim = "$shadow"
+selected = "$navy"
+selected_color = "$white"
+
+[panel]
+size = [0, 28]             # as wide as the screen
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 28]
+fill = "$face"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 1]
+fill = "$light"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 1, 0, 1]
+fill = "$white"
+
+# Start
+
+[[panel.element]]
+type = "button"
+rect = [2, 4, 54, 22]
+action = "menu"
+selected_image = "start-dots.png"
+fill = "$face"
+bevel = ["$white", "$dark"]
+inner_bevel = ["$light", "$shadow"]
+
+[[panel.element]]
+type = "button"
+rect = [4, 7, 18, 16]
+action = "menu"
+image = "flag.png"
+selected_image = "flag-down.png"
+
+# Its text goes down with it
+
+[[panel.element]]
+type = "button"
+rect = [24, 4, 31, 22]
+action = "menu"
+text = "Start"
+weight = 700
+size = 10.67
+color = "$black"
+selected_color = "#00000000"
+
+[[panel.element]]
+type = "button"
+rect = [25, 6, 30, 20]
+action = "menu"
+text = "Start"
+weight = 700
+size = 10.67
+color = "#00000000"
+selected_color = "$black"
+
+# Quick Launch
+
+[[panel.element]]
+type = "shape"
+rect = [58, 4, 1, 22]
+fill = "$shadow"
+
+[[panel.element]]
+type = "shape"
+rect = [59, 4, 1, 22]
+fill = "$white"
+
+[[panel.element]]
+type = "shape"
+rect = [62, 6, 3, 18]
+fill = "$face"
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+type = "pinned"
+rect = [70, 4, 138, 22]
+row = 23
+gap = 0
+icon = 16
+dim = "#00000000"
+flat = true
+bevel = ["$white", "$shadow"]
+
+# Open windows
+
+[[panel.element]]
+type = "shape"
+rect = [212, 4, 1, 22]
+fill = "$shadow"
+
+[[panel.element]]
+type = "shape"
+rect = [213, 4, 1, 22]
+fill = "$white"
+
+[[panel.element]]
+type = "shape"
+rect = [216, 6, 3, 18]
+fill = "$face"
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [220, 4, -324, 22]
+row = 163
+gap = 3
+icon = 16
+inset = [4, 2]
+size = 10.67
+color = "$black"
+selected_weight = 700
+fill = "$face"
+selected = "$white/$face"
+mark = "$navy"
+mark_color = "$white"
+bevel = ["$white", "$dark"]
+inner_bevel = ["$light", "$shadow"]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [220, 4, -460, 22]
+row = 163
+gap = 3
+icon = 16
+inset = [4, 2]
+size = 10.67
+color = "$black"
+selected_weight = 700
+fill = "$face"
+selected = "$white/$face"
+mark = "$navy"
+mark_color = "$white"
+bevel = ["$white", "$dark"]
+inner_bevel = ["$light", "$shadow"]
+
+# What plays: a toolbar like the others
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-456, 4, 1, 22]
+fill = "$shadow"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-455, 4, 1, 22]
+fill = "$white"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-452, 6, 3, 18]
+fill = "$face"
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-444, 4, 58, 22]
+action = "media:open"
+text = "{title}"
+size = 10.67
+inset = [4, 3]
+color = "$black"
+flat = true
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-384, 4, 23, 22]
+action = "media:previous"
+text = "\ue892"
+font = "Segoe MDL2 Assets"
+sharp = true
+size = 9
+align = "center"
+color = "$black"
+flat = true
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-361, 4, 23, 22]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+sharp = true
+size = 9
+align = "center"
+color = "$black"
+flat = true
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-338, 4, 23, 22]
+action = "media:next"
+text = "\ue893"
+font = "Segoe MDL2 Assets"
+sharp = true
+size = 9
+align = "center"
+color = "$black"
+flat = true
+bevel = ["$white", "$shadow"]
+
+# Desktops
+
+[[panel.element]]
+type = "shape"
+rect = [-312, 4, 1, 22]
+fill = "$shadow"
+
+[[panel.element]]
+type = "shape"
+rect = [-311, 4, 1, 22]
+fill = "$white"
+
+[[panel.element]]
+type = "shape"
+rect = [-308, 6, 3, 18]
+fill = "$face"
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+type = "button"
+rect = [-300, 4, 20, 22]
+action = "desktop:1"
+text = "1"
+size = 10.67
+align = "center"
+color = "$black"
+selected = "$white/$face"
+flat = true
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+type = "button"
+rect = [-279, 4, 20, 22]
+action = "desktop:2"
+text = "2"
+size = 10.67
+align = "center"
+color = "$black"
+selected = "$white/$face"
+flat = true
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+type = "button"
+rect = [-258, 4, 20, 22]
+action = "desktop:3"
+text = "3"
+size = 10.67
+align = "center"
+color = "$black"
+selected = "$white/$face"
+flat = true
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+type = "button"
+rect = [-237, 4, 20, 22]
+action = "desktop:4"
+text = "4"
+size = 10.67
+align = "center"
+color = "$black"
+selected = "$white/$face"
+flat = true
+bevel = ["$white", "$shadow"]
+
+# Beside the clock
+
+[[panel.element]]
+type = "shape"
+rect = [-212, 4, 210, 22]
+bevel = ["$shadow", "$white"]
+
+[[panel.element]]
+type = "button"
+rect = [-209, 6, 14, 18]
+action = "drawer"
+flat = true
+bevel = ["$white", "$shadow"]
+
+[[panel.element]]
+type = "image"
+rect = [-206, 12, 8, 5]
+image = "chevron.png"
+
+[[panel.element]]
+type = "tray"
+rect = [-193, 6, 108, 18]
+row = 18
+icon = 16
+
+[[panel.element]]
+type = "button"
+rect = [-84, 6, 18, 18]
+action = "notifications"
+
+[[panel.element]]
+type = "image"
+rect = [-83, 7, 16, 16]
+image = "mail.png"
+
+[[panel.element]]
+type = "button"
+rect = [-66, 6, 62, 18]
+action = "calendar"
+text = "{time12}"
+align = "right"
+inset = [0, 9]
+size = 10.67
+color = "$black"
+
+# Tips, and what opens over the taskbar
+[panel.tip]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#ffffe1"
+bevel = ["$black", "$black"]
+size = 10.67
+color = "$black"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$face"
+bevel = ["$light", "$dark"]
+inner_bevel = ["$white", "$shadow"]
+size = 10.67
+color = "$black"
+hover = "$light"
+row = 24
+icon = 16
+
+# At the left and the right
+[panel.side]
+width = 100
+margin = [2, 4, 4, 4]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$face"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-1, 0, 1, 0]
+fill = "$light"
+
+[[panel.side.element]]
+type = "shape"
+rect = [-2, 0, 1, 0]
+fill = "$white"
+
+# Around the icons and the clock
+
+[[panel.side.element]]
+type = "shape"
+rect = [2, -108, -4, 106]
+bevel = ["$shadow", "$white"]

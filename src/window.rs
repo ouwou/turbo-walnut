@@ -1102,10 +1102,12 @@ impl Window {
             self.scale = dpi as f32 / 96.0 * self.menu.config.scale;
             let [w, h] = self.menu.skin.size.map(|s| (s * self.scale).round() as i32);
             let mut area = info.rcWork;
-            let gap = (8.0 * self.scale) as i32;
             // Out of the panel, where there is one.
             let panel = self.panels.place_on(monitor.0 as isize);
             let edge = if panel.is_some() { self.panels.edge } else { Edge::Bottom };
+            // Right above the start of a panel, unless the skin says something else.
+            let along = if panel.is_some() && !edge.is_side() { 0.0 } else { 8.0 };
+            let [along, away] = self.menu.skin.gap.unwrap_or([along, 8.0]).map(|g| (g * self.scale) as i32);
             if let Some(panel) = panel {
                 match edge {
                     Edge::Bottom => area.bottom = area.bottom.min(panel.top),
@@ -1114,15 +1116,17 @@ impl Window {
                     Edge::Right => area.right = area.right.min(panel.left),
                 }
                 if !edge.is_side() {
-                    area.left = (panel.left - gap).max(area.left - gap);
+                    area.left = area.left.max(panel.left);
                 }
             }
             let (x, y) = match self.menu.config.place {
                 // By the start button.
-                Place::Corner => (
-                    if edge == Edge::Right { area.right - w - gap } else { area.left + gap },
-                    if edge == Edge::Bottom { area.bottom - h - gap } else { area.top + gap },
-                ),
+                Place::Corner => match edge {
+                    Edge::Bottom => (area.left + along, area.bottom - h - away),
+                    Edge::Top => (area.left + along, area.top + away),
+                    Edge::Left => (area.left + away, area.top + along),
+                    Edge::Right => (area.right - w - away, area.top + along),
+                },
                 Place::Center => ((area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2),
             };
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y.max(area.top), w, h, SWP_NOACTIVATE);
@@ -1970,7 +1974,7 @@ fn click(x: f32, y: f32) {
 }
 
 /// What buttons of a skin can open. Only these, as a skin may come from anybody.
-const PLACES: [(&str, &str); 20] = [
+const PLACES: [(&str, &str); 21] = [
     ("user", "shell:Profile"),
     ("desktop", "shell:Desktop"),
     ("documents", "shell:Personal"),
@@ -1980,6 +1984,7 @@ const PLACES: [(&str, &str); 20] = [
     ("downloads", "shell:Downloads"),
     ("games", "shell:::{ED228FDF-9EA8-4870-83B1-96B02CFE0D52}"),
     ("recent", "shell:Recent"),
+    ("favorites", "shell:Favorites"),
     ("computer", "shell:MyComputerFolder"),
     ("network", "shell:NetworkPlacesFolder"),
     ("connections", "shell:ConnectionsFolder"),

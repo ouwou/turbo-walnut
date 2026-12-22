@@ -29,6 +29,7 @@ pub struct Color {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Fill {
+    /// "#fff/#ccc" is a checkerboard of two colors.
     One(String),
     /// A gradient, evenly spread along `angle`.
     Many(Vec<String>),
@@ -101,6 +102,11 @@ pub struct Element {
     pub bevel: Option<[String; 2]>,
     #[serde(default = "one")]
     pub bevel_width: f32,
+    /// A second one inside of it.
+    pub inner_bevel: Option<[String; 2]>,
+    /// The bevels of what can be clicked are only there under the mouse, or while it is on.
+    #[serde(default)]
+    pub flat: bool,
     /// Corners of a polygon, relative to the rect.
     #[serde(default)]
     pub points: Vec<[f32; 2]>,
@@ -108,6 +114,8 @@ pub struct Element {
     #[serde(default)]
     pub smooth: bool,
     pub image: Option<String>,
+    /// In its place while the button is on, or the window is the active one.
+    pub selected_image: Option<String>,
     /// Left, top, right and bottom edges of the image that are not stretched.
     pub slice: Option<[f32; 4]>,
     #[serde(default = "one")]
@@ -123,6 +131,10 @@ pub struct Element {
     pub color: Option<String>,
     #[serde(default)]
     pub align: Align,
+    /// Without smoothing, instead of what the skin says.
+    pub sharp: Option<bool>,
+    /// Left and right of a text. In rows, left of the icon and between it and the text.
+    pub inset: Option<[f32; 2]>,
     /// See `Click` for what there is.
     #[serde(default)]
     pub action: String,
@@ -133,10 +145,16 @@ pub struct Element {
     pub icon: f32,
     pub selected: Option<Fill>,
     pub selected_color: Option<String>,
+    /// Of the title of the active window.
+    pub selected_weight: Option<i32>,
+    /// Of the text under the mouse.
+    pub hover_color: Option<String>,
     /// Of the second line, and of the hint in the search box.
     pub dim: Option<String>,
-    /// Of the letters that match.
+    /// Of the letters that match, and behind a window that wants attention.
     pub mark: Option<String>,
+    /// Of the title of such a window.
+    pub mark_color: Option<String>,
 
     #[serde(default = "bars")]
     pub bars: usize,
@@ -193,6 +211,7 @@ impl Element {
             ("opacity", self.opacity, 0.0..=1.0),
             ("size", self.size, 1.0..=1000.0),
             ("weight", self.weight as f32, 1.0..=999.0),
+            ("selected_weight", self.selected_weight.unwrap_or(400) as f32, 1.0..=999.0),
             ("row", self.row, 1.0..=1000.0),
             ("icon", self.icon, 0.0..=1000.0),
             ("gap", self.gap, 0.0..=1000.0),
@@ -202,6 +221,7 @@ impl Element {
             return Err(format!("{name} has to be between {} and {}", range.start(), range.end()));
         }
         let places = self.rect.iter().chain(self.points.as_flattened()).chain(self.slice.iter().flatten());
+        let places = places.chain(self.inset.iter().flatten());
         if !places.into_iter().all(|v| far.contains(v)) {
             return Err("something is too far away, or too large".into());
         }
@@ -211,6 +231,10 @@ impl Element {
             return Err("an element has too many points, colors or letters".into());
         }
         Ok(())
+    }
+
+    pub fn images(&self) -> impl Iterator<Item = &String> {
+        self.image.iter().chain(&self.selected_image)
     }
 
     pub fn contains(&self, x: f32, y: f32) -> bool {
@@ -234,6 +258,8 @@ pub struct Panel {
     pub elements: Vec<Element>,
     /// How tips, previews and the drawer look.
     pub popup: Element,
+    /// How tips look, if not like the rest of what opens.
+    pub tip: Option<Element>,
     /// How it looks at the left and the right.
     pub side: Option<Side>,
 }
@@ -241,7 +267,7 @@ pub struct Panel {
 impl Panel {
     /// All that is drawn at some time.
     fn all(&self) -> impl Iterator<Item = &Element> + Clone {
-        self.elements.iter().chain([&self.popup]).chain(self.side.iter().flat_map(|s| &s.elements))
+        self.elements.iter().chain([&self.popup]).chain(&self.tip).chain(self.side.iter().flat_map(|s| &s.elements))
     }
 
     /// The elements for a panel of a width. An x below 0 counts from the right, and a width of 0
@@ -273,6 +299,11 @@ pub struct Skin {
     /// Hard edges instead of smooth ones, for pixel art.
     #[serde(default)]
     pub pixels: bool,
+    /// Letters without smoothing, as they were on old screens.
+    #[serde(default)]
+    pub sharp: bool,
+    /// How far the menu stays away from the side of the screen, and from the panel.
+    pub gap: Option<[f32; 2]>,
     pub font: Option<String>,
     /// Used as "$name" wherever a color goes.
     #[serde(default)]
@@ -293,6 +324,9 @@ impl Skin {
         let skin: Self = toml::from_str(text).map_err(|e| e.to_string())?;
         if !skin.size.iter().all(|s| (50.0..=4000.0).contains(s)) {
             return Err("size has to be between 50 and 4000".into());
+        }
+        if !skin.gap.iter().flatten().all(|g| (-400.0..=400.0).contains(g)) {
+            return Err("gap has to be between -400 and 400".into());
         }
         for wanted in [Kind::Search, Kind::List] {
             if !skin.elements.iter().any(|e| e.kind == wanted) {
@@ -321,11 +355,13 @@ impl Skin {
             e.check()?;
             let fills = [&e.fill, &e.hover, &e.selected].into_iter().flatten();
             let of_fills = fills.flat_map(|f| match f {
-                Fill::One(c) => std::slice::from_ref(c),
-                Fill::Many(c) => c.as_slice(),
+                Fill::One(c) => c.split('/').take(2).collect::<Vec<_>>(),
+                Fill::Many(c) => c.iter().map(|c| &**c).collect(),
             });
-            let single = [&e.stroke, &e.color, &e.selected_color, &e.dim, &e.mark, &e.peak].into_iter().flatten();
-            for c in of_fills.chain(single).chain(e.bevel.iter().flatten()) {
+            let colors = [&e.color, &e.selected_color, &e.hover_color, &e.mark_color];
+            let single = [&e.stroke, &e.dim, &e.mark, &e.peak].into_iter().chain(colors).flatten();
+            let bevels = e.bevel.iter().chain(&e.inner_bevel).flatten();
+            for c in of_fills.chain(single.chain(bevels).map(|c| &**c)) {
                 skin.color(c).ok_or_else(|| format!("{c:?} is not a color"))?;
             }
             if matches!(&e.fill, Some(Fill::Many(c)) if c.len() < 2) {
@@ -424,7 +460,7 @@ pub fn files_of(id: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
         None => BUILT_IN.iter().find(|b| b.0 == id).map(|b| b.1.into()).unwrap_or_default(),
     };
     let panel = skin.panel.iter().flat_map(Panel::all);
-    let mut names: Vec<&String> = skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()).collect();
+    let mut names: Vec<&String> = skin.elements.iter().chain(panel).flat_map(Element::images).collect();
     names.sort();
     names.dedup();
     let pictures = names.into_iter().filter_map(|n| Some((n.clone(), skin.file(n)?.into_owned())));
@@ -470,7 +506,15 @@ mod tests {
             Skin::parse(&format!("name='x'\nsize=[99,99]\n[[element]]\ntype='search'\nrect=[0,0,9,9]\n{list}{more}"))
         };
         assert!(skin("bevel_width=3\nblock=4").is_ok());
-        for odd in ["bevel_width=1e9", "block=1e-30", "size=nan", "opacity=inf", "points=[[1e30,0]]", "weight=0"] {
+        for odd in [
+            "bevel_width=1e9",
+            "block=1e-30",
+            "size=nan",
+            "opacity=inf",
+            "points=[[1e30,0]]",
+            "weight=0",
+            "inset=[1e30,0]",
+        ] {
             assert!(skin(odd).is_err(), "{odd}");
         }
         assert!(skin(&"[[element]]\ntype='shape'\nrect=[0,0,9,9]\n".repeat(600)).is_err());
@@ -547,8 +591,8 @@ mod tests {
     fn pictures_of_built_in_skins_are_there() {
         for skin in built_in() {
             let panel = skin.panel.iter().flat_map(Panel::all);
-            for name in skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()) {
-                assert!(skin.file(name).is_some(), "{}: {name}", skin.name);
+            for name in skin.elements.iter().chain(panel).flat_map(Element::images) {
+                assert!(name == "{user}" || skin.file(name).is_some(), "{}: {name}", skin.name);
             }
         }
         assert!(built_in().iter().all(|s| s.file("../amp/skin.toml").is_none()));

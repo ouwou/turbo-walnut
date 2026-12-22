@@ -100,6 +100,13 @@ pub struct Now {
     pub month: &'static str,
 }
 
+impl Now {
+    /// As in "3:14 PM".
+    fn twelve(&self) -> String {
+        format!("{}:{:02} {}", (self.hour + 11) % 12 + 1, self.minute, if self.hour < 12 { "AM" } else { "PM" })
+    }
+}
+
 /// An open window, as its button in the panel shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
@@ -269,7 +276,7 @@ impl Painter {
         part: Option<[f32; 4]>,
     ) -> Result<()> {
         self.scale = scale;
-        let names = elements.iter().filter_map(|e| e.image.as_ref());
+        let names = elements.iter().flat_map(Element::images);
         for name in names.filter(|n| !self.images.contains_key(*n)).collect::<Vec<_>>() {
             let used: u32 =
                 self.images.values().flatten().map(|b| unsafe { b.GetPixelSize() }).map(|s| s.width * s.height).sum();
@@ -294,8 +301,6 @@ impl Painter {
             } else {
                 D2D1_ANTIALIAS_MODE_PER_PRIMITIVE
             });
-            // ClearType needs to know what is behind it, which is the desktop here.
-            self.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let mut drawn = Ok(());
             for e in elements.iter().filter(|e| part.is_none_or(|p| meet(p, e.rect))) {
                 drawn = drawn.and(self.element(skin, e, view));
@@ -310,6 +315,12 @@ impl Painter {
 
     unsafe fn element(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
         unsafe {
+            // ClearType needs to know what is behind it, which is the desktop here.
+            self.target.SetTextAntialiasMode(if is_sharp(skin, e) {
+                D2D1_TEXT_ANTIALIAS_MODE_ALIASED
+            } else {
+                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
+            });
             match e.kind {
                 Kind::Pinned | Kind::Windows => return self.tasks(skin, e, view),
                 Kind::Tray => return self.tray(skin, e, view),
@@ -332,14 +343,15 @@ impl Painter {
                 e.fill.as_ref()
             };
             self.shape(skin, e, fill)?;
-            self.bevel(skin, e, e.rect, down)?;
-            if let Some(Some(bitmap)) = e.image.as_ref().map(|i| self.images.get(i).and_then(Option::as_ref)) {
-                self.image(skin, bitmap, e.rect, e.slice, e.opacity);
+            if !e.flat || hovered || down {
+                self.bevel(skin, e, e.rect, down)?;
             }
+            self.image_of(skin, e, e.rect, on);
             match e.kind {
                 Kind::Text | Kind::Button if !e.text.is_empty() => {
                     let text = e
                         .text
+                        .replace("{time12}", &view.now.twelve())
                         .replace("{time}", &format!("{:02}:{:02}", view.now.hour, view.now.minute))
                         .replace("{date}", &format!("{} {} {}", view.now.weekday, view.now.day, view.now.month))
                         .replace("{day}", &view.now.day.to_string())
@@ -362,9 +374,15 @@ impl Painter {
                         _ => false,
                     });
                     let opacity = if faint { e.opacity * 0.35 } else { e.opacity };
-                    let layout = self.layout(skin, e, &text, e.size, e.rect[2], e.rect[3], e.align)?;
-                    let color = e.selected_color.as_deref().filter(|_| on).or(e.color.as_deref());
-                    self.text(&layout, e.rect[0], e.rect[1], self.color(skin, color, opacity)?)?;
+                    let [left, right] = e.inset.unwrap_or_default();
+                    let layout = self.layout(skin, e, &text, e.size, e.rect[2] - left - right, e.rect[3], e.align)?;
+                    let color = match () {
+                        _ if on && e.selected_color.is_some() => &e.selected_color,
+                        _ if hovered && e.hover_color.is_some() => &e.hover_color,
+                        _ => &e.color,
+                    };
+                    let color = self.color(skin, color.as_deref(), opacity)?;
+                    self.text(&layout, e.rect[0] + left, e.rect[1], color)?;
                 }
                 Kind::Clock => self.clock(skin, e, view)?,
                 Kind::Meter => self.meter(skin, e, view)?,
@@ -419,7 +437,24 @@ impl Painter {
 
     /// Edges as if lit from the top left, or from below when `down`.
     unsafe fn bevel(&self, skin: &Skin, e: &Element, rect: [f32; 4], down: bool) -> Result<()> {
-        let Some([light, dark]) = &e.bevel else { return Ok(()) };
+        unsafe {
+            self.edges(skin, e, &e.bevel, rect, down, 0)?;
+            let first = if e.bevel.is_some() { (e.bevel_width * self.scale).round().max(1.0) as u32 } else { 0 };
+            self.edges(skin, e, &e.inner_bevel, rect, down, first)
+        }
+    }
+
+    /// One bevel, so many pixels inside of the rect.
+    unsafe fn edges(
+        &self,
+        skin: &Skin,
+        e: &Element,
+        bevel: &Option<[String; 2]>,
+        rect: [f32; 4],
+        down: bool,
+        first: u32,
+    ) -> Result<()> {
+        let Some([light, dark]) = bevel else { return Ok(()) };
         let (light, dark) = if down { (dark, light) } else { (light, dark) };
         let light = self.color(skin, Some(light), e.opacity)?;
         let dark = self.color(skin, Some(dark), e.opacity)?;
@@ -429,7 +464,7 @@ impl Painter {
         let (x, y) = (snap(rect[0]), snap(rect[1]));
         let (w, h) = (snap(rect[0] + rect[2]) - x, snap(rect[1] + rect[3]) - y);
         for i in 0..(e.bevel_width * self.scale).round().max(1.0) as u32 {
-            let i = i as f32 * pixel;
+            let i = (first + i) as f32 * pixel;
             let (x, y, w, h) = (x + i, y + i, w - i * 2.0, h - i * 2.0);
             if w <= pixel || h <= pixel {
                 break;
@@ -500,23 +535,30 @@ impl Painter {
                 let task = view.tasks.get(n).filter(|_| windows);
                 let hovered = view.mouse.is_some_and(|(mx, my)| mx >= x && mx < x + w && my >= y && my < y + h);
                 let active = task.is_some_and(|t| t.active);
+                let mark = e.mark.as_deref().filter(|_| task.is_some_and(|t| t.flashing && !t.active));
                 let fill = match task {
                     Some(t) if t.active => e.selected.as_ref().or(e.fill.as_ref()),
-                    Some(t) if t.flashing && e.mark.is_some() => None,
+                    _ if mark.is_some() => None,
                     _ if hovered => e.hover.as_ref().or(e.fill.as_ref()),
                     _ => e.fill.as_ref(),
                 };
                 let shape = D2D1_ROUNDED_RECT { rect: area(rect), radiusX: e.radius, radiusY: e.radius };
                 let brush = match fill {
                     Some(f) => Some(self.fill(skin, f, rect, e.angle, e.opacity)?),
-                    None => e.mark.as_deref().map(|m| self.color(skin, Some(m), 1.0)?.cast()).transpose()?,
+                    None => mark.map(|m| self.color(skin, Some(m), 1.0)?.cast()).transpose()?,
                 };
-                if let Some(brush) = brush {
+                if task.is_some() {
+                    self.image_of(skin, e, rect, active);
+                }
+                if let Some(brush) = brush.filter(|_| !active || e.selected.is_some() || e.selected_image.is_none()) {
                     self.target.FillRoundedRectangle(&shape, &brush);
                 }
-                self.bevel(skin, e, rect, active || hovered && view.pressed)?;
+                if !e.flat || hovered || active {
+                    self.bevel(skin, e, rect, active || hovered && view.pressed)?;
+                }
                 let icon = e.icon.min(w - 4.0).min(h - 2.0).max(0.0);
-                let left = if task.is_some() { x + 7.0f32.min((w - icon) / 2.0) } else { x + (w - icon) / 2.0 };
+                let [before, after] = e.inset.unwrap_or([7.0, 6.0]);
+                let left = if task.is_some() { x + before.min((w - icon) / 2.0) } else { x + (w - icon) / 2.0 };
                 let of = task.map_or_else(|| &view.pinned[n], |t| &t.icon);
                 if let Some(Some(bitmap)) = self.icons.get(of) {
                     let at = area([left, y + (h - icon) / 2.0, icon, icon]);
@@ -549,11 +591,15 @@ impl Painter {
                     let inset = 2.0 + round - (round.powi(2) - (round - 2.0).max(0.0).powi(2)).sqrt();
                     self.target.FillRectangle(&area([x + inset, y + h - 5.0, (w - 2.0 * inset) * far, 3.0]), &brush);
                 }
-                let (from, room) = (left + icon + 6.0, x + w - left - icon - 13.0);
+                let (from, room) = (left + icon + after, x + w - left - icon - after - 7.0);
                 if let Some(task) = task.filter(|_| room > 12.0) {
-                    let layout = self.layout(skin, e, &task.title, e.size, room, h, Align::Left)?;
+                    let weight = e.selected_weight.filter(|_| active).unwrap_or(e.weight);
+                    let bold = Element { weight, ..e.clone() };
+                    let layout = self.layout(skin, &bold, &task.title, e.size, room, h, Align::Left)?;
                     let color = match task {
                         t if t.active => e.selected_color.as_deref().or(e.color.as_deref()),
+                        _ if mark.is_some() => e.mark_color.as_deref().or(e.color.as_deref()),
+                        _ if hovered && e.hover_color.is_some() => e.hover_color.as_deref(),
                         t if t.minimized => e.dim.as_deref().or(e.color.as_deref()),
                         _ => e.color.as_deref(),
                     };
@@ -610,8 +656,18 @@ impl Painter {
         }
     }
 
+    /// The picture of an element, or the one for while it is `on`.
+    unsafe fn image_of(&self, skin: &Skin, e: &Element, rect: [f32; 4], on: bool) {
+        let name = e.selected_image.as_ref().filter(|_| on).or(e.image.as_ref());
+        if let Some(Some(bitmap)) = name.map(|i| self.images.get(i).and_then(Option::as_ref)) {
+            unsafe { self.image(skin, bitmap, rect, e.slice, e.opacity) };
+        }
+    }
+
     unsafe fn image(&self, skin: &Skin, bitmap: &ID2D1Bitmap, rect: [f32; 4], slice: Option<[f32; 4]>, opacity: f32) {
-        let mode = if skin.pixels {
+        let size = unsafe { bitmap.GetSize() };
+        // Pixel art is only for making it larger. Pictures for sharper screens are made smaller smoothly.
+        let mode = if skin.pixels && size.width < rect[2] * 2.0 {
             D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR
         } else {
             D2D1_BITMAP_INTERPOLATION_MODE_LINEAR
@@ -620,9 +676,10 @@ impl Painter {
             self.target.DrawBitmap(bitmap, Some(&to), opacity, mode, from.as_ref().map(|f| f as *const _));
         };
         let Some([l, t, r, b]) = slice else { return draw(area(rect), None) };
-        let size = unsafe { bitmap.GetSize() };
         let [x, y, w, h] = rect;
-        let (to_x, to_y) = ([x, x + l, x + w - r, x + w], [y, y + t, y + h - b, y + h]);
+        // On whole pixels no seams show between the parts.
+        let snap = |v: f32| if skin.sharp { (v * self.scale).round() / self.scale } else { v };
+        let (to_x, to_y) = ([x, x + l, x + w - r, x + w].map(snap), [y, y + t, y + h - b, y + h].map(snap));
         let (from_x, from_y) = ([0.0, l, size.width - r, size.width], [0.0, t, size.height - b, size.height]);
         let part = |xs: &[f32; 4], ys: &[f32; 4], i: usize, j: usize| D2D_RECT_F {
             left: xs[i],
@@ -689,7 +746,9 @@ impl Painter {
             let normal = self.color(skin, e.color.as_deref(), 1.0)?;
             let chosen = self.color(skin, e.selected_color.as_deref().or(e.color.as_deref()), 1.0)?;
             let dim = self.color(skin, e.dim.as_deref().or(e.color.as_deref()), 1.0)?;
+            let hot = e.hover_color.as_deref().map(|c| self.color(skin, Some(c), 1.0)).transpose()?;
             let mark = e.mark.as_deref().map(|m| self.color(skin, Some(m), 1.0)).transpose()?;
+            let [before, after] = e.inset.unwrap_or([6.0, 8.0]);
             self.target.PushAxisAlignedClip(&area(e.rect), D2D1_ANTIALIAS_MODE_ALIASED);
             for (n, item) in view.items.iter().enumerate().skip(view.scroll).take(e.rows()) {
                 let top = y + (n - view.scroll) as f32 * e.row;
@@ -702,8 +761,9 @@ impl Painter {
                     let shape = D2D1_ROUNDED_RECT { rect: area(row), radiusX: e.radius, radiusY: e.radius };
                     self.target.FillRoundedRectangle(&shape, &brush);
                 }
-                let color = if selected { &chosen } else { &normal };
-                let mut left = x + 6.0;
+                let hot = hot.as_ref().filter(|_| hovered && !selected);
+                let color = if selected { &chosen } else { hot.unwrap_or(&normal) };
+                let mut left = x + before;
                 if e.icon > 0.0 {
                     let at = [left, top + (e.row - e.icon) / 2.0, e.icon, e.icon];
                     match item.icon().map(|i| self.icons.get(&i)) {
@@ -718,22 +778,36 @@ impl Painter {
                         Some(None) => {}
                         _ => {
                             let font = Some("Segoe MDL2 Assets");
-                            let symbol =
-                                self.layout_in(font, 400, item.symbol(), e.icon * 0.7, e.icon, e.icon, Align::Center)?;
+                            let symbol = self.layout_in(
+                                font,
+                                400,
+                                item.symbol(),
+                                e.icon * 0.7,
+                                e.icon,
+                                e.icon,
+                                Align::Center,
+                                false,
+                            )?;
                             self.text(&symbol, at[0], at[1], color.clone())?;
                         }
                     }
-                    left += e.icon + 8.0;
+                    left += e.icon + after;
                 }
                 let width = (x + w - left - 6.0).max(1.0);
-                let small = e.size * 0.82;
                 // Two lines where there is room, or else the second at the right.
                 let two = e.row >= e.size * 2.5;
                 let has_about = !item.about.is_empty();
-                let title_high = if two && has_about { e.row * 0.56 } else { e.row };
+                // Letters without smoothing would not be readable any smaller, so there the lines are alike.
+                let line = (e.size * 1.22).round();
+                let (small, title_top, title_line, about_top, about_line) = if is_sharp(skin, e) {
+                    (e.size, e.row / 2.0 - line, line, e.row / 2.0, line)
+                } else {
+                    (e.size * 0.82, 2.0, e.row * 0.56, e.row * 0.52, e.row * 0.4)
+                };
+                let title_high = if two && has_about { title_line } else { e.row };
                 let title_wide = if !two && has_about { width * 0.66 } else { width };
                 let title = self.layout(skin, e, &item.title, e.size, title_wide, title_high, Align::Left)?;
-                if let Some(mark) = mark.as_ref().filter(|_| !selected) {
+                if let Some(mark) = mark.as_ref().filter(|_| !selected && hot.is_none()) {
                     for m in &item.marks {
                         let units = |text: &str| text.encode_utf16().count() as u32;
                         let range = DWRITE_TEXT_RANGE {
@@ -743,12 +817,12 @@ impl Painter {
                         title.SetDrawingEffect(mark, range)?;
                     }
                 }
-                self.text(&title, left, top + if two && has_about { 2.0 } else { 0.0 }, color.clone())?;
+                self.text(&title, left, top + if two && has_about { title_top } else { 0.0 }, color.clone())?;
                 if has_about {
-                    let brush = if selected { chosen.clone() } else { dim.clone() };
+                    let brush = if selected { chosen.clone() } else { hot.unwrap_or(&dim).clone() };
                     if two {
-                        let about = self.layout(skin, e, &item.about, small, width, e.row * 0.4, Align::Left)?;
-                        self.text(&about, left, top + e.row * 0.52, brush)?;
+                        let about = self.layout(skin, e, &item.about, small, width, about_line, Align::Left)?;
+                        self.text(&about, left, top + about_top, brush)?;
                     } else {
                         let about = self.layout(skin, e, &item.about, small, width * 0.32, e.row, Align::Right)?;
                         self.text(&about, left + width * 0.68, top, brush)?;
@@ -808,6 +882,7 @@ impl Painter {
 
     fn fill(&self, skin: &Skin, fill: &Fill, rect: [f32; 4], angle: f32, opacity: f32) -> Result<ID2D1Brush> {
         let colors = match fill {
+            Fill::One(c) if let Some((a, b)) = c.split_once('/') => return self.checkers(skin, a, b, opacity),
             Fill::One(c) => return self.color(skin, Some(c), opacity)?.cast(),
             Fill::Many(colors) => colors,
         };
@@ -835,6 +910,24 @@ impl Painter {
         }
     }
 
+    /// Every other pixel of the screen in one of two colors.
+    fn checkers(&self, skin: &Skin, a: &str, b: &str, opacity: f32) -> Result<ID2D1Brush> {
+        let pixel = |c: &str| {
+            let c = skin.color(c).unwrap_or(Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 });
+            [c.b, c.g, c.r, 1.0].map(|v| (v * c.a * 255.0).round() as u8)
+        };
+        let (a, b) = (pixel(a), pixel(b));
+        let bitmap = self.upload(&Picture { width: 2, height: 2, pixels: [a, b, b, a].concat() })?;
+        let tiles = D2D1_BITMAP_BRUSH_PROPERTIES {
+            extendModeX: D2D1_EXTEND_MODE_WRAP,
+            extendModeY: D2D1_EXTEND_MODE_WRAP,
+            interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+        };
+        let size = 1.0 / self.scale;
+        let place = D2D1_BRUSH_PROPERTIES { opacity, transform: Matrix3x2::scale(size, size) };
+        unsafe { self.target.CreateBitmapBrush(&bitmap, Some(&tiles), Some(&place))?.cast() }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn layout(
         &self,
@@ -846,7 +939,8 @@ impl Painter {
         h: f32,
         align: Align,
     ) -> Result<IDWriteTextLayout> {
-        self.layout_in(e.font.as_deref().or(skin.font.as_deref()), e.weight, text, size, w, h, align)
+        let font = e.font.as_deref().or(skin.font.as_deref());
+        self.layout_in(font, e.weight, text, size, w, h, align, is_sharp(skin, e))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -859,7 +953,10 @@ impl Painter {
         w: f32,
         h: f32,
         align: Align,
+        sharp: bool,
     ) -> Result<IDWriteTextLayout> {
+        // Without smoothing, letters are only good at sizes of whole pixels.
+        let size = if sharp { (size * self.scale).round().max(1.0) / self.scale } else { size };
         unsafe {
             let font = font.unwrap_or("Segoe UI");
             let (family, own_weight, stretch) = match part_of_family(font) {
@@ -886,7 +983,11 @@ impl Painter {
             let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
             format.SetTrimming(&trim, &dots)?;
             let text: Vec<u16> = text.encode_utf16().collect();
-            self.dwrite.CreateTextLayout(&text, &format, w.max(1.0), h.max(1.0))
+            let (w, h) = (w.max(1.0), h.max(1.0));
+            if sharp {
+                return self.dwrite.CreateGdiCompatibleTextLayout(&text, &format, w, h, self.scale, None, false);
+            }
+            self.dwrite.CreateTextLayout(&text, &format, w, h)
         }
     }
 
@@ -926,6 +1027,11 @@ impl Drop for Painter {
 
 fn pixel_format() -> D2D1_PIXEL_FORMAT {
     D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }
+}
+
+/// Symbols are smooth unless they are told not to, as they are not made for less.
+fn is_sharp(skin: &Skin, e: &Element) -> bool {
+    e.sharp.unwrap_or(skin.sharp && e.font.as_deref() != Some("Segoe MDL2 Assets"))
 }
 
 /// Also if they only touch, as lines are drawn on the edge.

@@ -1,0 +1,1155 @@
+# After a nimble media desktop of the late 90s: windows with yellow tabs that stick out of their
+# top left corner, one pixel edges in warm grey, and small isometric things in bright colors.
+name = "Tab"
+author = "Turbo Walnut"
+size = [506, 588]
+pixels = true
+font = "Tahoma"
+
+[colors]
+tab = "#ffcb1f"
+tablight = "#ffeb9c"
+tabdark = "#c99400"
+face = "#dedcd8"
+light = "#ffffff"
+mid = "#b9b6b0"
+dark = "#8b8882"
+edge = "#5f5c57"
+paper = "#ffffff"
+ink = "#000000"
+blue = "#2f659c"
+
+# The window with the search
+
+[[element]]
+type = "shape"
+rect = [0, 0, 128, 24]
+fill = ["#ffe07a", "$tab"]
+stroke = "$edge"
+
+[[element]]
+type = "shape"
+rect = [1, 1, 126, 23]
+bevel = ["$tablight", "$tabdark"]
+
+[[element]]
+type = "text"
+rect = [27, 1, 94, 21]
+text = "Find"
+size = 12.5
+weight = 700
+color = "$ink"
+
+[[element]]
+type = "button"
+rect = [7, 5, 13, 13]
+action = "close"
+fill = ["$tablight", "$tab", "$tabdark"]
+angle = 45
+hover = "$light"
+stroke = "$tabdark"
+
+[[element]]
+type = "shape"
+rect = [0, 23, 394, 52]
+fill = "$face"
+stroke = "$edge"
+
+[[element]]
+type = "shape"
+rect = [1, 24, 392, 50]
+bevel = ["$light", "$dark"]
+
+[[element]]
+type = "shape"
+rect = [11, 45, 16, 18]
+points = [[0, 10], [16, 18], [16, 8], [0, 0]]
+fill = "#cfccc6"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [27, 45, 16, 18]
+points = [[16, 10], [0, 18], [0, 8], [16, 0]]
+fill = "#96928a"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [11, 37, 32, 16]
+points = [[16, 0], [32, 8], [16, 16], [0, 8]]
+fill = "#f6f5f2"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [25.3, 33.65, 12, 12.2]
+points = [[0, 6.2], [12, 12.2], [12, 6], [0, 0]]
+fill = "#e8402c"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [37.3, 39.05, 1.2, 6.8]
+points = [[1.2, 6.2], [0, 6.8], [0, 0.6], [1.2, 0]]
+fill = "#a82416"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [25.3, 33.05, 13.2, 6.6]
+points = [[1.2, 0], [13.2, 6], [12, 6.6], [0, 0.6]]
+fill = "#ff8f7a"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [21.1, 36.55, 12, 11.4]
+points = [[0, 5.4], [12, 11.4], [12, 6], [0, 0]]
+fill = "#ffcb1f"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [33.1, 41.95, 1.2, 6]
+points = [[1.2, 5.4], [0, 6], [0, 0.6], [1.2, 0]]
+fill = "#c98f00"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [21.1, 35.95, 13.2, 6.6]
+points = [[1.2, 0], [13.2, 6], [12, 6.6], [0, 0.6]]
+fill = "#fff0a0"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [16.9, 39.45, 12, 10.6]
+points = [[0, 4.6], [12, 10.6], [12, 6], [0, 0]]
+fill = "#4a90dc"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [28.9, 44.85, 1.2, 5.2]
+points = [[1.2, 4.6], [0, 5.2], [0, 0.6], [1.2, 0]]
+fill = "#24599c"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [16.9, 38.85, 13.2, 6.6]
+points = [[1.2, 0], [13.2, 6], [12, 6.6], [0, 0.6]]
+fill = "#a9d4ff"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [52, 34, 332, 30]
+fill = "$paper"
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "shape"
+rect = [53, 35, 330, 28]
+stroke = "$edge"
+
+[[element]]
+type = "search"
+rect = [60, 36, 316, 26]
+text = "Name of an app or a file, or 12 * 7"
+size = 14
+color = "$ink"
+dim = "#77736c"
+
+# The window with the results
+
+[[element]]
+type = "shape"
+rect = [0, 82, 176, 24]
+fill = ["#ffe07a", "$tab"]
+stroke = "$edge"
+
+[[element]]
+type = "shape"
+rect = [1, 83, 174, 23]
+bevel = ["$tablight", "$tabdark"]
+
+[[element]]
+type = "text"
+rect = [27, 83, 122, 21]
+text = "Applications"
+size = 12.5
+weight = 700
+color = "$ink"
+
+[[element]]
+type = "button"
+rect = [7, 87, 13, 13]
+action = "close"
+fill = ["$tablight", "$tab", "$tabdark"]
+angle = 45
+hover = "$light"
+stroke = "$tabdark"
+
+[[element]]
+type = "button"
+rect = [154, 86, 15, 15]
+action = "next-skin"
+hover = "#ffffffa0"
+
+[[element]]
+type = "shape"
+rect = [159, 91, 10, 10]
+fill = ["$tablight", "$tab", "$tabdark"]
+angle = 45
+stroke = "$tabdark"
+
+[[element]]
+type = "shape"
+rect = [155, 87, 9, 9]
+fill = ["$tablight", "$tab"]
+angle = 45
+stroke = "$tabdark"
+
+[[element]]
+type = "shape"
+rect = [0, 105, 394, 483]
+fill = "$face"
+stroke = "$edge"
+
+[[element]]
+type = "shape"
+rect = [1, 106, 392, 481]
+bevel = ["$light", "$dark"]
+
+# Its columns
+
+[[element]]
+type = "text"
+rect = [6, 111, 262, 20]
+fill = "$face"
+bevel = ["$light", "$dark"]
+
+[[element]]
+type = "text"
+rect = [36, 111, 120, 20]
+text = "Name"
+size = 11.5
+color = "$ink"
+
+[[element]]
+type = "text"
+rect = [268, 111, 120, 20]
+fill = "$face"
+bevel = ["$light", "$dark"]
+
+[[element]]
+type = "text"
+rect = [268, 111, 112, 20]
+text = "About"
+size = 11.5
+color = "$ink"
+align = "right"
+
+[[element]]
+type = "shape"
+rect = [5, 131, 384, 424]
+fill = "$paper"
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "shape"
+rect = [7, 161, 380, 28]
+fill = "#f4f3f0"
+
+[[element]]
+type = "shape"
+rect = [7, 217, 380, 28]
+fill = "#f4f3f0"
+
+[[element]]
+type = "shape"
+rect = [7, 273, 380, 28]
+fill = "#f4f3f0"
+
+[[element]]
+type = "shape"
+rect = [7, 329, 380, 28]
+fill = "#f4f3f0"
+
+[[element]]
+type = "shape"
+rect = [7, 385, 380, 28]
+fill = "#f4f3f0"
+
+[[element]]
+type = "shape"
+rect = [7, 441, 380, 28]
+fill = "#f4f3f0"
+
+[[element]]
+type = "shape"
+rect = [7, 497, 380, 28]
+fill = "#f4f3f0"
+
+[[element]]
+type = "list"
+rect = [7, 133, 380, 420]
+row = 28
+icon = 20
+size = 12.5
+color = "$ink"
+dim = "#625e57"
+mark = "#c0281a"
+selected = "$blue"
+selected_color = "#ffffff"
+hover = "#ffe9a0"
+
+[[element]]
+type = "text"
+rect = [12, 558, 90, 26]
+text = "{count} items"
+size = 11.5
+color = "$ink"
+
+[[element]]
+type = "text"
+rect = [104, 558, 262, 26]
+text = "{note}"
+size = 11.5
+color = "#8a1c10"
+align = "right"
+
+[[element]]
+type = "shape"
+rect = [374, 568, 3, 3]
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "shape"
+rect = [379, 568, 3, 3]
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "shape"
+rect = [384, 568, 3, 3]
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "shape"
+rect = [379, 573, 3, 3]
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "shape"
+rect = [384, 573, 3, 3]
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "shape"
+rect = [384, 578, 3, 3]
+bevel = ["$dark", "$light"]
+
+# The small window beside it
+
+[[element]]
+type = "shape"
+rect = [400, 224, 82, 24]
+fill = "#e9e7e3"
+stroke = "$edge"
+
+[[element]]
+type = "shape"
+rect = [401, 225, 80, 23]
+bevel = ["$light", "$mid"]
+
+[[element]]
+type = "text"
+rect = [410, 225, 48, 21]
+text = "System"
+size = 12.5
+weight = 700
+color = "#4a4742"
+
+[[element]]
+type = "shape"
+rect = [400, 247, 106, 341]
+fill = "$face"
+stroke = "$edge"
+
+[[element]]
+type = "shape"
+rect = [401, 248, 104, 339]
+bevel = ["$light", "$dark"]
+
+[[element]]
+type = "shape"
+rect = [405, 252, 96, 331]
+fill = "$paper"
+bevel = ["$dark", "$light"]
+
+[[element]]
+type = "button"
+rect = [408, 256, 90, 78]
+action = "type:skin"
+hover = "#ffe9a0"
+
+[[element]]
+type = "text"
+rect = [408, 313, 90, 18]
+text = "Skins"
+size = 11.5
+color = "$ink"
+align = "center"
+
+[[element]]
+type = "shape"
+rect = [440, 282.5, 13, 19.5]
+points = [[0, 13], [13, 19.5], [13, 6.5], [0, 0]]
+fill = "#4a90dc"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [453, 282.5, 13, 19.5]
+points = [[13, 13], [0, 19.5], [0, 6.5], [13, 0]]
+fill = "#24599c"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [440, 276, 26, 13]
+points = [[13, 0], [26, 6.5], [13, 13], [0, 6.5]]
+fill = "#a9d4ff"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [453, 289, 13, 19.5]
+points = [[0, 13], [13, 19.5], [13, 6.5], [0, 0]]
+fill = "#e8402c"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [466, 289, 13, 19.5]
+points = [[13, 13], [0, 19.5], [0, 6.5], [13, 0]]
+fill = "#a82416"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [453, 282.5, 26, 13]
+points = [[13, 0], [26, 6.5], [13, 13], [0, 6.5]]
+fill = "#ff8f7a"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [427, 289, 13, 19.5]
+points = [[0, 13], [13, 19.5], [13, 6.5], [0, 0]]
+fill = "#6cc24a"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [440, 289, 13, 19.5]
+points = [[13, 13], [0, 19.5], [0, 6.5], [13, 0]]
+fill = "#3c8228"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [427, 282.5, 26, 13]
+points = [[13, 0], [26, 6.5], [13, 13], [0, 6.5]]
+fill = "#c4f0a0"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [440, 269.5, 13, 19.5]
+points = [[0, 13], [13, 19.5], [13, 6.5], [0, 0]]
+fill = "#ffcb1f"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [453, 269.5, 13, 19.5]
+points = [[13, 13], [0, 19.5], [0, 6.5], [13, 0]]
+fill = "#c98f00"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [440, 263, 26, 13]
+points = [[13, 0], [26, 6.5], [13, 13], [0, 6.5]]
+fill = "#fff0a0"
+stroke = "$ink"
+
+[[element]]
+type = "button"
+rect = [408, 337, 90, 78]
+action = "type:lock"
+hover = "#ffe9a0"
+
+[[element]]
+type = "text"
+rect = [408, 394, 90, 18]
+text = "Lock"
+size = 11.5
+color = "$ink"
+align = "center"
+
+# A padlock
+
+[[element]]
+type = "shape"
+rect = [435.5, 354, 28.5, 36]
+points = [[0, 21.75], [28.5, 36], [28.5, 14.25], [0, 0]]
+fill = "#ffcb1f"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [464, 361.5, 13.5, 28.5]
+points = [[13.5, 21.75], [0, 28.5], [0, 6.75], [13.5, 0]]
+fill = "#c98f00"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [435.5, 347.25, 42, 21]
+points = [[13.5, 0], [42, 14.25], [28.5, 21], [0, 6.75]]
+fill = "#fff0a0"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [447.5, 336.4, 21.6, 25.85]
+points = [[21.6, 25.85], [21.6, 16.1], [21.07, 12.96], [19.54, 9.6], [17.15, 6.35], [14.14, 3.52], [10.8, 1.4], [7.46, 0.18], [4.45, 0], [2.06, 0.86], [0.53, 2.69], [0, 5.3], [0, 15.05], [4.2, 17.15], [4.2, 7.4], [4.52, 5.98], [5.46, 5.03], [6.92, 4.63], [8.76, 4.83], [10.8, 5.6], [12.84, 6.87], [14.68, 8.51], [16.14, 10.37], [17.08, 12.26], [17.4, 14], [17.4, 23.75]]
+fill = "#96928a"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [444.2, 338.05, 21.6, 25.85]
+points = [[21.6, 25.85], [21.6, 16.1], [21.07, 12.96], [19.54, 9.6], [17.15, 6.35], [14.14, 3.52], [10.8, 1.4], [7.46, 0.18], [4.45, 0], [2.06, 0.86], [0.53, 2.69], [0, 5.3], [0, 15.05], [4.2, 17.15], [4.2, 7.4], [4.52, 5.98], [5.46, 5.03], [6.92, 4.63], [8.76, 4.83], [10.8, 5.6], [12.84, 6.87], [14.68, 8.51], [16.14, 10.37], [17.08, 12.26], [17.4, 14], [17.4, 23.75]]
+fill = "#f6f5f2"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [447.5, 366.75, 4.5, 10.88]
+points = [[0, 0], [4.5, 2.25], [3.75, 10.88], [0.75, 9.38]]
+fill = "$ink"
+
+[[element]]
+type = "button"
+rect = [408, 418, 90, 78]
+action = "type:restart"
+hover = "#ffe9a0"
+
+[[element]]
+type = "text"
+rect = [408, 475, 90, 18]
+text = "Restart"
+size = 11.5
+color = "$ink"
+align = "center"
+
+# A box with an arrow that goes round
+
+[[element]]
+type = "shape"
+rect = [423, 442.5, 30, 25.5]
+points = [[0, 10.5], [30, 25.5], [30, 15], [0, 0]]
+fill = "#4a90dc"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [453, 442.5, 30, 25.5]
+points = [[30, 10.5], [0, 25.5], [0, 15], [30, 0]]
+fill = "#24599c"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [423, 427.5, 60, 30]
+points = [[30, 0], [60, 15], [30, 30], [0, 15]]
+fill = "#a9d4ff"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [436.09, 434.14, 33.62, 16.81]
+points = [[33.62, 9.83], [32.58, 11.6], [30.81, 13.22], [28.37, 14.61], [25.39, 15.7], [22.01, 16.45], [18.39, 16.81], [14.69, 16.77], [11.1, 16.33], [7.79, 15.51], [4.91, 14.36], [2.59, 12.92], [0.96, 11.26], [0.08, 9.46], [0, 7.62], [0.72, 5.8], [2.21, 4.11], [4.39, 2.62], [7.17, 1.41], [10.41, 0.52], [13.96, 0], [15.21, 3.55], [13.17, 3.85], [11.31, 4.36], [9.71, 5.06], [8.46, 5.92], [7.6, 6.89], [7.19, 7.93], [7.23, 8.99], [7.74, 10.03], [8.68, 10.98], [10.01, 11.81], [11.66, 12.47], [13.57, 12.94], [15.63, 13.19], [17.76, 13.22], [19.84, 13.01], [21.79, 12.58], [23.5, 11.95], [24.9, 11.15], [25.92, 10.22], [26.52, 9.2]]
+fill = "#ffffff"
+
+[[element]]
+type = "shape"
+rect = [457.6, 437.18, 16.71, 7.19]
+points = [[16.71, 7.19], [0, 5.72], [10.85, 0]]
+fill = "#ffffff"
+
+[[element]]
+type = "button"
+rect = [408, 499, 90, 78]
+action = "type:shut down"
+hover = "#ffe9a0"
+
+[[element]]
+type = "text"
+rect = [408, 556, 90, 18]
+text = "Shut down"
+size = 11.5
+color = "$ink"
+align = "center"
+
+# A switch with a red button
+
+[[element]]
+type = "shape"
+rect = [423, 525, 30, 24]
+points = [[0, 9], [30, 24], [30, 15], [0, 0]]
+fill = "#cfccc6"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [453, 525, 30, 24]
+points = [[30, 9], [0, 24], [0, 15], [30, 0]]
+fill = "#96928a"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [423, 510, 60, 30]
+points = [[30, 0], [60, 15], [30, 30], [0, 15]]
+fill = "#f6f5f2"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [439.85, 519.75, 26.3, 11.83]
+points = [[26.3, 0], [25.86, 1.7], [24.54, 3.29], [22.45, 4.65], [19.73, 5.7], [16.56, 6.35], [13.15, 6.58], [9.75, 6.35], [6.58, 5.7], [3.85, 4.65], [1.76, 3.29], [0.45, 1.7], [0, 0], [0, 5.25], [0.45, 6.95], [1.76, 8.54], [3.85, 9.9], [6.58, 10.95], [9.75, 11.6], [13.15, 11.83], [16.56, 11.6], [19.73, 10.95], [22.45, 9.9], [24.54, 8.54], [25.86, 6.95], [26.3, 5.25]]
+fill = "#a82416"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [439.85, 513.17, 26.3, 13.15]
+points = [[22.45, 11.23], [19.73, 12.27], [16.56, 12.93], [13.15, 13.15], [9.75, 12.93], [6.58, 12.27], [3.85, 11.23], [1.76, 9.86], [0.45, 8.28], [0, 6.58], [0.45, 4.87], [1.76, 3.29], [3.85, 1.93], [6.58, 0.88], [9.75, 0.22], [13.15, 0], [16.56, 0.22], [19.73, 0.88], [22.45, 1.93], [24.54, 3.29], [25.86, 4.87], [26.3, 6.58], [25.86, 8.28], [24.54, 9.86]]
+fill = "#e8402c"
+stroke = "$ink"
+
+[[element]]
+type = "shape"
+rect = [446.64, 516.57, 12.73, 6.36]
+points = [[10.86, 5.43], [8.8, 6.12], [6.36, 6.36], [3.93, 6.12], [1.86, 5.43], [0.48, 4.4], [0, 3.18], [0.48, 1.96], [1.86, 0.93], [3.93, 0.24], [6.36, 0], [8.8, 0.24], [10.86, 0.93], [12.24, 1.96], [12.73, 3.18], [12.24, 4.4]]
+fill = "#ff8f7a"
+
+[panel]
+size = [884, 74]
+
+# Open windows are tabs on top of it, and nothing covers what is right of them
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [0, 0, 884, 24]
+row = 172
+gap = 2
+icon = 16
+size = 12
+color = "$ink"
+dim = "#5c5954"
+fill = ["#f4f3f0", "$face"]
+hover = "#fff3c4"
+selected = ["#ffe07a", "$tab"]
+mark = "#ff9e80"
+bevel = ["$edge", "$edge"]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [0, 0, 612, 24]
+row = 172
+gap = 2
+icon = 16
+size = 12
+color = "$ink"
+dim = "#5c5954"
+fill = ["#f4f3f0", "$face"]
+hover = "#fff3c4"
+selected = ["#ffe07a", "$tab"]
+mark = "#ff9e80"
+bevel = ["$edge", "$edge"]
+
+# What plays has a tab too, at the right
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [618, 0, 192, 24]
+action = "media:open"
+fill = ["#e4f0fc", "#b4d0ec"]
+hover = "#ffffff"
+bevel = ["$edge", "$edge"]
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [626, 8.1, 3, 6.9]
+points = [[0, 5.4], [3, 6.9], [3, 1.5], [0, 0]]
+fill = "#4a90dc"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [629, 8.1, 3, 6.9]
+points = [[3, 5.4], [0, 6.9], [0, 1.5], [3, 0]]
+fill = "#24599c"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [626, 6.6, 6, 3]
+points = [[3, 0], [6, 1.5], [3, 3], [0, 1.5]]
+fill = "#a9d4ff"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [632, 6.5, 3, 10.5]
+points = [[0, 9], [3, 10.5], [3, 1.5], [0, 0]]
+fill = "#e8402c"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [635, 6.5, 3, 10.5]
+points = [[3, 9], [0, 10.5], [0, 1.5], [3, 0]]
+fill = "#a82416"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [632, 5, 6, 3]
+points = [[3, 0], [6, 1.5], [3, 3], [0, 1.5]]
+fill = "#ff8f7a"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [638, 13.9, 3, 5.1]
+points = [[0, 3.6], [3, 5.1], [3, 1.5], [0, 0]]
+fill = "#ffcb1f"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [641, 13.9, 3, 5.1]
+points = [[3, 3.6], [0, 5.1], [0, 1.5], [3, 0]]
+fill = "#c98f00"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+when = "media"
+rect = [638, 12.4, 6, 3]
+points = [[3, 0], [6, 1.5], [3, 3], [0, 1.5]]
+fill = "#fff0a0"
+stroke = "$ink"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [652, 1, 153, 21]
+text = "{title}"
+size = 12
+color = "$ink"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [809, 0, 25, 24]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$ink"
+fill = ["#f4f3f0", "$face"]
+hover = "#fff3c4"
+bevel = ["$edge", "$edge"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [834, 0, 25, 24]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$ink"
+fill = ["#f4f3f0", "$face"]
+hover = "#fff3c4"
+bevel = ["$edge", "$edge"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [859, 0, 25, 24]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$ink"
+fill = ["#f4f3f0", "$face"]
+hover = "#fff3c4"
+bevel = ["$edge", "$edge"]
+
+# The body
+
+[[panel.element]]
+type = "shape"
+rect = [0, 22, 884, 52]
+fill = "$face"
+stroke = "$edge"
+
+[[panel.element]]
+type = "shape"
+rect = [1, 23, 882, 50]
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [4, 26, 60, 44]
+action = "menu"
+selected = "$tab"
+fill = "$face"
+hover = "#f2f1ee"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [23, 45.5, 11, 16.5]
+points = [[0, 11], [11, 16.5], [11, 5.5], [0, 0]]
+fill = "#4a90dc"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [34, 45.5, 11, 16.5]
+points = [[11, 11], [0, 16.5], [0, 5.5], [11, 0]]
+fill = "#24599c"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [23, 40, 22, 11]
+points = [[11, 0], [22, 5.5], [11, 11], [0, 5.5]]
+fill = "#a9d4ff"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [34, 51, 11, 16.5]
+points = [[0, 11], [11, 16.5], [11, 5.5], [0, 0]]
+fill = "#e8402c"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [45, 51, 11, 16.5]
+points = [[11, 11], [0, 16.5], [0, 5.5], [11, 0]]
+fill = "#a82416"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [34, 45.5, 22, 11]
+points = [[11, 0], [22, 5.5], [11, 11], [0, 5.5]]
+fill = "#ff8f7a"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [12, 51, 11, 16.5]
+points = [[0, 11], [11, 16.5], [11, 5.5], [0, 0]]
+fill = "#6cc24a"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [23, 51, 11, 16.5]
+points = [[11, 11], [0, 16.5], [0, 5.5], [11, 0]]
+fill = "#3c8228"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [12, 45.5, 22, 11]
+points = [[11, 0], [22, 5.5], [11, 11], [0, 5.5]]
+fill = "#c4f0a0"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [23, 34.5, 11, 16.5]
+points = [[0, 11], [11, 16.5], [11, 5.5], [0, 0]]
+fill = "#ffcb1f"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [34, 34.5, 11, 16.5]
+points = [[11, 11], [0, 16.5], [0, 5.5], [11, 0]]
+fill = "#c98f00"
+stroke = "$ink"
+
+[[panel.element]]
+type = "shape"
+rect = [23, 29, 22, 11]
+points = [[11, 0], [22, 5.5], [11, 11], [0, 5.5]]
+fill = "#fff0a0"
+stroke = "$ink"
+
+# Pinned
+
+[[panel.element]]
+type = "pinned"
+rect = [67, 26, 270, 44]
+row = 45
+gap = 1
+icon = 28
+dim = "$blue"
+fill = "#e9e7e3"
+hover = "#ffe9a0"
+bevel = ["$light", "$mid"]
+
+# Workspaces
+
+[[panel.element]]
+type = "shape"
+rect = [340, 26, 90, 44]
+fill = "$edge"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+type = "button"
+rect = [342, 28, 43, 20]
+action = "desktop:1"
+text = "1"
+size = 11.5
+weight = 700
+align = "center"
+color = "#ffffff"
+selected_color = "$ink"
+fill = "$blue"
+hover = "#7e7a74"
+selected = "$tab"
+bevel = ["#ffffff70", "#00000060"]
+
+[[panel.element]]
+type = "button"
+rect = [385, 28, 43, 20]
+action = "desktop:2"
+text = "2"
+size = 11.5
+weight = 700
+align = "center"
+color = "#ffffff"
+selected_color = "$ink"
+fill = "#7a4a86"
+hover = "#7e7a74"
+selected = "$tab"
+bevel = ["#ffffff70", "#00000060"]
+
+[[panel.element]]
+type = "button"
+rect = [342, 48, 43, 20]
+action = "desktop:3"
+text = "3"
+size = 11.5
+weight = 700
+align = "center"
+color = "#ffffff"
+selected_color = "$ink"
+fill = "#33735a"
+hover = "#7e7a74"
+selected = "$tab"
+bevel = ["#ffffff70", "#00000060"]
+
+[[panel.element]]
+type = "button"
+rect = [385, 48, 43, 20]
+action = "desktop:4"
+text = "4"
+size = 11.5
+weight = 700
+align = "center"
+color = "#ffffff"
+selected_color = "$ink"
+fill = "#94512e"
+hover = "#7e7a74"
+selected = "$tab"
+bevel = ["#ffffff70", "#00000060"]
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [433, 26, 160, 44]
+fill = "#aaa7a1"
+
+[[panel.element]]
+type = "shape"
+rect = [432, 26, 160, 44]
+fill = "#aaa7a1"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+type = "tray"
+rect = [435, 26, 154, 44]
+row = 22
+icon = 16
+hover = "#d8d6d1"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [593, 26, 17, 44]
+action = "drawer"
+selected = "$tab"
+fill = "$face"
+hover = "#f2f1ee"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [597, 44, 9, 7]
+points = [[4.5, 0], [9, 7], [0, 7]]
+fill = "$ink"
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [613, 26, 96, 44]
+action = "tasks"
+fill = "$face"
+hover = "#f2f1ee"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "meter"
+rect = [616, 29, 90, 25]
+fill = "#14263a"
+bevel = ["$dark", "$light"]
+color = "#7cd65a"
+dim = "#ffcb1f"
+bars = 43
+gap = 1
+
+[[panel.element]]
+type = "text"
+rect = [617, 54, 46, 14]
+text = "cpu {cpu}"
+size = 10
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [659, 54, 46, 14]
+text = "mem {memory}"
+size = 10
+color = "$ink"
+align = "right"
+
+# Keyboard and notifications
+
+[[panel.element]]
+type = "button"
+rect = [712, 26, 30, 22]
+action = "language"
+text = "{language}"
+size = 11
+weight = 700
+align = "center"
+color = "$ink"
+fill = "$face"
+hover = "#f2f1ee"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [712, 48, 30, 22]
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$ink"
+fill = "$face"
+hover = "#f2f1ee"
+bevel = ["$light", "$dark"]
+
+# The time
+
+[[panel.element]]
+type = "button"
+rect = [745, 26, 135, 44]
+action = "calendar"
+fill = "$paper"
+hover = "#fff3c4"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+type = "clock"
+rect = [749, 29, 38, 38]
+fill = "#e9f2fb"
+radius = 19
+stroke = "$blue"
+color = "$ink"
+dim = "#c0281a"
+
+[[panel.element]]
+type = "text"
+rect = [792, 29, 83, 24]
+text = "{time}"
+size = 20
+weight = 700
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [792, 51, 83, 16]
+text = "{weekday} {day} {month}"
+size = 11.5
+color = "$ink"
+
+# Tips, previews and the drawer
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#f1f0ed"
+stroke = "$edge"
+bevel = ["$edge", "$edge"]
+size = 12
+color = "$ink"
+hover = "#ffd95c"
+row = 28
+icon = 18

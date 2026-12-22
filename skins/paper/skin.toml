@@ -271,6 +271,13 @@ radius = 3
 
 # Icons of running programs, and the drawer with the rest
 
+# Icons beside the clock are often white.
+[[panel.element]]
+type = "shape"
+rect = [-372, 10, 160, 28]
+fill = "#8a8172"
+radius = 4
+
 [[panel.element]]
 type = "tray"
 rect = [-368, 13, 154, 22]

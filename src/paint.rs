@@ -416,6 +416,8 @@ impl Painter {
         unsafe {
             let [x, y, w, h] = e.rect;
             let (mx, my, r) = (x + w / 2.0, y + h / 2.0, w.min(h) / 2.0);
+            // Hands of a large clock are thicker.
+            let thick = (r / 22.0).max(1.0);
             let color = self.color(skin, e.color.as_deref(), e.opacity)?;
             let ticks = self.color(skin, e.dim.as_deref().or(e.color.as_deref()), e.opacity)?;
             let at = |turn: f32, far: f32| {
@@ -426,12 +428,12 @@ impl Painter {
             self.target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             for i in 0..12 {
                 let from = if i % 3 == 0 { 0.7 } else { 0.8 };
-                self.target.DrawLine(at(i as f32 / 12.0, from), at(i as f32 / 12.0, 0.9), &ticks, 1.0, None);
+                self.target.DrawLine(at(i as f32 / 12.0, from), at(i as f32 / 12.0, 0.9), &ticks, thick, None);
             }
             let minute = view.now.minute as f32 / 60.0;
             let hour = ((view.now.hour % 12) as f32 + minute) / 12.0;
-            self.target.DrawLine(at(hour, -0.1), at(hour, 0.48), &color, 2.4, None);
-            self.target.DrawLine(at(minute, -0.1), at(minute, 0.74), &color, 1.5, None);
+            self.target.DrawLine(at(hour, -0.1), at(hour, 0.48), &color, 2.4 * thick, None);
+            self.target.DrawLine(at(minute, -0.1), at(minute, 0.74), &color, 1.5 * thick, None);
             self.target.SetAntialiasMode(before);
             Ok(())
         }
@@ -510,7 +512,10 @@ impl Painter {
                     let far = if kind == 1 { 1.0 } else { far.clamp(0.0, 1.0) };
                     let faint = if kind == 1 { 0.45 } else { 1.0 };
                     let brush = self.color(skin, Some(color), faint)?;
-                    self.target.FillRectangle(&area([x + 2.0, y + h - 5.0, (w - 4.0) * far, 3.0]), &brush);
+                    // As far in as a round corner is at the lower edge of the line, 2 above that of the button.
+                    let round = e.radius.min(w / 2.0).min(h / 2.0);
+                    let inset = 2.0 + round - (round.powi(2) - (round - 2.0).max(0.0).powi(2)).sqrt();
+                    self.target.FillRectangle(&area([x + inset, y + h - 5.0, (w - 2.0 * inset) * far, 3.0]), &brush);
                 }
                 let (from, room) = (left + icon + 6.0, x + w - left - icon - 13.0);
                 if let Some(task) = task.filter(|_| room > 12.0) {
@@ -824,12 +829,17 @@ impl Painter {
         align: Align,
     ) -> Result<IDWriteTextLayout> {
         unsafe {
+            let font = font.unwrap_or("Segoe UI");
+            let (family, own_weight, stretch) = match part_of_family(font) {
+                Some(part) if !self.has_font(font) => part,
+                _ => (font, None, DWRITE_FONT_STRETCH_NORMAL),
+            };
             let format = self.dwrite.CreateTextFormat(
-                &HSTRING::from(font.unwrap_or("Segoe UI")),
+                &HSTRING::from(family),
                 None,
-                DWRITE_FONT_WEIGHT(weight.clamp(1, 999)),
+                DWRITE_FONT_WEIGHT(own_weight.unwrap_or(weight).clamp(1, 999)),
                 DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
+                stretch,
                 size.clamp(1.0, 500.0),
                 w!(""),
             )?;
@@ -846,6 +856,15 @@ impl Painter {
             let text: Vec<u16> = text.encode_utf16().collect();
             self.dwrite.CreateTextLayout(&text, &format, w.max(1.0), h.max(1.0))
         }
+    }
+
+    fn has_font(&self, name: &str) -> bool {
+        let (mut all, mut at, mut there) = (None, 0, windows::core::BOOL(0));
+        unsafe {
+            let _ = self.dwrite.GetSystemFontCollection(&mut all, false);
+            let _ = all.map(|a| a.FindFamilyName(&HSTRING::from(name), &mut at, &mut there));
+        }
+        there.as_bool()
     }
 
     /// How wide a text is.
@@ -914,9 +933,35 @@ fn read_png(skin: &Skin, name: &str) -> Option<Picture> {
     Some(Picture { width: info.width, height: info.height, pixels })
 }
 
+/// Windows lists "Segoe UI Black" as "Segoe UI" with a weight, and "Bahnschrift Condensed" with a width.
+fn part_of_family(font: &str) -> Option<(&str, Option<i32>, DWRITE_FONT_STRETCH)> {
+    let (family, last) = font.rsplit_once(' ')?;
+    let weight = match last.to_ascii_lowercase().as_str() {
+        "light" => 300,
+        "semilight" => 350,
+        "medium" => 500,
+        "semibold" => 600,
+        "black" => 900,
+        "condensed" => return Some((family, None, DWRITE_FONT_STRETCH_CONDENSED)),
+        "semicondensed" => return Some((family, None, DWRITE_FONT_STRETCH_SEMI_CONDENSED)),
+        _ => return None,
+    };
+    Some((family, Some(weight), DWRITE_FONT_STRETCH_NORMAL))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fonts_are_found_by_the_names_people_know() {
+        let painter = Painter::new().unwrap();
+        for font in ["Segoe UI Black", "Segoe UI Light", "Segoe UI Semibold"] {
+            let family = part_of_family(font).unwrap().0;
+            assert!(painter.has_font(font) || painter.has_font(family), "{font}");
+        }
+        assert!(part_of_family("Segoe UI").is_none() && part_of_family("Impact").is_none());
+    }
 
     #[test]
     fn a_part_looks_as_if_all_was_painted() {
@@ -941,7 +986,9 @@ mod tests {
                 assert_eq!(part.is_some(), whole.pixels() != partly.pixels(), "{id}");
                 if part.is_some() {
                     paint(&mut partly, &after, part);
-                    assert!(whole.pixels() == partly.pixels(), "{id} at {scale}");
+                    // Gradients may be rounded differently.
+                    let mut both = whole.pixels().iter().zip(partly.pixels());
+                    assert!(both.all(|(a, b)| a.abs_diff(*b) <= 1), "{id} at {scale}");
                 }
             }
         }

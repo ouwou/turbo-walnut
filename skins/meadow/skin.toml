@@ -1,0 +1,971 @@
+# The friendly home computer of 2001: glossy blue bars, green hills, and a daisy on the start button.
+name = "Meadow"
+author = "Turbo Walnut"
+size = [500, 604]
+font = "Tahoma"
+
+[colors]
+ink = "#12203f"
+navy = "#0f3d8c"
+blue = "#2560d4"
+soft = "#50618a"
+sun = "#ffd23c"
+white = "#ffffff"
+
+# The window, and the picture on top of it: the daisy looks over the edge
+
+[[element]]
+type = "shape"
+rect = [0, 40, 500, 564]
+radius = 12
+fill = ["#2468dc", "#1a4fc0"]
+stroke = "#0f3ea6"
+
+[[element]]
+type = "image"
+rect = [0, 0, 500, 140]
+image = "header.png"
+
+[[element]]
+type = "text"
+rect = [121.2, 37.2, 280, 34]
+text = "Good to see you!"
+font = "Trebuchet MS"
+size = 24
+weight = 700
+color = "#0b2a7acc"
+
+[[element]]
+type = "text"
+rect = [120, 36, 280, 34]
+text = "Good to see you!"
+font = "Trebuchet MS"
+size = 24
+weight = 700
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [121, 66, 200, 20]
+text = "{date}, {time}"
+size = 13
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [464, 38, 26, 24]
+action = "close"
+radius = 5
+fill = ["#f7a58c", "#e2512f", "#c93716", "#d9492a"]
+hover = ["#ffc4b0", "#f4704e", "#e2461f", "#f58a62"]
+stroke = "#ffffffd0"
+text = "\uE8BB"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "$white"
+
+[[element]]
+type = "shape"
+rect = [3, 140, 494, 3]
+fill = ["#ffb52e", "#ffe48a", "#ffb52e"]
+angle = 0
+
+# Left: search and what is found
+
+[[element]]
+type = "shape"
+rect = [3, 143, 320, 409]
+fill = "$white"
+
+[[element]]
+type = "shape"
+rect = [13, 153, 300, 32]
+radius = 4
+fill = ["#eef4ff", "#ffffff", "#ffffff"]
+stroke = "#6f9be0"
+stroke_width = 1.5
+
+[[element]]
+type = "text"
+rect = [17, 153, 30, 32]
+text = "\uE721"
+font = "Segoe MDL2 Assets"
+size = 14
+align = "center"
+color = "$blue"
+
+[[element]]
+type = "search"
+rect = [46, 154, 260, 30]
+text = "What would you like to do?"
+size = 14
+color = "$ink"
+dim = "$soft"
+
+[[element]]
+type = "list"
+rect = [13, 194, 300, 350]
+row = 35
+icon = 24
+size = 13
+color = "$ink"
+dim = "$soft"
+mark = "#b84300"
+radius = 4
+hover = "#dcebff"
+selected = ["#5c97f0", "#2a68dc", "#1f59cc", "#2c6be0"]
+selected_color = "$white"
+
+# Right: places, with a hill at the foot of it. The grass grows with what plays
+
+[[element]]
+type = "shape"
+rect = [323, 143, 174, 409]
+fill = ["#dcebfd", "#c9e0fb", "#d9edff"]
+
+[[element]]
+type = "shape"
+rect = [323, 143, 1, 409]
+fill = "#8fb6ea"
+
+[[element]]
+type = "button"
+rect = [328, 152, 164, 31]
+action = "type:skin"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 155.5, 24, 24]
+radius = 12
+fill = "#e8590c"
+
+[[element]]
+type = "image"
+rect = [333, 155.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 155.5, 24, 24]
+text = "\uE790"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 152, 124, 31]
+text = "Skins"
+size = 12.5
+weight = 700
+color = "$navy"
+
+[[element]]
+type = "button"
+rect = [328, 184, 164, 31]
+action = "type:apps & features"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 187.5, 24, 24]
+radius = 12
+fill = "#2a9d2a"
+
+[[element]]
+type = "image"
+rect = [333, 187.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 187.5, 24, 24]
+text = "\uE71D"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 184, 124, 31]
+text = "Programs"
+size = 12.5
+weight = 700
+color = "$navy"
+
+[[element]]
+type = "button"
+rect = [328, 216, 164, 31]
+action = "type:sound settings"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 219.5, 24, 24]
+radius = 12
+fill = "#2370e0"
+
+[[element]]
+type = "image"
+rect = [333, 219.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 219.5, 24, 24]
+text = "\uE767"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 216, 124, 31]
+text = "Sound"
+size = 12.5
+weight = 700
+color = "$navy"
+
+[[element]]
+type = "button"
+rect = [328, 248, 164, 31]
+action = "type:network status"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 251.5, 24, 24]
+radius = 12
+fill = "#0c8fb8"
+
+[[element]]
+type = "image"
+rect = [333, 251.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 251.5, 24, 24]
+text = "\uE774"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 248, 124, 31]
+text = "Internet"
+size = 12.5
+weight = 700
+color = "$navy"
+
+[[element]]
+type = "shape"
+rect = [333, 284, 154, 1]
+fill = ["#8fb6ea00", "#7ea9e4", "#8fb6ea00"]
+angle = 0
+
+[[element]]
+type = "button"
+rect = [328, 289, 164, 31]
+action = "type:background"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 292.5, 24, 24]
+radius = 12
+fill = "#8a4fd0"
+
+[[element]]
+type = "image"
+rect = [333, 292.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 292.5, 24, 24]
+text = "\uE91B"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 289, 124, 31]
+text = "Wallpaper"
+size = 12.5
+weight = 400
+color = "$navy"
+
+[[element]]
+type = "button"
+rect = [328, 321, 164, 31]
+action = "type:clipboard"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 324.5, 24, 24]
+radius = 12
+fill = "#c98a00"
+
+[[element]]
+type = "image"
+rect = [333, 324.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 324.5, 24, 24]
+text = "\uE77F"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 321, 124, 31]
+text = "Clipboard"
+size = 12.5
+weight = 400
+color = "$navy"
+
+[[element]]
+type = "button"
+rect = [328, 353, 164, 31]
+action = "type:printers"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 356.5, 24, 24]
+radius = 12
+fill = "#5d6f8c"
+
+[[element]]
+type = "image"
+rect = [333, 356.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 356.5, 24, 24]
+text = "\uE749"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 353, 124, 31]
+text = "Printers"
+size = 12.5
+weight = 400
+color = "$navy"
+
+[[element]]
+type = "button"
+rect = [328, 385, 164, 31]
+action = "type:about this pc"
+radius = 5
+hover = ["#ffffffb0", "#ffffff60"]
+
+[[element]]
+type = "shape"
+rect = [333, 388.5, 24, 24]
+radius = 12
+fill = "#2370e0"
+
+[[element]]
+type = "image"
+rect = [333, 388.5, 24, 24]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [333, 388.5, 24, 24]
+text = "\uE7F8"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [365, 385, 124, 31]
+text = "This computer"
+size = 12.5
+weight = 400
+color = "$navy"
+
+[[element]]
+type = "visualizer"
+rect = [324, 418, 172, 100]
+bars = 43
+gap = 1.4
+radius = 1.3
+fill = ["#b6ec5e", "#3f9a22"]
+
+[[element]]
+type = "image"
+rect = [324, 466, 173, 86]
+image = "foot.png"
+
+# Foot
+
+[[element]]
+type = "shape"
+rect = [3, 552, 494, 46]
+fill = ["#5f9cf6", "#2f70e2", "#235fd2", "#2059cb", "#1b51c0"]
+
+[[element]]
+type = "shape"
+rect = [3, 552, 494, 1.5]
+fill = "#ffffff80"
+
+[[element]]
+type = "text"
+rect = [16, 553, 180, 48]
+text = "{note}"
+size = 11
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [204, 559, 102, 36]
+action = "next-skin"
+radius = 18
+hover = "#ffffff38"
+
+[[element]]
+type = "shape"
+rect = [208, 563, 28, 28]
+radius = 14
+fill = "$white"
+
+[[element]]
+type = "shape"
+rect = [209.5, 564.5, 25, 25]
+radius = 12.5
+fill = "#2f9e1f"
+
+[[element]]
+type = "image"
+rect = [209.5, 564.5, 25, 25]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [209.5, 564.5, 25, 25]
+text = "\uE72C"
+font = "Segoe MDL2 Assets"
+size = 12.5
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [242, 559, 62, 36]
+text = "Next skin"
+size = 12.5
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [310, 559, 78, 36]
+action = "type:lock"
+radius = 18
+hover = "#ffffff38"
+
+[[element]]
+type = "shape"
+rect = [314, 563, 28, 28]
+radius = 14
+fill = "$white"
+
+[[element]]
+type = "shape"
+rect = [315.5, 564.5, 25, 25]
+radius = 12.5
+fill = "#e87a08"
+
+[[element]]
+type = "image"
+rect = [315.5, 564.5, 25, 25]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [315.5, 564.5, 25, 25]
+text = "\uE72E"
+font = "Segoe MDL2 Assets"
+size = 12.5
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [348, 559, 38, 36]
+text = "Lock"
+size = 12.5
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [392, 559, 100, 36]
+action = "type:shut down"
+radius = 18
+hover = "#ffffff38"
+
+[[element]]
+type = "shape"
+rect = [396, 563, 28, 28]
+radius = 14
+fill = "$white"
+
+[[element]]
+type = "shape"
+rect = [397.5, 564.5, 25, 25]
+radius = 12.5
+fill = "#d02a18"
+
+[[element]]
+type = "image"
+rect = [397.5, 564.5, 25, 25]
+image = "gloss.png"
+
+[[element]]
+type = "text"
+rect = [397.5, 564.5, 25, 25]
+text = "\uE7E8"
+font = "Segoe MDL2 Assets"
+size = 12.5
+align = "center"
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [430, 559, 60, 36]
+text = "Turn off"
+size = 12.5
+color = "$white"
+
+[panel]
+size = [0, 56]           # as wide as the screen
+
+# The bar. The start button is higher than it
+
+[[panel.element]]
+type = "shape"
+rect = [0, 6, 0, 50]
+fill = ["#7db2ff", "#2f70e6", "#2561d8", "#2561d8", "#2764dc", "#2562d8", "#1d50bd", "#123a94"]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 6, 0, 1]
+fill = "#b9d6ff"
+
+[[panel.element]]
+type = "shape"
+rect = [-354, 6, 0, 50]
+fill = ["#7fd2ff", "#1c8adb", "#0d76c8", "#0c72c2", "#0e78ca", "#0c70be", "#095a9e", "#064379"]
+
+[[panel.element]]
+type = "shape"
+rect = [-354, 6, 0, 1]
+fill = "#c8eeff"
+
+[[panel.element]]
+type = "shape"
+rect = [-355, 6, 1, 50]
+fill = "#0a2f7a"
+
+[[panel.element]]
+type = "shape"
+rect = [-354, 7, 1, 49]
+fill = "#8fdcff80"
+
+# Start
+
+[[panel.element]]
+type = "image"
+rect = [0, 0, 132, 56]
+image = "start.png"
+
+[[panel.element]]
+type = "button"
+rect = [0, 0, 132, 56]
+action = "menu"
+points = [[0, 2], [106, 2], [120, 8], [128, 20], [129, 30], [129, 40], [126, 56], [0, 56]]
+hover = ["#ffffff40", "#ffffff10", "#e8ff9a50"]
+selected = ["#0a300a90", "#0a300a40", "#0a300a20"]
+
+# What is pinned
+
+[[panel.element]]
+type = "pinned"
+rect = [137, 10, 222, 42]
+row = 36
+gap = 1
+icon = 26
+dim = "$sun"
+radius = 6
+fill = ["#ffffff48", "#ffffff1c", "#ffffff10", "#ffffff24"]
+hover = ["#ffffffa0", "#ffffff50", "#ffffff38", "#ffffff70"]
+
+# Open windows
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [364, 11, -412, 40]
+row = 180
+gap = 3
+icon = 18
+size = 12
+color = "$white"
+dim = "#d3e3ff"
+radius = 5
+fill = ["#7fb0fb", "#2f6ddf", "#1f59c8", "#1f59c8", "#2a68d8"]
+hover = ["#b5d3ff", "#3b7cec", "#2461d2", "#2765d8", "#5f9cf8"]
+selected = ["#0b2c78", "#143f9c", "#1846a6", "#1c4db0"]
+mark = "#b85200"
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [364, 11, -618, 40]
+row = 180
+gap = 3
+icon = 18
+size = 12
+color = "$white"
+dim = "#d3e3ff"
+radius = 5
+fill = ["#7fb0fb", "#2f6ddf", "#1f59c8", "#1f59c8", "#2a68d8"]
+hover = ["#b5d3ff", "#3b7cec", "#2461d2", "#2765d8", "#5f9cf8"]
+selected = ["#0b2c78", "#143f9c", "#1846a6", "#1c4db0"]
+mark = "#b85200"
+
+# What plays: a small player with round buttons
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-612, 10, 198, 42]
+radius = 21
+fill = ["#103a92", "#1b4cb0", "#2a63cc"]
+stroke = "#8db9ff90"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-608, 12, 96, 38]
+action = "media:open"
+radius = 19
+hover = "#ffffff28"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-597, 14, 84, 19]
+text = "{title}"
+size = 12
+weight = 700
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-597, 31, 84, 16]
+text = "{artist}"
+size = 10.5
+color = "#d3e3ff"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-514.5, 17, 28, 28]
+radius = 14
+fill = "#e8f1ff"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-513, 18.5, 25, 25]
+radius = 12.5
+fill = "#2a63cc"
+
+[[panel.element]]
+when = "media"
+type = "image"
+rect = [-513, 18.5, 25, 25]
+image = "gloss.png"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-513, 18.5, 25, 25]
+action = "media:previous"
+radius = 12.5
+hover = "#ffffff48"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-484.5, 12.5, 37, 37]
+radius = 18.5
+fill = "#e8f1ff"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-483, 14, 34, 34]
+radius = 17
+fill = "#2f9e1f"
+
+[[panel.element]]
+when = "media"
+type = "image"
+rect = [-483, 14, 34, 34]
+image = "gloss.png"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-483, 14, 34, 34]
+action = "media:toggle"
+radius = 17
+hover = "#ffffff48"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 14.28
+align = "center"
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-445.5, 17, 28, 28]
+radius = 14
+fill = "#e8f1ff"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-444, 18.5, 25, 25]
+radius = 12.5
+fill = "#2a63cc"
+
+[[panel.element]]
+when = "media"
+type = "image"
+rect = [-444, 18.5, 25, 25]
+image = "gloss.png"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-444, 18.5, 25, 25]
+action = "media:next"
+radius = 12.5
+hover = "#ffffff48"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "$white"
+
+# Desktops
+
+[[panel.element]]
+type = "button"
+rect = [-406, 11, 22, 19]
+action = "desktop:1"
+text = "1"
+size = 11.5
+weight = 700
+align = "center"
+radius = 4
+color = "$white"
+selected_color = "#4a2a00"
+fill = ["#7fb0fb", "#2461d2", "#1f59c8"]
+hover = ["#b5d3ff", "#3b7cec", "#2f6ddf"]
+selected = ["#fff3b0", "#ffd23c", "#ffb61e"]
+
+[[panel.element]]
+type = "button"
+rect = [-382, 11, 22, 19]
+action = "desktop:2"
+text = "2"
+size = 11.5
+weight = 700
+align = "center"
+radius = 4
+color = "$white"
+selected_color = "#4a2a00"
+fill = ["#7fb0fb", "#2461d2", "#1f59c8"]
+hover = ["#b5d3ff", "#3b7cec", "#2f6ddf"]
+selected = ["#fff3b0", "#ffd23c", "#ffb61e"]
+
+[[panel.element]]
+type = "button"
+rect = [-406, 32, 22, 19]
+action = "desktop:3"
+text = "3"
+size = 11.5
+weight = 700
+align = "center"
+radius = 4
+color = "$white"
+selected_color = "#4a2a00"
+fill = ["#7fb0fb", "#2461d2", "#1f59c8"]
+hover = ["#b5d3ff", "#3b7cec", "#2f6ddf"]
+selected = ["#fff3b0", "#ffd23c", "#ffb61e"]
+
+[[panel.element]]
+type = "button"
+rect = [-382, 32, 22, 19]
+action = "desktop:4"
+text = "4"
+size = 11.5
+weight = 700
+align = "center"
+radius = 4
+color = "$white"
+selected_color = "#4a2a00"
+fill = ["#7fb0fb", "#2461d2", "#1f59c8"]
+hover = ["#b5d3ff", "#3b7cec", "#2f6ddf"]
+selected = ["#fff3b0", "#ffd23c", "#ffb61e"]
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "tray"
+rect = [-346, 9, 110, 44]
+row = 22
+icon = 16
+hover = "#ffffff48"
+
+[[panel.element]]
+type = "button"
+rect = [-234, 13, 18, 36]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+radius = 9
+color = "$white"
+hover = "#ffffff40"
+selected = "#063a6c80"
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [-213, 11, 60, 40]
+action = "tasks"
+radius = 5
+fill = "#c4e6ff"
+hover = "$white"
+
+[[panel.element]]
+type = "meter"
+rect = [-211, 13, 56, 36]
+radius = 3.5
+fill = "#062c12"
+color = "#57e04a"
+dim = "#ffe14d"
+bars = 26
+gap = 1
+
+# Keyboard, notifications and the time
+
+[[panel.element]]
+type = "button"
+rect = [-149, 11, 28, 19]
+action = "language"
+text = "{language}"
+size = 11
+weight = 700
+align = "center"
+radius = 4
+color = "$white"
+fill = "#ffffff20"
+hover = "#ffffff48"
+
+[[panel.element]]
+type = "button"
+rect = [-149, 32, 28, 19]
+action = "notifications"
+text = "\uE8BD"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+radius = 4
+color = "$white"
+fill = "#ffffff20"
+hover = "#ffffff48"
+
+[[panel.element]]
+type = "button"
+rect = [-117, 9, 112, 44]
+action = "calendar"
+radius = 6
+hover = "#ffffff30"
+
+[[panel.element]]
+type = "text"
+rect = [-117, 11, 112, 24]
+text = "{time}"
+font = "Trebuchet MS"
+size = 19
+weight = 700
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "text"
+rect = [-117, 33, 112, 16]
+text = "{weekday} {day} {month}"
+size = 11
+align = "center"
+color = "$white"
+
+# Tips, previews and what opens over the panel
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#1f57c4"
+stroke = "#a9d0ff"
+stroke_width = 2
+radius = 9
+size = 12
+color = "#ffffff"
+hover = "#346bd6"
+row = 30
+icon = 18

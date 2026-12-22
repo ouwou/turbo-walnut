@@ -1,0 +1,616 @@
+# A poster of 1923: a red circle, a black bar and a word that runs up a yellow column; the panel is
+# a row of blocks between two circles, and each desktop is a shape of its own.
+name = "Bauhaus"
+author = "Turbo Walnut"
+size = [600, 640]
+font = "Bahnschrift"
+
+[colors]
+red = "#d3291c"
+yellow = "#f4b71e"
+blue = "#1c4c9c"
+black = "#171513"
+paper = "#f1e8d3"
+stone = "#a79d88"
+sand = "#ddd0b2"
+brown = "#5f574a"
+white = "#fffaf0"
+
+# Behind the sheet: a circle that is too big for it, and one at the bottom
+
+[[element]]
+type = "shape"
+rect = [246, 2, 308, 308]
+radius = 154
+fill = "$red"
+
+[[element]]
+type = "shape"
+rect = [450, 446, 148, 148]
+radius = 74
+fill = "$blue"
+
+# Three bars that cut across the circle
+
+[[element]]
+type = "shape"
+rect = [447.7, 3.7, 102.6, 102.6]
+points = [[0.1, 8.5], [94.1, 102.5], [102.5, 94.1], [8.5, 0.1]]
+fill = "$black"
+
+[[element]]
+type = "shape"
+rect = [475.5, 3, 99, 99]
+points = [[0, 5], [94, 99], [99, 94], [5, 0]]
+fill = "$yellow"
+
+[[element]]
+type = "shape"
+rect = [496.9, 2.4, 96.2, 96.2]
+points = [[0, 2.2], [94, 96.2], [96.2, 94], [2.2, 0]]
+fill = "$black"
+
+# The sheet, with a corner cut off
+
+[[element]]
+type = "shape"
+rect = [112, 186, 424, 414]
+points = [[0, 0], [424, 0], [424, 354], [364, 414], [0, 414]]
+fill = "$paper"
+
+[[element]]
+type = "shape"
+rect = [476, 540, 60, 60]
+points = [[60, 0], [0, 60], [0, 0]]
+fill = "$red"
+
+# The music stands on the bar
+
+[[element]]
+type = "visualizer"
+rect = [288, 62, 224, 90]
+fill = "$black"
+bars = 14
+gap = 5
+
+# The bar to type in
+
+[[element]]
+type = "shape"
+rect = [72, 152, 518, 54]
+fill = "$black"
+
+[[element]]
+type = "search"
+rect = [126, 154, 392, 50]
+text = "search"
+size = 27
+weight = 600
+color = "$paper"
+dim = "#b3a994"
+
+[[element]]
+type = "button"
+rect = [536, 164, 44, 32]
+points = [[0, 0], [44, 0], [22, 32]]
+fill = "$yellow"
+action = "next-skin"
+hover = "$white"
+
+[[element]]
+type = "text"
+rect = [544, 163, 28, 20]
+text = "\uE790"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$black"
+
+# The column and its word, letter by letter
+
+[[element]]
+type = "shape"
+rect = [12, 186, 100, 446]
+fill = "$yellow"
+
+[[element]]
+type = "shape"
+rect = [19.9, 540, 84.1, 78]
+points = [[84.1, 78], [38.8, 78], [35, 77.8], [31, 77.2], [27, 76.1], [23.2, 74.6], [19.6, 72.8], [16.2, 70.6], [13, 68], [10.1, 65.1], [7.5, 61.9], [5.3, 58.5], [3.5, 54.9], [2, 51.1], [0.9, 47.1], [0.3, 43.1], [0.1, 39], [0.3, 34.9], [0.9, 30.9], [2, 26.9], [3.5, 23.1], [5.3, 19.5], [7.5, 16.1], [10.1, 12.9], [13, 10], [16.2, 7.4], [19.6, 5.2], [23.2, 3.4], [27, 1.9], [31, 0.8], [35, 0.2], [38.8, 0], [84.1, 0], [84.1, 21], [39.4, 21], [37.2, 21.1], [35.4, 21.4], [33.5, 21.9], [31.8, 22.6], [30.1, 23.4], [28.5, 24.4], [27.1, 25.6], [25.7, 27], [24.5, 28.4], [23.5, 30], [22.7, 31.7], [22, 33.4], [21.5, 35.3], [21.2, 37.1], [21.1, 39], [21.2, 40.9], [21.5, 42.7], [22, 44.6], [22.7, 46.3], [23.5, 48], [24.5, 49.6], [25.7, 51], [27.1, 52.4], [28.5, 53.6], [30.1, 54.6], [31.8, 55.4], [33.5, 56.1], [35.4, 56.6], [37.2, 56.9], [39.4, 57], [84.1, 57]]
+fill = "$black"
+
+[[element]]
+type = "shape"
+rect = [19.9, 483, 84.1, 78]
+points = [[84.1, 78], [38.8, 78], [35, 77.8], [31, 77.2], [27, 76.1], [23.2, 74.6], [19.6, 72.8], [16.2, 70.6], [13, 68], [10.1, 65.1], [7.5, 61.9], [5.3, 58.5], [3.5, 54.9], [2, 51.1], [0.9, 47.1], [0.3, 43.1], [0.1, 39], [0.3, 34.9], [0.9, 30.9], [2, 26.9], [3.5, 23.1], [5.3, 19.5], [7.5, 16.1], [10.1, 12.9], [13, 10], [16.2, 7.4], [19.6, 5.2], [23.2, 3.4], [27, 1.9], [31, 0.8], [35, 0.2], [38.8, 0], [84.1, 0], [84.1, 21], [39.4, 21], [37.2, 21.1], [35.4, 21.4], [33.5, 21.9], [31.8, 22.6], [30.1, 23.4], [28.5, 24.4], [27.1, 25.6], [25.7, 27], [24.5, 28.4], [23.5, 30], [22.7, 31.7], [22, 33.4], [21.5, 35.3], [21.2, 37.1], [21.1, 39], [21.2, 40.9], [21.5, 42.7], [22, 44.6], [22.7, 46.3], [23.5, 48], [24.5, 49.6], [25.7, 51], [27.1, 52.4], [28.5, 53.6], [30.1, 54.6], [31.8, 55.4], [33.5, 56.1], [35.4, 56.6], [37.2, 56.9], [39.4, 57], [84.1, 57]]
+fill = "$black"
+
+[[element]]
+type = "shape"
+rect = [19.9, 385, 84.2, 84.1]
+points = [[42.6, 21], [39.9, 21.1], [37.7, 21.5], [35.6, 22], [33.6, 22.8], [31.6, 23.8], [29.8, 25], [28.1, 26.4], [26.5, 28], [25.1, 29.7], [23.9, 31.5], [22.9, 33.5], [22.1, 35.5], [21.6, 37.6], [21.2, 39.8], [21.1, 42], [21.2, 44.2], [21.6, 46.4], [22.1, 48.5], [22.9, 50.5], [23.9, 52.5], [25.1, 54.3], [26.5, 56], [28.1, 57.6], [29.8, 59], [31.6, 60.2], [33.6, 61.2], [35.6, 62], [37.7, 62.5], [39.9, 62.9], [42.1, 63], [44.3, 62.9], [46.5, 62.5], [48.6, 62], [50.6, 61.2], [52.6, 60.2], [54.4, 59], [56.1, 57.6], [57.7, 56], [59.1, 54.3], [60.3, 52.5], [61.3, 50.5], [62.1, 48.5], [62.6, 46.4], [63, 44.2], [63.1, 42], [63, 39.8], [62.6, 37.6], [62.1, 35.5], [61.3, 33.5], [60.3, 31.5], [59.1, 29.7], [57.3, 27.5], [73.7, 14.3], [76.1, 17.3], [78.5, 21], [80.5, 24.9], [82.1, 29], [83.2, 33.3], [83.9, 37.6], [84.1, 42], [83.9, 46.4], [83.2, 50.7], [82.1, 55], [80.5, 59.1], [78.5, 63], [76.1, 66.7], [73.3, 70.1], [70.2, 73.2], [66.8, 76], [63.1, 78.4], [59.2, 80.4], [55.1, 82], [50.8, 83.1], [46.5, 83.8], [42.1, 84], [37.7, 83.8], [33.4, 83.1], [29.1, 82], [25, 80.4], [21.1, 78.4], [17.4, 76], [14, 73.2], [10.9, 70.1], [8.1, 66.7], [5.7, 63], [3.7, 59.1], [2.1, 55], [1, 50.7], [0.3, 46.4], [0.1, 42], [0.3, 37.6], [1, 33.3], [2.1, 29], [3.7, 24.9], [5.7, 21], [8.1, 17.3], [10.9, 13.9], [14, 10.8], [17.4, 8], [21.1, 5.6], [25, 3.6], [29.1, 2], [33.4, 0.9], [37.7, 0.2], [41.6, 0]]
+fill = "$black"
+
+[[element]]
+type = "shape"
+rect = [55.5, 385, 15, 73.5]
+points = [[15, 73.5], [15, 10.5], [15, 0], [6.5, 0], [0, 10.5], [0, 73.5]]
+fill = "$black"
+
+[[element]]
+type = "shape"
+rect = [19.9, 294, 84.1, 78]
+points = [[84.1, 78], [38.8, 78], [35, 77.8], [31, 77.2], [27, 76.1], [23.2, 74.6], [19.6, 72.8], [16.2, 70.6], [13, 68], [10.1, 65.1], [7.5, 61.9], [5.3, 58.5], [3.5, 54.9], [2, 51.1], [0.9, 47.1], [0.3, 43.1], [0.1, 39], [0.3, 34.9], [0.9, 30.9], [2, 26.9], [3.5, 23.1], [5.3, 19.5], [7.5, 16.1], [10.1, 12.9], [13, 10], [16.2, 7.4], [19.6, 5.2], [23.2, 3.4], [27, 1.9], [31, 0.8], [35, 0.2], [38.8, 0], [84.1, 0], [84.1, 21], [39.4, 21], [37.2, 21.1], [35.4, 21.4], [33.5, 21.9], [31.8, 22.6], [30.1, 23.4], [28.5, 24.4], [27.1, 25.6], [25.7, 27], [24.5, 28.4], [23.5, 30], [22.7, 31.7], [22, 33.4], [21.5, 35.3], [21.2, 37.1], [21.1, 39], [21.2, 40.9], [21.5, 42.7], [22, 44.6], [22.7, 46.3], [23.5, 48], [24.5, 49.6], [25.7, 51], [27.1, 52.4], [28.5, 53.6], [30.1, 54.6], [31.8, 55.4], [33.5, 56.1], [35.4, 56.6], [37.2, 56.9], [39.4, 57], [84.1, 57]]
+fill = "$black"
+
+[[element]]
+type = "shape"
+rect = [20, 202, 84.1, 78]
+points = [[0, 57], [44.7, 57], [46.9, 56.9], [48.7, 56.6], [50.6, 56.1], [52.3, 55.4], [54, 54.6], [55.6, 53.6], [57, 52.4], [58.4, 51], [59.6, 49.6], [60.6, 48], [61.4, 46.3], [62.1, 44.6], [62.6, 42.7], [62.9, 40.9], [63, 39], [62.9, 37.1], [62.6, 35.3], [62.1, 33.4], [61.4, 31.7], [60.6, 30], [59.6, 28.4], [58.4, 27], [57, 25.6], [55.6, 24.4], [54, 23.4], [52.3, 22.6], [50.6, 21.9], [48.7, 21.4], [46.9, 21.1], [44.7, 21], [0, 21], [0, 0], [45.3, 0], [49.1, 0.2], [53.1, 0.8], [57.1, 1.9], [60.9, 3.4], [64.5, 5.2], [67.9, 7.4], [71.1, 10], [74, 12.9], [76.6, 16.1], [78.8, 19.5], [80.6, 23.1], [82.1, 26.9], [83.2, 30.9], [83.8, 34.9], [84, 39], [83.8, 43.1], [83.2, 47.1], [82.1, 51.1], [80.6, 54.9], [78.8, 58.5], [76.6, 61.9], [74, 65.1], [71.1, 68], [67.9, 70.6], [64.5, 72.8], [60.9, 74.6], [57.1, 76.1], [53.1, 77.2], [49.1, 77.8], [45.3, 78], [0, 78]]
+fill = "$black"
+
+# The clock: a circle, a triangle, a square, a half circle and a bar
+
+[[element]]
+type = "shape"
+rect = [24, 2, 160, 160]
+radius = 80
+fill = "$black"
+
+[[element]]
+type = "shape"
+rect = [32, 10, 144, 144]
+radius = 72
+fill = "$paper"
+
+[[element]]
+type = "shape"
+rect = [94, 16, 20, 18]
+points = [[0, 0], [20, 0], [10, 18]]
+fill = "$red"
+
+[[element]]
+type = "shape"
+rect = [152, 74, 16, 16]
+fill = "$blue"
+
+[[element]]
+type = "shape"
+rect = [93, 132, 22, 11]
+points = [[22, 0], [21.8, 2.3], [21, 4.5], [19.9, 6.5], [18.4, 8.2], [16.5, 9.5], [14.4, 10.5], [12.1, 10.9], [9.9, 10.9], [7.6, 10.5], [5.5, 9.5], [3.6, 8.2], [2.1, 6.5], [1, 4.5], [0.2, 2.3], [0, 0]]
+fill = "$yellow"
+
+[[element]]
+type = "shape"
+rect = [38, 79, 20, 6]
+fill = "$black"
+
+[[element]]
+type = "clock"
+rect = [42, 20, 124, 124]
+color = "$black"
+dim = "#00000000"
+
+[[element]]
+type = "shape"
+rect = [98, 76, 12, 12]
+radius = 6
+fill = "$red"
+
+# What is found
+
+[[element]]
+type = "list"
+rect = [122, 214, 404, 320]
+row = 40
+icon = 24
+size = 15
+weight = 500
+color = "$black"
+dim = "$brown"
+mark = "#c01f13"
+selected = "$blue"
+selected_color = "$white"
+hover = "$sand"
+
+# The foot
+
+[[element]]
+type = "text"
+rect = [128, 540, 200, 26]
+text = "{weekday} {day} {month}"
+size = 19
+weight = 700
+color = "$black"
+
+[[element]]
+type = "text"
+rect = [128, 566, 270, 20]
+text = "{note}"
+size = 12
+weight = 500
+color = "$brown"
+
+[[element]]
+type = "button"
+rect = [400, 548, 36, 36]
+action = "type:shut down"
+fill = "$black"
+hover = "$red"
+text = "\uE7E8"
+font = "Segoe MDL2 Assets"
+size = 15
+align = "center"
+color = "$paper"
+
+[[element]]
+type = "button"
+rect = [544, 500, 40, 40]
+action = "close"
+radius = 20
+fill = "$paper"
+hover = "$yellow"
+text = "\uE711"
+font = "Segoe MDL2 Assets"
+size = 14
+align = "center"
+color = "$black"
+
+[panel]
+size = [1280, 68]
+
+# The blocks
+
+[[panel.element]]
+type = "shape"
+rect = [34, 20, 246, 48]
+points = [[0, 0], [246, 0], [234, 48], [0, 48]]
+fill = "$black"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [268, 20, 478, 48]
+points = [[12, 0], [478, 0], [478, 48], [0, 48]]
+fill = "$paper"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [268, 20, 336, 48]
+points = [[12, 0], [336, 0], [324, 48], [0, 48]]
+fill = "$paper"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [592, 20, 154, 48]
+points = [[12, 0], [154, 0], [154, 48], [0, 48]]
+fill = "$blue"
+
+[[panel.element]]
+type = "shape"
+rect = [746, 8, 138, 60]
+fill = "$black"
+
+[[panel.element]]
+type = "shape"
+rect = [884, 20, 142, 48]
+fill = "$stone"
+
+[[panel.element]]
+type = "shape"
+rect = [1026, 14, 60, 54]
+fill = "$yellow"
+
+[[panel.element]]
+type = "shape"
+rect = [1086, 20, 160, 48]
+fill = "$red"
+
+# Start: a circle with a triangle
+
+[[panel.element]]
+type = "button"
+rect = [0, 0, 68, 68]
+action = "menu"
+radius = 34
+fill = "$red"
+hover = "#ea4a3a"
+selected = "$blue"
+
+[[panel.element]]
+type = "shape"
+rect = [16, 14, 36, 28]
+points = [[18, 0], [36, 28], [0, 28]]
+fill = "$paper"
+
+[[panel.element]]
+type = "shape"
+rect = [16, 46, 36, 6]
+fill = "$black"
+
+# Pinned programs
+
+[[panel.element]]
+type = "pinned"
+rect = [76, 25, 192, 38]
+row = 38
+gap = 3
+icon = 25
+fill = "$stone"
+hover = "$white"
+dim = "$red"
+
+# Open windows
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [284, 26, 458, 36]
+row = 190
+gap = 4
+icon = 18
+size = 12.5
+weight = 600
+color = "$black"
+dim = "$brown"
+fill = "$sand"
+hover = "$white"
+selected = "$black"
+selected_color = "$paper"
+mark = "$yellow"
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [284, 26, 306, 36]
+row = 190
+gap = 4
+icon = 18
+size = 12.5
+weight = 600
+color = "$black"
+dim = "$brown"
+fill = "$sand"
+hover = "$white"
+selected = "$black"
+selected_color = "$paper"
+mark = "$yellow"
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [600, 26, 66, 36]
+action = "media:open"
+hover = "#3768bd"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [605, 26, 60, 36]
+text = "{title}"
+size = 12.5
+weight = 600
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [668, 26, 25, 36]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+hover = "#3768bd"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [693, 26, 25, 36]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+hover = "#3768bd"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [718, 26, 25, 36]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$white"
+hover = "#3768bd"
+
+# A shape for each desktop
+
+[[panel.element]]
+type = "button"
+rect = [753, 23, 30, 30]
+action = "desktop:1"
+text = "1"
+fill = "$red"
+color = "$white"
+hover = "#ea4a3a"
+radius = 15
+size = 15
+weight = 700
+align = "center"
+selected = "$white"
+selected_color = "$black"
+
+[[panel.element]]
+type = "button"
+rect = [787, 23, 28, 30]
+action = "desktop:2"
+text = "2"
+fill = "$yellow"
+color = "$black"
+hover = "#ffd15c"
+size = 15
+weight = 700
+align = "center"
+selected = "$white"
+selected_color = "$black"
+
+[[panel.element]]
+type = "button"
+rect = [816, 23, 34, 38]
+action = "desktop:3"
+text = "3"
+fill = "#2f63bd"
+color = "$white"
+hover = "#4b7fd8"
+points = [[17, 0], [34, 30], [0, 30]]
+size = 15
+weight = 700
+align = "center"
+selected = "$white"
+selected_color = "$black"
+
+[[panel.element]]
+type = "button"
+rect = [851, 23, 30, 30]
+action = "desktop:4"
+text = "4"
+fill = "$stone"
+color = "$black"
+hover = "$sand"
+points = [[0, 30], [0, 0], [5.2, 0.5], [10.3, 1.8], [15, 4], [19.3, 7], [23, 10.7], [26, 15], [28.2, 19.7], [29.5, 24.8], [30, 30]]
+size = 15
+weight = 700
+align = "center"
+selected = "$white"
+selected_color = "$black"
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "tray"
+rect = [890, 22, 110, 44]
+row = 22
+icon = 16
+hover = "$paper"
+
+[[panel.element]]
+type = "button"
+rect = [1002, 22, 22, 44]
+action = "drawer"
+hover = "$paper"
+selected = "$paper"
+
+[[panel.element]]
+type = "shape"
+rect = [1005, 36, 16, 14]
+points = [[8, 0], [16, 14], [0, 14]]
+fill = "$black"
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [1026, 14, 60, 54]
+action = "tasks"
+hover = "#ffd15c"
+
+[[panel.element]]
+type = "meter"
+rect = [1028, 20, 56, 44]
+bars = 14
+gap = 1.5
+color = "$black"
+dim = "$red"
+
+# The keyboard and the notifications, the date and the time
+
+[[panel.element]]
+type = "button"
+rect = [1090, 22, 26, 22]
+action = "language"
+text = "{language}"
+size = 12
+weight = 700
+align = "center"
+color = "$white"
+hover = "#a81c11"
+
+[[panel.element]]
+type = "button"
+rect = [1090, 44, 26, 22]
+action = "notifications"
+text = "\uE7E7"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$white"
+hover = "#a81c11"
+
+[[panel.element]]
+type = "button"
+rect = [1118, 20, 162, 48]
+action = "calendar"
+hover = "#a81c11"
+
+[[panel.element]]
+type = "text"
+rect = [1119, 21, 90, 30]
+text = "{time}"
+size = 25
+weight = 700
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "text"
+rect = [1119, 48, 90, 16]
+text = "{date}"
+size = 12
+weight = 600
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "shape"
+rect = [1212, 0, 68, 68]
+radius = 34
+fill = "$black"
+
+[[panel.element]]
+type = "shape"
+rect = [1216, 4, 60, 60]
+radius = 30
+fill = "$yellow"
+
+[[panel.element]]
+type = "clock"
+rect = [1216, 4, 60, 60]
+color = "$black"
+dim = "$black"
+
+[[panel.element]]
+type = "shape"
+rect = [1242.5, 30.5, 7, 7]
+radius = 3.5
+fill = "$red"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$paper"
+stroke = "$black"
+stroke_width = 3
+size = 13
+color = "$black"
+hover = "$yellow"
+row = 30
+icon = 18

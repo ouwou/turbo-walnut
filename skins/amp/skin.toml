@@ -13,6 +13,7 @@ lcd = "#000000"
 green = "#00e800"
 dimgreen = "#00800a"
 gold = "#d8c274"
+well = "#74749a"
 
 [[element]]
 type = "shape"
@@ -167,3 +168,448 @@ align = "center"
 fill = ["#5c5c80", "#36364e"]
 hover = ["#b04040", "#702020"]
 bevel = ["$light", "$dark"]
+
+[panel]
+size = [0, 68]
+
+# Brushed metal, and the title bar along its top
+
+[[panel.element]]
+type = "image"
+rect = [0, 0, 0, 68]
+image = "brushed.png"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 68]
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "shape"
+rect = [3, 3, -3, 11]
+fill = ["#23233a", "#3f3f66"]
+angle = 0
+
+[[panel.element]]
+type = "shape"
+rect = [8, 6, 34, 1.5]
+fill = "$gold"
+
+[[panel.element]]
+type = "shape"
+rect = [104, 6, -8, 1.5]
+fill = "$gold"
+
+[[panel.element]]
+type = "shape"
+rect = [8, 10, 34, 1.5]
+fill = "$gold"
+
+[[panel.element]]
+type = "shape"
+rect = [104, 10, -8, 1.5]
+fill = "$gold"
+
+[[panel.element]]
+type = "text"
+rect = [42, 2, 62, 12]
+text = "WALNUT"
+size = 10
+weight = 700
+color = "#ffffff"
+align = "center"
+
+# The button that opens the menu, as if a disc came out
+
+[[panel.element]]
+type = "button"
+rect = [5, 17, 40, 47]
+action = "menu"
+fill = ["#c6c8dc", "#8e90ac"]
+hover = ["#e6e8f8", "#aeb0cc"]
+selected = ["#8e90ac", "#c6c8dc"]
+bevel = ["#f4f4ff", "#33334a"]
+bevel_width = 2
+
+[[panel.element]]
+type = "shape"
+rect = [14, 30, 22, 12]
+points = [[11, 0], [22, 12], [0, 12]]
+fill = "#1c1c2c"
+
+[[panel.element]]
+type = "shape"
+rect = [14, 46, 22, 5]
+fill = "#1c1c2c"
+
+# What is pinned
+
+[[panel.element]]
+type = "shape"
+rect = [49, 17, 208, 47]
+fill = "$well"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+type = "pinned"
+rect = [52, 20, 204, 41]
+row = 40
+gap = 2
+icon = 26
+dim = "#6dff6d"
+hover = "#9a9ac4"
+bevel = ["#8c8cb4", "#4a4a68"]
+
+# The open windows
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [261, 17, -466, 47]
+row = 190
+gap = 2
+icon = 18
+size = 12
+color = "#f2f2ff"
+dim = "#bebeda"
+fill = ["#55557a", "#40405e"]
+hover = ["#6a6a92", "#50506e"]
+selected = "#2a36d8"
+selected_color = "#ffffff"
+mark = "#b04a00"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [261, 17, -756, 47]
+row = 190
+gap = 2
+icon = 18
+size = 12
+color = "#f2f2ff"
+dim = "#bebeda"
+fill = ["#55557a", "#40405e"]
+hover = ["#6a6a92", "#50506e"]
+selected = "#2a36d8"
+selected_color = "#ffffff"
+mark = "#b04a00"
+bevel = ["$light", "$dark"]
+
+# What plays: the display, and the buttons below it
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-752, 17, 290, 27]
+action = "media:open"
+fill = "$lcd"
+hover = "#002c00"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-745, 17, 276, 26]
+text = "{title}"
+font = "Consolas"
+size = 16
+weight = 700
+color = "$green"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-752, 46, 34, 18]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "#14141f"
+fill = ["#c6c8dc", "#8e90ac"]
+hover = ["#e6e8f8", "#aeb0cc"]
+bevel = ["#f4f4ff", "#33334a"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-717, 46, 34, 18]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "#14141f"
+fill = ["#c6c8dc", "#8e90ac"]
+hover = ["#e6e8f8", "#aeb0cc"]
+bevel = ["#f4f4ff", "#33334a"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-682, 46, 34, 18]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "#14141f"
+fill = ["#c6c8dc", "#8e90ac"]
+hover = ["#e6e8f8", "#aeb0cc"]
+bevel = ["#f4f4ff", "#33334a"]
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-645, 46, 183, 18]
+fill = "$lcd"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-639, 46, 171, 17]
+text = "{artist}"
+font = "Consolas"
+size = 12
+color = "#00c410"
+
+# Workspaces
+
+[[panel.element]]
+type = "button"
+rect = [-457, 17, 22, 23]
+action = "desktop:1"
+text = "1"
+size = 11
+weight = 700
+align = "center"
+color = "#e4e4f6"
+fill = ["#5c5c80", "#36364e"]
+hover = ["#7c7ca8", "#50506e"]
+selected = "$lcd"
+selected_color = "$green"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [-434, 17, 22, 23]
+action = "desktop:2"
+text = "2"
+size = 11
+weight = 700
+align = "center"
+color = "#e4e4f6"
+fill = ["#5c5c80", "#36364e"]
+hover = ["#7c7ca8", "#50506e"]
+selected = "$lcd"
+selected_color = "$green"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [-457, 41, 22, 23]
+action = "desktop:3"
+text = "3"
+size = 11
+weight = 700
+align = "center"
+color = "#e4e4f6"
+fill = ["#5c5c80", "#36364e"]
+hover = ["#7c7ca8", "#50506e"]
+selected = "$lcd"
+selected_color = "$green"
+bevel = ["$light", "$dark"]
+
+[[panel.element]]
+type = "button"
+rect = [-434, 41, 22, 23]
+action = "desktop:4"
+text = "4"
+size = 11
+weight = 700
+align = "center"
+color = "#e4e4f6"
+fill = ["#5c5c80", "#36364e"]
+hover = ["#7c7ca8", "#50506e"]
+selected = "$lcd"
+selected_color = "$green"
+bevel = ["$light", "$dark"]
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [-407, 17, 160, 47]
+fill = "$well"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+type = "tray"
+rect = [-404, 18, 154, 45]
+row = 22
+icon = 16
+hover = "#9a9ac4"
+bevel = ["#8c8cb4", "#4a4a68"]
+
+[[panel.element]]
+type = "button"
+rect = [-245, 17, 16, 47]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 8
+align = "center"
+color = "#14141f"
+selected = ["#8e90ac", "#c6c8dc"]
+fill = ["#c6c8dc", "#8e90ac"]
+hover = ["#e6e8f8", "#aeb0cc"]
+bevel = ["#f4f4ff", "#33334a"]
+
+# Notifications and the language of the keyboard
+
+[[panel.element]]
+type = "button"
+rect = [-225, 17, 28, 23]
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "#14141f"
+fill = ["#c6c8dc", "#8e90ac"]
+hover = ["#e6e8f8", "#aeb0cc"]
+bevel = ["#f4f4ff", "#33334a"]
+
+[[panel.element]]
+type = "button"
+rect = [-225, 41, 28, 23]
+action = "language"
+text = "{language}"
+size = 10
+weight = 700
+align = "center"
+color = "#14141f"
+fill = ["#c6c8dc", "#8e90ac"]
+hover = ["#e6e8f8", "#aeb0cc"]
+bevel = ["#f4f4ff", "#33334a"]
+
+# The big display: how busy the computer is, in blocks, and the time
+
+[[panel.element]]
+type = "shape"
+rect = [-193, 17, -5, 47]
+fill = "$lcd"
+bevel = ["$dark", "$light"]
+
+[[panel.element]]
+type = "button"
+rect = [-191, 19, 82, 43]
+action = "tasks"
+hover = "#002c00"
+
+[[panel.element]]
+type = "meter"
+rect = [-188, 21, 76, 39]
+color = "$green"
+dim = "$gold"
+bars = 19
+gap = 1
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 24, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 27, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 30, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 33, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 36, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 39, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 42, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 45, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 48, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 51, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 54, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "shape"
+rect = [-188, 57, 76, 1]
+fill = "$lcd"
+
+[[panel.element]]
+type = "button"
+rect = [-107, 19, -7, 43]
+action = "calendar"
+hover = "#002c00"
+
+[[panel.element]]
+type = "text"
+rect = [-107, 18, -7, 28]
+text = "{time}"
+font = "Consolas"
+size = 27
+weight = 700
+color = "$green"
+align = "center"
+
+[[panel.element]]
+type = "text"
+rect = [-107, 45, -7, 16]
+text = "{weekday} {day} {month}"
+font = "Consolas"
+size = 12
+color = "#00c410"
+align = "center"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#0a0a12"
+bevel = ["$light", "$dark"]
+bevel_width = 2
+size = 12
+color = "#2cf02c"
+hover = "#2a36b8"
+row = 28
+icon = 18

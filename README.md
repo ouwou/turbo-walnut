@@ -4,11 +4,12 @@
 
 A start menu and taskbar for Windows that look however you want.
 
-![The taskbar in five skins](docs/panels.png)
+![The taskbar in 17 skins](docs/panels.png)
 
-![The start menu in seven skins](docs/menus.png)
+![The start menu in 17 skins](docs/menus.png)
 
-- **Skins** of any shape: a text file and some pictures. See [SKINS.md](SKINS.md).
+- **Skins** of any shape: a text file and some pictures. 17 come with it, and
+  [SKINS.md](SKINS.md) says how to make one.
 - **Stays put.** Results that come in late go below what is there. They never move or replace
   what you selected, and the same text always gives the same order.
 - **Learns** what you pick after typing something, on this computer only.

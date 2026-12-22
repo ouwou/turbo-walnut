@@ -39,7 +39,7 @@ Whatever no element covers is not part of the window, so it can have any shape.
 | all | `rect`, `fill`, `hover` (fill under the mouse), `angle` (of gradients; 90 is down), `stroke`, `stroke_width`, `radius`, `bevel = [light, dark]`, `bevel_width`, `opacity` |
 | any shape | `points = [[x, y], ...]` relative to the rect; `smooth = true` makes a blob of it |
 | pictures | `image = "file.png"`, `slice = [left, top, right, bottom]` for edges that do not stretch |
-| text | `text`, `font`, `size`, `weight` (400, 700...), `color`, `align` |
+| text | `text`, `font` ("Segoe UI Black" and "Bahnschrift Condensed" work too), `size`, `weight` (400, 700...), `color`, `align` |
 | `list` | `row` (height; from 2.5 times `size` on, there are two lines), `icon`, `selected`, `selected_color`, `dim`, `mark` |
 | `clock` | `color` of the hands, `dim` of the ticks |
 | `visualizer` | `fill`, `bars` (up to 64), `gap`, `block` (height of LED blocks), `peak` |
@@ -92,6 +92,15 @@ icon = 18
 - `popup` is also how the volume, the network, the calendar and folders look. Its `fill` should not be
   see-through, `color` has to be easy to read on it, and today is marked with the two swapped.
 - Where windows would get less than 84 wide, those of an app share a button.
+
+Tips from those who drew the skins in [skins](skins):
+
+- Pictures are sharp on every screen when they are twice as large as their `rect`. With `slice` they
+  have to be as large as it, since its numbers are pixels of the picture too.
+- Icons of programs come in every color, and those beside the clock are often white. Something of a
+  middle tone behind them keeps all of them visible.
+- `visualizer` is for the menu. In a panel, `meter` is what moves.
+- Look at the panel with and without media, and at a width of 1280.
 
 `turbo-walnut --shot-panel NAME out.png` draws it into a file, as it looks while something plays, and
 `--shot-popups` what opens over it. What is wrong with a skin is written to the command line then.

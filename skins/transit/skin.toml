@@ -1,0 +1,809 @@
+# After the map and the signs of an underground railway: what is found hangs on the red line like
+# stations, and the panel is the sign over a platform, with a line for each desktop.
+name = "Transit"
+author = "Turbo Walnut"
+size = [560, 640]
+font = "Arial"
+
+[colors]
+board = "#141416"
+white = "#ffffff"
+paper = "#f6f3ea"
+ink = "#141416"
+soft = "#5a5a5e"
+water = "#cfe3ec"
+park = "#d9e6c8"
+red = "#d6282d"
+blue = "#1450b4"
+green = "#00784a"
+yellow = "#ffcb05"
+amber = "#ffb000"
+plate = "#85858b"
+tray = "#5f6067"
+
+# The map: water, a park, and the lines, two of which leave it for a while
+
+[[element]]
+type = "shape"
+rect = [34, 120, 492, 516]
+radius = 12
+fill = "$ink"
+
+[[element]]
+type = "shape"
+rect = [37, 120, 486, 513]
+radius = 9
+fill = "$paper"
+
+[[element]]
+type = "shape"
+rect = [37, 560, 286, 73]
+points = [[0, 0], [83, 0], [133, 50], [263, 50], [286, 73], [9, 73], [3, 70], [0, 64]]
+fill = "$water"
+
+[[element]]
+type = "shape"
+rect = [462, 246, 61, 168]
+points = [[0, 20], [20, 0], [61, 0], [61, 168], [20, 168], [0, 148]]
+fill = "$park"
+
+[[element]]
+type = "shape"
+rect = [16, 120, 532, 439]
+points = [[463, 0], [463, 84.7], [463.3, 88.1], [464.1, 91.7], [465.5, 95], [467.4, 98.1], [469.6, 100.7], [518.1, 149.1], [519.5, 150.8], [520.6, 152.6], [521.3, 154.4], [521.8, 156.4], [522, 158.7], [522, 244.3], [521.8, 246.6], [521.3, 248.6], [520.6, 250.4], [519.5, 252.2], [518.1, 253.9], [469.6, 302.3], [467.4, 304.9], [465.5, 308], [464.1, 311.3], [463.3, 314.9], [463, 318.3], [463, 352.3], [462.8, 354.6], [462.3, 356.6], [461.6, 358.4], [460.5, 360.2], [459.1, 361.9], [395.9, 425.1], [394.2, 426.5], [392.4, 427.6], [390.6, 428.3], [388.6, 428.8], [386.3, 429], [0, 429], [0, 439], [386.7, 439], [390.1, 438.7], [393.7, 437.9], [397, 436.5], [400.1, 434.6], [402.7, 432.4], [466.4, 368.7], [468.6, 366.1], [470.5, 363], [471.9, 359.7], [472.7, 356.1], [473, 352.7], [473, 318.7], [473.2, 316.4], [473.7, 314.4], [474.4, 312.6], [475.5, 310.8], [476.9, 309.1], [525.4, 260.7], [527.6, 258.1], [529.5, 255], [530.9, 251.7], [531.7, 248.1], [532, 244.7], [532, 158.3], [531.7, 154.9], [530.9, 151.3], [529.5, 148], [527.6, 144.9], [525.4, 142.3], [476.9, 93.9], [475.5, 92.2], [474.4, 90.4], [473.7, 88.6], [473.2, 86.6], [473, 84.3], [473, 0]]
+fill = "$blue"
+
+[[element]]
+type = "shape"
+rect = [395, 120, 112, 492]
+points = [[102, 0], [102, 370], [101.9, 371.6], [101.5, 373], [101, 374.3], [100.3, 375.5], [99.2, 376.7], [5.4, 470.5], [3.6, 472.6], [2.1, 475.2], [0.9, 477.9], [0.2, 480.8], [0, 483.6], [0, 492], [10, 492], [10, 484], [10.1, 482.4], [10.5, 481], [11, 479.7], [11.7, 478.5], [12.8, 477.3], [106.6, 383.5], [108.4, 381.4], [109.9, 378.8], [111.1, 376.1], [111.8, 373.2], [112, 370.4], [112, 0]]
+fill = "$green"
+
+# The red line, from the sign down along the list and on to its terminus
+
+[[element]]
+type = "shape"
+rect = [61, 120, 482, 473]
+points = [[0, 0], [0, 424.7], [0.3, 428.1], [1.1, 431.7], [2.5, 435], [4.4, 438.1], [6.6, 440.7], [32.3, 466.4], [34.9, 468.6], [38, 470.5], [41.3, 471.9], [44.9, 472.7], [48.3, 473], [482, 473], [482, 463], [48.7, 463], [46.4, 462.8], [44.4, 462.3], [42.6, 461.6], [40.8, 460.5], [39.1, 459.1], [13.9, 433.9], [12.5, 432.2], [11.4, 430.4], [10.7, 428.6], [10.2, 426.6], [10, 424.3], [10, 0]]
+fill = "$red"
+
+[[element]]
+type = "text"
+rect = [530, 575, 26, 26]
+radius = 13
+fill = "$red"
+text = "1"
+size = 15
+weight = 700
+color = "$white"
+align = "center"
+
+[[element]]
+type = "text"
+rect = [4, 541, 26, 26]
+radius = 13
+fill = "$blue"
+text = "2"
+size = 15
+weight = 700
+color = "$white"
+align = "center"
+
+[[element]]
+type = "text"
+rect = [387, 601, 26, 26]
+radius = 13
+fill = "$green"
+text = "3"
+size = 15
+weight = 700
+color = "$white"
+align = "center"
+
+# Where to change
+
+[[element]]
+type = "shape"
+rect = [473, 441, 40, 22]
+radius = 11
+fill = "$ink"
+
+[[element]]
+type = "shape"
+rect = [477, 445, 32, 14]
+radius = 7
+fill = "$white"
+
+[[element]]
+type = "shape"
+rect = [473, 176, 40, 22]
+radius = 11
+fill = "$ink"
+
+[[element]]
+type = "shape"
+rect = [477, 180, 32, 14]
+radius = 7
+fill = "$white"
+
+[[element]]
+type = "shape"
+rect = [533, 312, 20, 20]
+radius = 10
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [56, 544, 20, 20]
+radius = 10
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+# A station for each row
+
+[[element]]
+type = "shape"
+rect = [55, 154, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 196, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 238, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 280, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 322, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 364, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 406, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 448, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [55, 490, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "list"
+rect = [84, 144, 376, 378]
+row = 42
+icon = 24
+size = 14
+weight = 700
+radius = 8
+color = "$ink"
+dim = "$soft"
+mark = "$red"
+selected = "$yellow"
+selected_color = "$ink"
+hover = "#14141614"
+
+# The stations at the end of the line
+
+[[element]]
+type = "button"
+rect = [112, 573, 76, 54]
+action = "type:lock"
+hover = "#ffcb0580"
+radius = 8
+
+[[element]]
+type = "text"
+rect = [112, 601, 76, 24]
+text = "Lock"
+size = 12.5
+weight = 700
+color = "$ink"
+align = "center"
+
+[[element]]
+type = "shape"
+rect = [139, 577, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "button"
+rect = [198, 573, 76, 54]
+action = "type:sleep"
+hover = "#ffcb0580"
+radius = 8
+
+[[element]]
+type = "text"
+rect = [198, 601, 76, 24]
+text = "Sleep"
+size = 12.5
+weight = 700
+color = "$ink"
+align = "center"
+
+[[element]]
+type = "shape"
+rect = [225, 577, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "button"
+rect = [284, 573, 76, 54]
+action = "type:restart"
+hover = "#ffcb0580"
+radius = 8
+
+[[element]]
+type = "text"
+rect = [284, 601, 76, 24]
+text = "Restart"
+size = 12.5
+weight = 700
+color = "$ink"
+align = "center"
+
+[[element]]
+type = "shape"
+rect = [311, 577, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+[[element]]
+type = "button"
+rect = [432, 573, 76, 54]
+action = "type:shut down"
+hover = "#ffcb0580"
+radius = 8
+
+[[element]]
+type = "text"
+rect = [432, 601, 76, 24]
+text = "Shut down"
+size = 12.5
+weight = 700
+color = "$ink"
+align = "center"
+
+[[element]]
+type = "shape"
+rect = [459, 577, 22, 22]
+radius = 11
+fill = "$white"
+stroke = "$ink"
+stroke_width = 4
+
+# A display that hangs from the ceiling with the sign: the time, and what the music does
+
+[[element]]
+type = "shape"
+rect = [330, 36, 6, 24]
+fill = "#77787b"
+
+[[element]]
+type = "shape"
+rect = [500, 36, 6, 24]
+fill = "#77787b"
+
+[[element]]
+type = "shape"
+rect = [304, 0, 228, 38]
+radius = 4
+fill = "#4a4a4e"
+
+[[element]]
+type = "shape"
+rect = [306, 2, 224, 34]
+radius = 2
+fill = "#0b0b0c"
+
+[[element]]
+type = "visualizer"
+rect = [312, 6, 120, 26]
+fill = ["#ff5a1f", "$amber"]
+bars = 24
+gap = 1
+block = 3
+angle = 270
+
+[[element]]
+type = "text"
+rect = [434, 2, 90, 34]
+text = "{time}"
+font = "Consolas"
+size = 22
+weight = 700
+color = "$amber"
+align = "right"
+
+# The sign
+
+[[element]]
+type = "shape"
+rect = [12, 54, 536, 82]
+radius = 5
+fill = "$board"
+
+[[element]]
+type = "shape"
+rect = [12, 61, 536, 3]
+fill = "$white"
+
+[[element]]
+type = "shape"
+rect = [32, 76, 36, 46]
+points = [[18, 0], [36, 18], [36, 27], [22.5, 13.5], [22.5, 46], [13.5, 46], [13.5, 13.5], [0, 27], [0, 18]]
+fill = "$white"
+
+[[element]]
+type = "search"
+rect = [84, 72, 340, 56]
+text = "Where to?"
+size = 28
+weight = 700
+color = "$white"
+dim = "#a9a9ae"
+
+[[element]]
+type = "button"
+rect = [445, 80, 40, 40]
+action = "next-skin"
+radius = 20
+fill = "$blue"
+hover = "#2f6ed8"
+font = "Segoe MDL2 Assets"
+text = "\uE790"
+size = 16
+color = "$white"
+align = "center"
+
+[[element]]
+type = "button"
+rect = [495, 80, 40, 40]
+action = "close"
+radius = 20
+fill = "$red"
+hover = "#f0484d"
+font = "Segoe MDL2 Assets"
+text = "\uE711"
+size = 16
+color = "$white"
+align = "center"
+
+[[element]]
+type = "text"
+rect = [84, 527, 330, 18]
+text = "{note}"
+size = 11.5
+weight = 700
+color = "$ink"
+align = "left"
+
+[panel]
+size = [0, 68]           # as wide as the screen
+
+# The sign: black, with a white line along its top
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 68]
+fill = "$board"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 4, 0, 2.5]
+fill = "$white"
+
+# A line for each desktop. They come in at the left, run under the windows, and end at their number
+
+[[panel.element]]
+type = "shape"
+rect = [0, 49.5, -446, 3]
+fill = "$red"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 53.5, -446, 3]
+fill = "$blue"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 57.5, -446, 3]
+fill = "$green"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 61.5, -446, 3]
+fill = "$yellow"
+
+[[panel.element]]
+type = "shape"
+rect = [-447, 26, 26.5, 26.5]
+points = [[0, 26.5], [8.6, 26.5], [9.7, 26.4], [10.8, 26.1], [11.9, 25.7], [12.9, 25.1], [13.8, 24.3], [24.3, 13.8], [25.1, 12.9], [25.7, 11.9], [26.1, 10.8], [26.4, 9.7], [26.5, 8.6], [26.5, 0], [23.5, 0], [23.5, 8.5], [23.4, 9.2], [23.3, 9.9], [23, 10.6], [22.6, 11.2], [22.1, 11.7], [11.7, 22.1], [11.2, 22.6], [10.6, 23], [9.9, 23.3], [9.2, 23.4], [8.5, 23.5], [0, 23.5]]
+fill = "$red"
+
+[[panel.element]]
+type = "shape"
+rect = [-447, 26, 55.5, 30.5]
+points = [[0, 30.5], [37.6, 30.5], [38.7, 30.4], [39.8, 30.1], [40.9, 29.7], [41.9, 29.1], [42.8, 28.3], [53.3, 17.8], [54.1, 16.9], [54.7, 15.9], [55.1, 14.8], [55.4, 13.7], [55.5, 12.6], [55.5, 0], [52.5, 0], [52.5, 12.5], [52.4, 13.2], [52.3, 13.9], [52, 14.6], [51.6, 15.2], [51.1, 15.7], [40.7, 26.1], [40.2, 26.6], [39.6, 27], [38.9, 27.3], [38.2, 27.4], [37.5, 27.5], [0, 27.5]]
+fill = "$blue"
+
+[[panel.element]]
+type = "shape"
+rect = [-447, 26, 84.5, 34.5]
+points = [[0, 34.5], [66.6, 34.5], [67.7, 34.4], [68.8, 34.1], [69.9, 33.7], [70.9, 33.1], [71.8, 32.3], [82.3, 21.8], [83.1, 20.9], [83.7, 19.9], [84.1, 18.8], [84.4, 17.7], [84.5, 16.6], [84.5, 0], [81.5, 0], [81.5, 16.5], [81.4, 17.2], [81.3, 17.9], [81, 18.6], [80.6, 19.2], [80.1, 19.7], [69.7, 30.1], [69.2, 30.6], [68.6, 31], [67.9, 31.3], [67.2, 31.4], [66.5, 31.5], [0, 31.5]]
+fill = "$green"
+
+[[panel.element]]
+type = "shape"
+rect = [-447, 26, 113.5, 38.5]
+points = [[0, 38.5], [95.6, 38.5], [96.7, 38.4], [97.8, 38.1], [98.9, 37.7], [99.9, 37.1], [100.8, 36.3], [111.3, 25.8], [112.1, 24.9], [112.7, 23.9], [113.1, 22.8], [113.4, 21.7], [113.5, 20.6], [113.5, 0], [110.5, 0], [110.5, 20.5], [110.4, 21.2], [110.3, 21.9], [110, 22.6], [109.6, 23.2], [109.1, 23.7], [98.7, 34.1], [98.2, 34.6], [97.6, 35], [96.9, 35.3], [96.2, 35.4], [95.5, 35.5], [0, 35.5]]
+fill = "$yellow"
+
+[[panel.element]]
+type = "button"
+rect = [-435, 13, 26, 26]
+action = "desktop:1"
+text = "1"
+size = 14
+weight = 700
+align = "center"
+radius = 13
+color = "$white"
+selected_color = "$ink"
+fill = "$red"
+hover = "#8a8a8f"
+selected = "$white"
+stroke = "$red"
+stroke_width = 3.5
+
+[[panel.element]]
+type = "button"
+rect = [-406, 13, 26, 26]
+action = "desktop:2"
+text = "2"
+size = 14
+weight = 700
+align = "center"
+radius = 13
+color = "$white"
+selected_color = "$ink"
+fill = "$blue"
+hover = "#8a8a8f"
+selected = "$white"
+stroke = "$blue"
+stroke_width = 3.5
+
+[[panel.element]]
+type = "button"
+rect = [-377, 13, 26, 26]
+action = "desktop:3"
+text = "3"
+size = 14
+weight = 700
+align = "center"
+radius = 13
+color = "$white"
+selected_color = "$ink"
+fill = "$green"
+hover = "#8a8a8f"
+selected = "$white"
+stroke = "$green"
+stroke_width = 3.5
+
+[[panel.element]]
+type = "button"
+rect = [-348, 13, 26, 26]
+action = "desktop:4"
+text = "4"
+size = 14
+weight = 700
+align = "center"
+radius = 13
+color = "$ink"
+selected_color = "$ink"
+fill = "$yellow"
+hover = "#8a8a8f"
+selected = "$white"
+stroke = "$yellow"
+stroke_width = 3.5
+
+# The way up
+
+[[panel.element]]
+type = "button"
+rect = [8, 11, 50, 50]
+action = "menu"
+radius = 25
+fill = "$yellow"
+hover = "#ffe06a"
+selected = "$white"
+
+[[panel.element]]
+type = "shape"
+rect = [18, 19, 30, 34]
+points = [[15, 0], [30, 15], [30, 23], [18.8, 11.8], [18.8, 34], [11.2, 34], [11.2, 11.8], [0, 23], [0, 15]]
+fill = "$ink"
+
+# Pinned programs
+
+[[panel.element]]
+type = "pinned"
+rect = [66, 9, 216, 38]
+row = 36
+gap = 4
+icon = 24
+radius = 16
+fill = "$plate"
+hover = "#a5a5aa"
+dim = "$yellow"
+
+# Open windows
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [290, 11, -446, 34]
+row = 184
+gap = 4
+icon = 18
+size = 12
+weight = 700
+radius = 4
+color = "$white"
+dim = "#c6c6cc"
+fill = "#48494f"
+hover = "#62636a"
+selected = "$yellow"
+selected_color = "$ink"
+mark = "#c8102e"
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [290, 11, -620, 34]
+row = 184
+gap = 4
+icon = 18
+size = 12
+weight = 700
+radius = 4
+color = "$white"
+dim = "#c6c6cc"
+fill = "#48494f"
+hover = "#62636a"
+selected = "$yellow"
+selected_color = "$ink"
+mark = "#c8102e"
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-616, 11, 96, 34]
+action = "media:open"
+radius = 4
+fill = "#26262a"
+hover = "#3c3d42"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-610, 11, 86, 34]
+text = "{title}"
+size = 12
+weight = 700
+color = "$amber"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-518, 11, 23, 34]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+radius = 4
+color = "$white"
+fill = "#26262a"
+hover = "#56575e"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-494, 11, 23, 34]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+radius = 4
+color = "$white"
+fill = "#26262a"
+hover = "#56575e"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-470, 11, 23, 34]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+radius = 4
+color = "$white"
+fill = "#26262a"
+hover = "#56575e"
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [-313, 11, 114, 50]
+radius = 4
+fill = "$tray"
+
+[[panel.element]]
+type = "tray"
+rect = [-311, 14, 110, 44]
+row = 22
+icon = 16
+hover = "#85868d"
+
+[[panel.element]]
+type = "button"
+rect = [-197, 11, 16, 50]
+action = "drawer"
+radius = 4
+fill = "$tray"
+hover = "#85868d"
+selected = "$yellow"
+selected_color = "$ink"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 9
+align = "center"
+color = "$white"
+
+# How busy the computer is, on a display
+
+[[panel.element]]
+type = "button"
+rect = [-176, 11, 60, 50]
+action = "tasks"
+radius = 4
+fill = "#000000"
+hover = "#26262a"
+stroke = "#4a4a4e"
+
+[[panel.element]]
+type = "meter"
+rect = [-172, 16, 52, 40]
+bars = 17
+gap = 1
+color = "$amber"
+dim = "$white"
+
+# The keyboard and the notifications
+
+[[panel.element]]
+type = "button"
+rect = [-114, 11, 28, 24]
+action = "language"
+radius = 4
+text = "{language}"
+size = 11.5
+weight = 700
+align = "center"
+color = "$white"
+hover = "#56575e"
+
+[[panel.element]]
+type = "button"
+rect = [-114, 37, 28, 24]
+action = "notifications"
+radius = 4
+text = "\uE7E7"
+font = "Segoe MDL2 Assets"
+size = 14
+align = "center"
+color = "$white"
+hover = "#56575e"
+
+# The time
+
+[[panel.element]]
+type = "button"
+rect = [-86, 11, 80, 50]
+action = "calendar"
+radius = 4
+hover = "#3c3d42"
+
+[[panel.element]]
+type = "text"
+rect = [-86, 11, 80, 30]
+text = "{time}"
+size = 26
+weight = 700
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "text"
+rect = [-86, 41, 80, 18]
+text = "{date}"
+size = 11.5
+weight = 700
+align = "center"
+color = "$white"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#242428"
+stroke = "#8a8a8f"
+radius = 4
+size = 12.5
+color = "$white"
+hover = "#5a5b62"
+row = 30
+icon = 18

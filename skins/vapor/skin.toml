@@ -1,0 +1,880 @@
+# A synthetic sunset: a striped sun that breaks out of the window, a neon grid, and a skyline made of the music.
+name = "Vapor"
+author = "Turbo Walnut"
+size = [480, 640]
+font = "Bahnschrift"
+
+[colors]
+night = "#12052b"
+text = "#f6ecff"
+dim = "#b9a4e6"
+magenta = "#ff2e97"
+violet = "#8c1eff"
+cyan = "#2de2e6"
+sun = "#ffd319"
+
+# The glow of the sun, and the sun itself, in slices with nothing in between
+
+[[element]]
+type = "image"
+rect = [36, -36, 408, 408]
+image = "glow.png"
+
+[[element]]
+type = "shape"
+rect = [102, 22, 276, 90]
+points = [[138, 0], [144.99, 0.18], [151.95, 0.71], [158.89, 1.59], [165.77, 2.82], [172.57, 4.4], [179.29, 6.32], [185.91, 8.58], [192.4, 11.17], [198.75, 14.09], [204.94, 17.32], [210.97, 20.87], [216.8, 24.71], [222.44, 28.85], [227.86, 33.26], [233.04, 37.95], [237.99, 42.89], [242.67, 48.07], [247.09, 53.48], [251.23, 59.12], [255.08, 64.95], [258.63, 70.97], [261.87, 77.16], [264.79, 83.51], [267.38, 90], [8.62, 90], [11.21, 83.51], [14.13, 77.16], [17.37, 70.97], [20.92, 64.95], [24.77, 59.12], [28.91, 53.48], [33.33, 48.07], [38.01, 42.89], [42.96, 37.95], [48.14, 33.26], [53.56, 28.85], [59.2, 24.71], [65.03, 20.87], [71.06, 17.32], [77.25, 14.09], [83.6, 11.17], [90.09, 8.58], [96.71, 6.32], [103.43, 4.4], [110.23, 2.82], [117.11, 1.59], [124.05, 0.71], [131.01, 0.18]]
+fill = ["#ffe240", "#ffbf31", "#ff9734", "#ff6854"]
+
+[[element]]
+type = "shape"
+rect = [102, 114.5, 276, 15.5]
+points = [[268.28, 0], [269.04, 2.21], [269.75, 4.43], [270.42, 6.64], [271.05, 8.86], [271.64, 11.07], [272.19, 13.29], [272.7, 15.5], [3.3, 15.5], [3.81, 13.29], [4.36, 11.07], [4.95, 8.86], [5.58, 6.64], [6.25, 4.43], [6.96, 2.21], [7.72, 0]]
+fill = ["#ff6456", "#ff5166"]
+
+[[element]]
+type = "shape"
+rect = [102, 134, 276, 14]
+points = [[273.53, 0], [273.96, 2.33], [274.34, 4.67], [274.69, 7], [274.99, 9.33], [275.25, 11.67], [275.48, 14], [0.52, 14], [0.75, 11.67], [1.01, 9.33], [1.31, 7], [1.66, 4.67], [2.04, 2.33], [2.47, 0]]
+fill = ["#ff4c6b", "#ff3d79"]
+
+[[element]]
+type = "shape"
+rect = [102, 153.5, 276, 12.5]
+points = [[275.85, 0], [275.93, 2.08], [275.98, 4.17], [276, 6.25], [275.99, 8.33], [275.94, 10.42], [275.87, 12.5], [0.13, 12.5], [0.06, 10.42], [0.01, 8.33], [0, 6.25], [0.02, 4.17], [0.07, 2.08], [0.15, 0]]
+fill = ["#ff377f", "#ff298c"]
+
+[[element]]
+type = "shape"
+rect = [102, 173, 276, 11]
+points = [[275.39, 0], [275.16, 2.2], [274.9, 4.4], [274.6, 6.6], [274.27, 8.8], [273.9, 11], [2.1, 11], [1.73, 8.8], [1.4, 6.6], [1.1, 4.4], [0.84, 2.2], [0.61, 0]]
+fill = ["#f92795", "#f025a2"]
+
+[[element]]
+type = "shape"
+rect = [102, 192.5, 276, 8.5]
+points = [[272.12, 0], [271.59, 2.12], [271.02, 4.25], [270.41, 6.38], [269.77, 8.5], [6.23, 8.5], [5.59, 6.38], [4.98, 4.25], [4.41, 2.12], [3.88, 0]]
+fill = ["#e823ad", "#e121b8"]
+
+[[element]]
+type = "shape"
+rect = [102, 210, 276, 4]
+points = [[266.62, 0], [265.83, 2], [265, 4], [11, 4], [10.17, 2], [9.38, 0]]
+fill = ["#d91fc3", "#d61ec8"]
+
+# The city is what plays: neon edges, and dark houses in them
+
+[[element]]
+type = "visualizer"
+rect = [32, 66, 416, 148]
+bars = 38
+gap = 1.4
+fill = ["$cyan", "$cyan", "$magenta"]
+peak = "$cyan"
+
+[[element]]
+type = "visualizer"
+rect = [32.9, 68, 416, 146]
+bars = 38
+gap = 3.2
+fill = ["#6a1fc4", "#3b0f86", "#1c0748"]
+
+# The ground, with a glowing edge
+
+[[element]]
+type = "shape"
+rect = [10, 214, 460, 416]
+points = [[24, 0], [436, 0], [460, 52], [460, 396], [440, 416], [20, 416], [0, 396], [0, 52]]
+stroke = "#d63cff18"
+stroke_width = 13
+
+[[element]]
+type = "shape"
+rect = [10, 214, 460, 416]
+points = [[24, 0], [436, 0], [460, 52], [460, 396], [440, 416], [20, 416], [0, 396], [0, 52]]
+stroke = "#d63cff28"
+stroke_width = 8
+
+[[element]]
+type = "shape"
+rect = [10, 214, 460, 416]
+points = [[24, 0], [436, 0], [460, 52], [460, 396], [440, 416], [20, 416], [0, 396], [0, 52]]
+stroke = "#d63cff48"
+stroke_width = 4.5
+
+[[element]]
+type = "shape"
+rect = [10, 214, 460, 416]
+points = [[24, 0], [436, 0], [460, 52], [460, 396], [440, 416], [20, 416], [0, 396], [0, 52]]
+fill = ["#ff5fb8", "$magenta", "$violet", "$cyan"]
+angle = 100
+
+[[element]]
+type = "shape"
+rect = [11.6, 215.6, 456.8, 412.8]
+points = [[23.42, 0], [433.38, 0], [456.8, 50.75], [456.8, 393.74], [437.74, 412.8], [19.06, 412.8], [0, 393.74], [0, 50.75]]
+fill = ["#5a0f6e", "#2a0a52", "$night", "#0c0322", "#0c0322"]
+
+# The grid: lines that meet at the horizon, and lines that get closer to it
+
+[[element]]
+type = "shape"
+rect = [11.39, 215.28, 193.73, 86.91]
+points = [[193.44, 0], [193.73, 0.65], [0.42, 86.91], [0, 85.97]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.37, 215.28, 196.45, 95.39]
+points = [[196.14, 0], [196.45, 0.64], [0.46, 95.39], [0, 94.43]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.34, 215.29, 199.18, 105.41]
+points = [[198.85, 0], [199.18, 0.62], [0.52, 105.41], [0, 104.43]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.31, 215.29, 201.92, 117.44]
+points = [[201.57, 0], [201.92, 0.61], [0.58, 117.44], [0, 116.44]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.27, 215.3, 204.67, 132.13]
+points = [[204.29, 0], [204.67, 0.59], [0.66, 132.13], [0, 131.11]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.22, 215.31, 207.43, 150.49]
+points = [[207.01, 0], [207.43, 0.57], [0.75, 150.49], [0, 149.46]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.16, 215.33, 210.2, 174.1]
+points = [[209.75, 0], [210.2, 0.54], [0.87, 174.1], [0, 173.05]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.08, 215.35, 213, 205.58]
+points = [[212.51, 0], [213, 0.51], [1.04, 205.58], [0, 204.5]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [10.97, 215.37, 215.82, 249.64]
+points = [[215.29, 0], [215.82, 0.46], [1.26, 249.64], [0, 248.55]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [10.81, 215.4, 218.7, 315.72]
+points = [[218.12, 0], [218.7, 0.4], [1.58, 315.72], [0, 314.63]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [21.33, 215.44, 210.9, 405.15]
+points = [[210.28, 0], [210.9, 0.32], [2.01, 405.15], [0, 404.11]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [90.92, 215.48, 144.02, 413.29]
+points = [[143.35, 0], [144.02, 0.23], [2.17, 413.29], [0, 412.54]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [164.87, 215.54, 72.78, 413.06]
+points = [[72.08, 0], [72.78, 0.12], [2.26, 413.06], [0, 412.66]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [238.85, 215.6, 2.29, 412.8]
+points = [[0.79, 0], [1.5, 0], [2.29, 412.8], [0, 412.8]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [242.35, 215.54, 72.78, 413.06]
+points = [[0, 0.12], [0.7, 0], [72.78, 412.66], [70.52, 413.06]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [245.06, 215.48, 144.02, 413.29]
+points = [[0, 0.23], [0.67, 0], [144.02, 412.54], [141.85, 413.29]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [247.77, 215.44, 210.9, 405.15]
+points = [[0, 0.32], [0.63, 0], [210.9, 404.11], [208.9, 405.15]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [250.49, 215.4, 218.7, 315.72]
+points = [[0, 0.4], [0.58, 0], [218.7, 314.63], [217.12, 315.72]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [253.21, 215.37, 215.82, 249.64]
+points = [[0, 0.46], [0.53, 0], [215.82, 248.55], [214.57, 249.64]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [255.92, 215.35, 213, 205.58]
+points = [[0, 0.51], [0.49, 0], [213, 204.5], [211.96, 205.58]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [258.64, 215.33, 210.2, 174.1]
+points = [[0, 0.54], [0.45, 0], [210.2, 173.05], [209.33, 174.1]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [261.35, 215.31, 207.43, 150.49]
+points = [[0, 0.57], [0.41, 0], [207.43, 149.46], [206.67, 150.49]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [264.06, 215.3, 204.67, 132.13]
+points = [[0, 0.59], [0.38, 0], [204.67, 131.11], [204.01, 132.13]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [266.77, 215.29, 201.92, 117.44]
+points = [[0, 0.61], [0.35, 0], [201.92, 116.44], [201.34, 117.44]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [269.48, 215.29, 199.18, 105.41]
+points = [[0, 0.62], [0.33, 0], [199.18, 104.43], [198.67, 105.41]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [272.18, 215.28, 196.45, 95.39]
+points = [[0, 0.64], [0.31, 0], [196.45, 94.43], [195.99, 95.39]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [274.89, 215.28, 193.73, 86.91]
+points = [[0, 0.65], [0.29, 0], [193.73, 85.97], [193.3, 86.91]]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [33.92, 218, 412.17, 0.71]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [31.61, 223, 416.78, 0.73]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [28.38, 230, 423.24, 0.75]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [23.76, 240, 432.48, 0.79]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [17.3, 254, 445.4, 0.83]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.6, 273, 456.8, 0.9]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.6, 299, 456.8, 0.98]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.6, 335, 456.8, 1.1]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.6, 384, 456.8, 1.27]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.6, 451, 456.8, 1.49]
+fill = "#ff4fc3b0"
+
+[[element]]
+type = "shape"
+rect = [11.6, 542, 456.8, 1.79]
+fill = "#ff4fc3b0"
+
+# The horizon
+
+[[element]]
+type = "shape"
+rect = [34, 207, 412, 14]
+fill = ["#ff7ad500", "#ff7ad590", "#ff7ad500"]
+
+[[element]]
+type = "shape"
+rect = [34, 213, 412, 2]
+fill = ["#ffd0ec", "#ffffff", "#ffd0ec"]
+angle = 0
+
+# Search
+
+[[element]]
+type = "shape"
+rect = [29, 257, 422, 48]
+radius = 11
+stroke = "#2de2e614"
+stroke_width = 6
+
+[[element]]
+type = "shape"
+rect = [31, 259, 418, 44]
+radius = 9
+stroke = "#2de2e622"
+stroke_width = 4
+
+[[element]]
+type = "shape"
+rect = [32.5, 260.5, 415, 41]
+radius = 7.5
+stroke = "#2de2e640"
+stroke_width = 2.5
+
+[[element]]
+type = "shape"
+rect = [34, 262, 412, 38]
+radius = 6
+fill = "#0d0326f0"
+stroke = "$cyan"
+stroke_width = 1.5
+
+[[element]]
+type = "text"
+rect = [42, 262, 28, 38]
+text = "\uE721"
+font = "Segoe MDL2 Assets"
+size = 15
+color = "$cyan"
+align = "center"
+
+[[element]]
+type = "search"
+rect = [76, 263, 358, 36]
+text = "Where to tonight?"
+size = 17
+color = "$text"
+dim = "$dim"
+
+# Results
+
+[[element]]
+type = "shape"
+rect = [34, 310, 412, 272]
+radius = 6
+fill = "#0d0326d8"
+stroke = "#ff2e9780"
+
+[[element]]
+type = "list"
+rect = [38, 314, 404, 264]
+row = 33
+icon = 22
+size = 14
+radius = 4
+color = "$text"
+dim = "$dim"
+mark = "$cyan"
+selected = ["#d0107a", "#7a1fe0"]
+selected_color = "#ffffff"
+angle = 0
+hover = "#8c1eff50"
+
+# Below
+
+[[element]]
+type = "shape"
+rect = [34, 590, 412, 28]
+radius = 6
+fill = "#0d0326d8"
+stroke = "#8c1eff80"
+
+[[element]]
+type = "text"
+rect = [46, 590, 150, 28]
+text = "{time}  /  {date}"
+size = 13
+color = "$text"
+
+[[element]]
+type = "text"
+rect = [190, 590, 164, 28]
+text = "{note}"
+size = 11
+color = "$cyan"
+align = "right"
+
+[[element]]
+type = "button"
+rect = [362, 591, 26, 26]
+radius = 4
+action = "type:lock"
+font = "Segoe MDL2 Assets"
+text = "\uE72E"
+size = 13
+color = "$text"
+align = "center"
+hover = "#8c1eff90"
+
+[[element]]
+type = "button"
+rect = [388, 591, 26, 26]
+radius = 4
+action = "type:restart"
+font = "Segoe MDL2 Assets"
+text = "\uE72C"
+size = 13
+color = "$text"
+align = "center"
+hover = "#8c1eff90"
+
+[[element]]
+type = "button"
+rect = [414, 591, 26, 26]
+radius = 4
+action = "type:shut down"
+font = "Segoe MDL2 Assets"
+text = "\uE7E8"
+size = 13
+color = "$text"
+align = "center"
+hover = "#ff2e97a0"
+
+[[element]]
+type = "button"
+rect = [52, 227, 26, 26]
+radius = 13
+action = "next-skin"
+font = "Segoe MDL2 Assets"
+text = "\uE790"
+size = 14
+color = "#ffffff"
+align = "center"
+fill = "#1b0640e8"
+stroke = "$magenta"
+stroke_width = 1.2
+hover = "#c0107a"
+
+[[element]]
+type = "button"
+rect = [402, 227, 26, 26]
+radius = 13
+action = "close"
+font = "Segoe MDL2 Assets"
+text = "\uE711"
+size = 11
+color = "#ffffff"
+align = "center"
+fill = "#1b0640e8"
+stroke = "$magenta"
+stroke_width = 1.2
+hover = "#c0107a"
+
+[panel]
+size = [0, 60]           # as wide as the screen
+
+# Dusk over a neon ground
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 42]
+fill = ["#12052b", "#230a4e", "#4c1175", "#a01e86"]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 42, 0, 18]
+fill = ["#3a0c5c", "#12052b"]
+
+[[panel.element]]
+type = "image"
+rect = [0, 42, 0, 18]
+image = "ground.png"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 37, 0, 10]
+fill = ["#ff7ad500", "#ff7ad580", "#ff7ad500"]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 41.5, 0, 1]
+fill = "#ffd0ec"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 1.5]
+fill = ["$magenta", "$violet", "$cyan", "$violet", "$magenta"]
+angle = 0
+
+# Start: the sun, in slices
+
+[[panel.element]]
+type = "button"
+rect = [4, 3, 76, 55]
+action = "menu"
+radius = 4
+hover = "#ff2e9750"
+selected = "#2de2e640"
+
+[[panel.element]]
+type = "image"
+rect = [6, 2, 72, 56]
+image = "glow.png"
+opacity = 0.8
+
+[[panel.element]]
+type = "shape"
+rect = [13, 7, 58, 18]
+points = [[29, 0], [30.43, 0.04], [31.85, 0.14], [33.27, 0.32], [34.67, 0.56], [36.07, 0.87], [37.44, 1.26], [38.8, 1.71], [40.13, 2.22], [41.43, 2.8], [42.71, 3.45], [43.95, 4.15], [45.16, 4.92], [46.32, 5.74], [47.45, 6.62], [48.52, 7.56], [49.56, 8.54], [50.54, 9.58], [51.47, 10.66], [52.34, 11.79], [53.16, 12.96], [53.92, 14.17], [54.62, 15.42], [55.26, 16.69], [55.83, 18], [2.17, 18], [2.74, 16.69], [3.38, 15.42], [4.08, 14.17], [4.84, 12.96], [5.66, 11.79], [6.53, 10.66], [7.46, 9.58], [8.44, 8.54], [9.48, 7.56], [10.55, 6.62], [11.68, 5.74], [12.84, 4.92], [14.05, 4.15], [15.29, 3.45], [16.57, 2.8], [17.87, 2.22], [19.2, 1.71], [20.56, 1.26], [21.93, 0.87], [23.33, 0.56], [24.73, 0.32], [26.15, 0.14], [27.57, 0.04]]
+fill = ["#ffe240", "#ff5b5d"]
+
+[[panel.element]]
+type = "shape"
+rect = [13, 26.3, 58, 3.7]
+points = [[56.33, 0], [56.92, 1.85], [57.37, 3.7], [0.63, 3.7], [1.08, 1.85], [1.67, 0]]
+fill = ["#ff5364", "#ff3d79"]
+
+[[panel.element]]
+type = "shape"
+rect = [13, 31.8, 58, 3.2]
+points = [[57.69, 0], [57.88, 1.6], [57.98, 3.2], [0.02, 3.2], [0.12, 1.6], [0.31, 0]]
+fill = ["#ff3284", "#f72798"]
+
+[[panel.element]]
+type = "shape"
+rect = [13, 37.4, 58, 4.6]
+points = [[57.97, 0], [57.76, 2.3], [57.37, 4.6], [0.63, 4.6], [0.24, 2.3], [0.03, 0]]
+fill = ["#ec24a8", "#d61ec8"]
+
+[[panel.element]]
+type = "shape"
+rect = [10, 41.5, 64, 1.5]
+fill = ["#ffffff00", "#ffffff", "#ffffff00"]
+angle = 0
+
+# Pinned
+
+[[panel.element]]
+type = "pinned"
+rect = [86, 5, 240, 50]
+row = 44
+gap = 3
+icon = 28
+dim = "$cyan"
+fill = ["#5b35a8e8", "#8a4cc4e8"]
+hover = ["#8455dc", "#b469e6"]
+bevel = ["#d79affc0", "#d79aff50"]
+
+# Open windows
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [332, 5, -406, 50]
+row = 188
+gap = 4
+icon = 18
+size = 13
+color = "$text"
+dim = "$dim"
+fill = "#2f1866e0"
+hover = "#5426a8f0"
+selected = ["#c40f74", "#6d1bd0"]
+selected_color = "#ffffff"
+mark = "#007f92"
+angle = 0
+bevel = ["#ff2e97c0", "#8c1effc0"]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [332, 5, -604, 50]
+row = 188
+gap = 4
+icon = 18
+size = 13
+color = "$text"
+dim = "$dim"
+fill = "#2f1866e0"
+hover = "#5426a8f0"
+selected = ["#c40f74", "#6d1bd0"]
+selected_color = "#ffffff"
+mark = "#007f92"
+angle = 0
+bevel = ["#ff2e97c0", "#8c1effc0"]
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-596, 5, 188, 50]
+fill = "#0d0326c4"
+stroke = "#2de2e690"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-595, 6, 108, 48]
+action = "media:open"
+hover = "#2de2e630"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-587, 10, 98, 21]
+text = "{title}"
+size = 13
+color = "$text"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-587, 30, 98, 18]
+text = "{artist}"
+size = 11
+color = "$cyan"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-487, 6, 26, 48]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+hover = "#2de2e640"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-461, 6, 26, 48]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+hover = "#2de2e640"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-435, 6, 26, 48]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+hover = "#2de2e640"
+
+# Desktops
+
+[[panel.element]]
+type = "button"
+rect = [-398, 5, 24, 24]
+action = "desktop:1"
+text = "1"
+size = 12
+align = "center"
+color = "$dim"
+selected_color = "#12052b"
+fill = "#0d0326c4"
+hover = "#6d28c8e0"
+selected = "$cyan"
+stroke = "#2de2e670"
+
+[[panel.element]]
+type = "button"
+rect = [-372, 5, 24, 24]
+action = "desktop:2"
+text = "2"
+size = 12
+align = "center"
+color = "$dim"
+selected_color = "#12052b"
+fill = "#0d0326c4"
+hover = "#6d28c8e0"
+selected = "$cyan"
+stroke = "#2de2e670"
+
+[[panel.element]]
+type = "button"
+rect = [-398, 31, 24, 24]
+action = "desktop:3"
+text = "3"
+size = 12
+align = "center"
+color = "$dim"
+selected_color = "#12052b"
+fill = "#0d0326c4"
+hover = "#6d28c8e0"
+selected = "$cyan"
+stroke = "#2de2e670"
+
+[[panel.element]]
+type = "button"
+rect = [-372, 31, 24, 24]
+action = "desktop:4"
+text = "4"
+size = 12
+align = "center"
+color = "$dim"
+selected_color = "#12052b"
+fill = "#0d0326c4"
+hover = "#6d28c8e0"
+selected = "$cyan"
+stroke = "#2de2e670"
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [-340, 5, 138, 50]
+fill = ["#5b35a8e8", "#8a4cc4e8"]
+stroke = "#d79aff90"
+
+[[panel.element]]
+type = "tray"
+rect = [-336, 8, 110, 44]
+row = 22
+icon = 16
+hover = "#ffffff30"
+
+[[panel.element]]
+type = "button"
+rect = [-222, 6, 19, 48]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 9
+align = "center"
+color = "$text"
+hover = "#ffffff28"
+selected = "#2de2e640"
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [-198, 5, 66, 50]
+action = "tasks"
+fill = "#0d0326c4"
+hover = "#3d1580e8"
+stroke = "#c04dff70"
+
+[[panel.element]]
+type = "meter"
+rect = [-195, 8, 60, 44]
+color = "$magenta"
+dim = "$cyan"
+bars = 29
+gap = 0.8
+
+# Keyboard, notifications and the time
+
+[[panel.element]]
+type = "button"
+rect = [-128, 5, 26, 24]
+action = "language"
+text = "{language}"
+size = 11
+align = "center"
+color = "$text"
+fill = "#0d0326c4"
+hover = "#6d28c8e0"
+stroke = "#c04dff70"
+
+[[panel.element]]
+type = "button"
+rect = [-128, 31, 26, 24]
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+fill = "#0d0326c4"
+hover = "#6d28c8e0"
+stroke = "#c04dff70"
+
+[[panel.element]]
+type = "button"
+rect = [-98, 5, 92, 50]
+action = "calendar"
+fill = "#0d0326c4"
+hover = "#3d1580e8"
+stroke = "#2de2e690"
+
+[[panel.element]]
+type = "text"
+rect = [-98, 7, 92, 28]
+text = "{time}"
+size = 22
+align = "center"
+color = "$sun"
+
+[[panel.element]]
+type = "text"
+rect = [-98, 33, 92, 18]
+text = "{weekday} {day} {month}"
+size = 11.5
+align = "center"
+color = "$text"
+
+# Tips, previews and the drawer
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#1f0846"
+stroke = "$magenta"
+stroke_width = 1.5
+radius = 4
+size = 13
+color = "$text"
+hover = "#5b1aa8"
+row = 30
+icon = 18

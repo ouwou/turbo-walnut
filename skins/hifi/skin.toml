@@ -1,0 +1,811 @@
+# A stereo receiver of the seventies in a case of oiled walnut: brushed champagne, brass knobs and a lit dial.
+name = "Hi-Fi"
+author = "Turbo Walnut"
+size = [480, 628]
+font = "Franklin Gothic"
+
+[colors]
+ink = "#2a1405"
+print = "#3d2c1a"
+glass = "#1a0e07"
+cream = "#ffe6b4"
+amber = "#ffb648"
+lamp = "#ff5a26"
+bronze = "#80603c"
+
+# On two feet
+
+[[element]]
+type = "shape"
+rect = [54, 612, 80, 12]
+fill = ["#4d3814", "#dcb870", "#7d5c26", "#3a290d"]
+angle = 0
+
+[[element]]
+type = "shape"
+rect = [57, 624, 74, 4]
+fill = "#0f0a06"
+radius = 2
+
+[[element]]
+type = "shape"
+rect = [346, 612, 80, 12]
+fill = ["#4d3814", "#dcb870", "#7d5c26", "#3a290d"]
+angle = 0
+
+[[element]]
+type = "shape"
+rect = [349, 624, 74, 4]
+fill = "#0f0a06"
+radius = 2
+
+# The front, and the case around it
+
+[[element]]
+type = "shape"
+rect = [30, 24, 420, 566]
+fill = ["#e3d6b9", "#d2c3a2", "#c3b28f"]
+angle = 80
+
+[[element]]
+type = "image"
+rect = [30, 24, 420, 283]
+image = "brushed.png"
+
+[[element]]
+type = "image"
+rect = [30, 307, 420, 283]
+image = "brushed.png"
+
+[[element]]
+type = "shape"
+rect = [32, 26, 416, 7]
+fill = ["#1a0c0466", "#1a0c0400"]
+
+[[element]]
+type = "shape"
+rect = [32, 26, 5, 562]
+fill = ["#1a0c0444", "#1a0c0400"]
+angle = 0
+
+[[element]]
+type = "image"
+rect = [0, 0, 480, 618]
+image = "case.png"
+
+# Its name, what there is to say, and the lamp
+
+[[element]]
+type = "text"
+rect = [45, 31, 160, 17]
+text = "TURBO WALNUT"
+size = 13.5
+color = "$print"
+
+[[element]]
+type = "text"
+rect = [180, 31, 192, 17]
+text = "{note}"
+size = 11
+color = "#7c1f06"
+align = "right"
+
+[[element]]
+type = "text"
+rect = [376, 31, 44, 17]
+text = "STEREO"
+size = 9.5
+color = "$print"
+align = "right"
+
+[[element]]
+type = "shape"
+rect = [425, 35, 9, 9]
+radius = 4.5
+fill = ["#ffb08a", "$lamp", "#a82408"]
+stroke = "#4a1a08"
+
+# The dial: what is typed is between FM and AM
+
+[[element]]
+type = "shape"
+rect = [44, 52, 392, 94]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[element]]
+type = "image"
+rect = [48, 56, 384, 86]
+image = "dial.png"
+
+[[element]]
+type = "image"
+rect = [48, 56, 384, 86]
+image = "scale.png"
+
+[[element]]
+type = "shape"
+rect = [350, 72, 10, 54]
+fill = ["#ff3a1000", "#ff3a1055", "#ff3a1000"]
+angle = 0
+
+[[element]]
+type = "shape"
+rect = [354, 72, 2, 54]
+fill = "#d3240a"
+
+[[element]]
+type = "search"
+rect = [92, 84, 298, 31]
+text = "tune in: an app, a file, 12 * 7"
+size = 19
+color = "$ink"
+dim = "#7d430f"
+
+# The stations, with a strip of light behind the icons
+
+[[element]]
+type = "shape"
+rect = [44, 156, 392, 314]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[element]]
+type = "shape"
+rect = [46, 158, 388, 310]
+fill = ["#3a2110", "#1e1108", "#1a0e07", "#2b180b"]
+
+[[element]]
+type = "shape"
+rect = [50, 158, 29, 310]
+fill = ["#b98545", "#a06d34", "#94622d", "#aa763a"]
+
+[[element]]
+type = "shape"
+rect = [79, 158, 1, 310]
+fill = "$amber"
+opacity = 0.6
+
+[[element]]
+type = "list"
+rect = [48, 160, 384, 306]
+row = 34
+icon = 22
+size = 14
+radius = 3
+color = "$cream"
+dim = "#d9a968"
+mark = "#ff9440"
+selected = ["#ffe3a4", "#ffc566", "#eda848"]
+angle = 90
+selected_color = "$ink"
+hover = "#ffb64826"
+
+[[element]]
+type = "shape"
+rect = [46, 158, 388, 160]
+points = [[250, 0], [388, 0], [388, 70], [190, 160], [120, 160]]
+fill = ["#ffffff12", "#ffffff02"]
+
+# A small knob shows all skins, the large one goes to the next
+
+[[element]]
+type = "image"
+rect = [53, 473, 56, 56]
+image = "small.png"
+
+[[element]]
+type = "button"
+rect = [59, 479, 44, 44]
+action = "type:skin"
+radius = 22
+hover = "#ffffff30"
+
+[[element]]
+type = "text"
+rect = [41, 531, 80, 12]
+text = "SKINS"
+size = 9.5
+color = "$print"
+align = "center"
+
+[[element]]
+type = "image"
+rect = [334, 474, 108, 108]
+image = "tuning.png"
+
+[[element]]
+type = "button"
+rect = [342, 482, 92, 92]
+action = "next-skin"
+radius = 46
+hover = "#ffffff26"
+
+# Level
+
+[[element]]
+type = "shape"
+rect = [128, 480, 200, 56]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[element]]
+type = "shape"
+rect = [130, 482, 196, 52]
+fill = ["#2c190c", "#170c06"]
+
+[[element]]
+type = "visualizer"
+rect = [136, 486, 184, 34]
+fill = ["$lamp", "$amber", "#ffcb68", "#ffdc96"]
+bars = 23
+gap = 2
+block = 4
+peak = "#fff0cc"
+
+[[element]]
+type = "text"
+rect = [136, 521, 36, 11]
+text = "-20"
+size = 8.5
+color = "#ffc56a"
+align = "left"
+
+[[element]]
+type = "text"
+rect = [174, 521, 36, 11]
+text = "-10"
+size = 8.5
+color = "#ffc56a"
+align = "left"
+
+[[element]]
+type = "text"
+rect = [212, 521, 36, 11]
+text = "-5"
+size = 8.5
+color = "#ffc56a"
+align = "left"
+
+[[element]]
+type = "text"
+rect = [250, 521, 36, 11]
+text = "0"
+size = 8.5
+color = "#ff8a58"
+align = "left"
+
+[[element]]
+type = "text"
+rect = [286, 521, 36, 11]
+text = "+3 dB"
+size = 8.5
+color = "#ff8a58"
+align = "right"
+
+# Keys
+
+[[element]]
+type = "button"
+rect = [59, 548, 44, 17]
+action = "close"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[element]]
+type = "text"
+rect = [53, 567, 56, 12]
+text = "POWER"
+size = 9.5
+color = "$print"
+align = "center"
+
+[[element]]
+type = "shape"
+rect = [64, 555, 34, 3]
+radius = 1.5
+fill = "$lamp"
+
+[[element]]
+type = "button"
+rect = [128, 548, 44, 17]
+action = "type:lock"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[element]]
+type = "text"
+rect = [122, 567, 56, 12]
+text = "LOCK"
+size = 9.5
+color = "$print"
+align = "center"
+
+[[element]]
+type = "button"
+rect = [180, 548, 44, 17]
+action = "type:sleep"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[element]]
+type = "text"
+rect = [174, 567, 56, 12]
+text = "SLEEP"
+size = 9.5
+color = "$print"
+align = "center"
+
+[[element]]
+type = "button"
+rect = [232, 548, 44, 17]
+action = "type:restart"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[element]]
+type = "text"
+rect = [226, 567, 56, 12]
+text = "RESTART"
+size = 9.5
+color = "$print"
+align = "center"
+
+[[element]]
+type = "button"
+rect = [284, 548, 44, 17]
+action = "type:shut down"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[element]]
+type = "text"
+rect = [278, 567, 56, 12]
+text = "OFF"
+size = 9.5
+color = "$print"
+align = "center"
+
+[panel]
+size = [1280, 84]
+
+# The front and the case
+
+[[panel.element]]
+type = "shape"
+rect = [32, 5, 1216, 79]
+fill = ["#e3d6b9", "#d2c3a2", "#c3b28f"]
+
+[[panel.element]]
+type = "image"
+rect = [32, 5, 304, 79]
+image = "brushed.png"
+
+[[panel.element]]
+type = "image"
+rect = [336, 5, 304, 79]
+image = "brushed.png"
+
+[[panel.element]]
+type = "image"
+rect = [640, 5, 304, 79]
+image = "brushed.png"
+
+[[panel.element]]
+type = "image"
+rect = [944, 5, 304, 79]
+image = "brushed.png"
+
+[[panel.element]]
+type = "shape"
+rect = [32, 82, 1216, 2]
+fill = "#5d4a2e"
+
+[[panel.element]]
+type = "image"
+rect = [30, 0, 1220, 7]
+image = "rail.png"
+
+[[panel.element]]
+type = "shape"
+rect = [34, 7, 1212, 4]
+fill = ["#1a0c0477", "#1a0c0400"]
+
+[[panel.element]]
+type = "image"
+rect = [0, 0, 34, 84]
+image = "end-left.png"
+
+[[panel.element]]
+type = "image"
+rect = [1246, 0, 34, 84]
+image = "end-right.png"
+
+# Start is the knob on the left
+
+[[panel.element]]
+type = "image"
+rect = [36, 10, 72, 72]
+image = "knob.png"
+
+[[panel.element]]
+type = "button"
+rect = [42, 16, 60, 60]
+action = "menu"
+radius = 30
+hover = "#ffffff2c"
+selected = "#ff7a2040"
+
+# Open windows are on the dial
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [112, 13, 820, 32]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[panel.element]]
+when = "no media"
+type = "image"
+rect = [114, 15, 816, 28]
+image = "strip.png"
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [117, 17, 813, 24]
+row = 190
+gap = 3
+icon = 18
+size = 12.5
+color = "$ink"
+dim = "#5c2f0c"
+fill = "#7a3a0a2e"
+hover = "#fff4d699"
+selected = "#fff3d2"
+mark = "#ff8450"
+bevel = ["#fff0c4aa", "#6a340a88"]
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [112, 13, 570, 32]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[panel.element]]
+when = "media"
+type = "image"
+rect = [114, 15, 566, 28]
+image = "strip.png"
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [117, 17, 563, 24]
+row = 190
+gap = 3
+icon = 18
+size = 12.5
+color = "$ink"
+dim = "#5c2f0c"
+fill = "#7a3a0a2e"
+hover = "#fff4d699"
+selected = "#fff3d2"
+mark = "#ff8450"
+bevel = ["#fff0c4aa", "#6a340a88"]
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [688, 13, 244, 32]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [690, 15, 152, 28]
+action = "media:open"
+fill = ["#3a2110", "#1c1008"]
+hover = ["#5a3519", "#2e1a0c"]
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [698, 15, 138, 16]
+text = "{title}"
+size = 12
+color = "$cream"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [698, 29, 138, 12]
+text = "{artist}"
+size = 10
+color = "#e0a95c"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [843, 15, 28, 28]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [872, 15, 28, 28]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [901, 15, 28, 28]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+# Pinned programs, as keys
+
+[[panel.element]]
+type = "pinned"
+rect = [112, 49, 264, 30]
+row = 44
+gap = 3
+icon = 24
+dim = "$amber"
+fill = ["#94754d", "#76562f"]
+hover = ["#c39c66", "#94703f"]
+bevel = ["#d9bd8c", "#3f2b13"]
+
+# Desktops
+
+[[panel.element]]
+type = "button"
+rect = [384, 49, 32, 30]
+action = "desktop:1"
+text = "1"
+size = 14
+align = "center"
+color = "$ink"
+selected_color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+selected = ["#ffe9b4", "$amber", "#f08a2c"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[panel.element]]
+type = "button"
+rect = [418, 49, 32, 30]
+action = "desktop:2"
+text = "2"
+size = 14
+align = "center"
+color = "$ink"
+selected_color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+selected = ["#ffe9b4", "$amber", "#f08a2c"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[panel.element]]
+type = "button"
+rect = [452, 49, 32, 30]
+action = "desktop:3"
+text = "3"
+size = 14
+align = "center"
+color = "$ink"
+selected_color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+selected = ["#ffe9b4", "$amber", "#f08a2c"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[panel.element]]
+type = "button"
+rect = [486, 49, 32, 30]
+action = "desktop:4"
+text = "4"
+size = 14
+align = "center"
+color = "$ink"
+selected_color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+selected = ["#ffe9b4", "$amber", "#f08a2c"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [526, 49, 272, 30]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[panel.element]]
+type = "shape"
+rect = [528, 51, 268, 26]
+fill = ["#94754d", "#76562f"]
+
+[[panel.element]]
+type = "tray"
+rect = [530, 53, 264, 22]
+row = 22
+icon = 16
+hover = "#ffe0a066"
+
+[[panel.element]]
+type = "button"
+rect = [800, 49, 22, 30]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 9
+selected = "$amber"
+align = "center"
+color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[panel.element]]
+type = "button"
+rect = [828, 49, 50, 30]
+action = "language"
+text = "{language}"
+size = 12.5
+align = "center"
+color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+[[panel.element]]
+type = "button"
+rect = [882, 49, 50, 30]
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 14
+align = "center"
+color = "$ink"
+fill = ["#f1e7cf", "#c4b492", "#a99871"]
+hover = ["#fffaf0", "#dccdab", "#beac84"]
+bevel = ["#fffdf4", "#6d5b3e"]
+
+# How busy the computer is, on a lit meter
+
+[[panel.element]]
+type = "shape"
+rect = [940, 13, 100, 66]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[panel.element]]
+type = "image"
+rect = [942, 15, 96, 62]
+image = "dial.png"
+
+[[panel.element]]
+type = "button"
+rect = [942, 15, 96, 62]
+action = "tasks"
+hover = "#fff6dc66"
+
+[[panel.element]]
+type = "meter"
+rect = [948, 20, 84, 36]
+bars = 28
+gap = 1
+color = "#5a2a08"
+dim = "#d3240a"
+
+[[panel.element]]
+type = "shape"
+rect = [948, 57, 84, 1]
+fill = "#5a2a08"
+
+[[panel.element]]
+type = "text"
+rect = [948, 60, 42, 14]
+text = "CPU {cpu}"
+size = 10
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [990, 60, 42, 14]
+text = "MEM {memory}"
+size = 10
+color = "$ink"
+align = "right"
+
+# The time
+
+[[panel.element]]
+type = "shape"
+rect = [1048, 13, 114, 66]
+fill = "$glass"
+bevel = ["#5d4c33", "#fff6e0"]
+
+[[panel.element]]
+type = "button"
+rect = [1050, 15, 110, 62]
+action = "calendar"
+fill = ["#3a2110", "#1e1108", "#170c06"]
+hover = ["#573317", "#301b0c", "#26150a"]
+
+[[panel.element]]
+type = "text"
+rect = [1050, 17, 110, 36]
+text = "{time}"
+size = 32
+align = "center"
+color = "$amber"
+
+[[panel.element]]
+type = "text"
+rect = [1050, 53, 110, 18]
+text = "{weekday} {day} {month}"
+size = 12.5
+align = "center"
+color = "$cream"
+
+# Volume is the knob on the right
+
+[[panel.element]]
+type = "image"
+rect = [1168, 10, 72, 72]
+image = "volume.png"
+
+[[panel.element]]
+type = "button"
+rect = [1174, 16, 60, 60]
+action = "volume"
+radius = 30
+hover = "#ffffff2c"
+
+# Tips, previews and the drawer
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#442817"
+bevel = ["#c79a55", "#7d5a28"]
+size = 12.5
+color = "$cream"
+hover = "#7d5630"
+row = 28
+icon = 18

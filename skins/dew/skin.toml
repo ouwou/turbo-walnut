@@ -1,0 +1,721 @@
+# Glossy glass of the late 2000s: aqua and lime, leaves and water, bubbles for buttons.
+name = "Dew"
+author = "Turbo Walnut"
+size = [500, 612]
+font = "Segoe UI"
+
+[colors]
+ink = "#06304a"
+aqua = "#0a82b0"
+soft = "#33667c"
+lime = "#c8ff5a"
+white = "#ffffff"
+
+# A sheet of glass with water in it
+
+[[element]]
+type = "shape"
+rect = [14, 46, 440, 560]
+radius = 34
+fill = ["#f4fffff4", "#c2f2fbf0", "#7ed9f0f0", "#35b4daf4", "#0b86b3f8"]
+
+[[element]]
+type = "shape"
+rect = [21, 51, 426, 90]
+radius = 28
+fill = ["#ffffffe8", "#ffffff70", "#ffffff00"]
+
+[[element]]
+type = "image"
+rect = [14, 486, 440, 120]
+image = "water.png"
+
+[[element]]
+type = "shape"
+rect = [14, 46, 440, 560]
+radius = 34
+stroke = "#0a6f98"
+
+[[element]]
+type = "shape"
+rect = [15.2, 47.2, 437.6, 557.6]
+radius = 33
+stroke = "#ffffffc0"
+stroke_width = 1.4
+
+# The date, what plays, and a clock that is bigger than its place
+
+[[element]]
+type = "text"
+rect = [36, 56, 170, 36]
+text = "{day} {month}"
+font = "Segoe UI Light"
+size = 31
+color = "$ink"
+
+[[element]]
+type = "text"
+rect = [38, 88, 170, 18]
+text = "{weekday}, {time}"
+size = 13
+color = "$ink"
+
+[[element]]
+type = "visualizer"
+rect = [196, 58, 150, 48]
+bars = 25
+gap = 2
+radius = 2
+fill = ["#b9f03c", "#2fc4a8", "#0a92c4"]
+
+[[element]]
+type = "image"
+rect = [354, 0, 112, 112]
+image = "clock.png"
+
+[[element]]
+type = "clock"
+rect = [368, 14, 84, 84]
+color = "$ink"
+dim = "#0a82b0"
+
+[[element]]
+type = "image"
+rect = [366, 12, 88, 88]
+image = "lens.png"
+
+# Search
+
+[[element]]
+type = "shape"
+rect = [28, 116, 412, 40]
+radius = 20
+fill = ["#d9f6fd", "#ffffff", "#ffffff"]
+stroke = "#0a82b0"
+stroke_width = 1.5
+
+[[element]]
+type = "text"
+rect = [36, 116, 34, 40]
+text = "\uE721"
+font = "Segoe MDL2 Assets"
+size = 16
+align = "center"
+color = "$aqua"
+
+[[element]]
+type = "search"
+rect = [72, 117, 350, 38]
+text = "Search"
+size = 17
+color = "$ink"
+dim = "$soft"
+
+# What is found
+
+[[element]]
+type = "shape"
+rect = [28, 164, 412, 334]
+radius = 20
+fill = ["#fffffff8", "#f2fdfff4"]
+stroke = "#ffffff"
+
+[[element]]
+type = "list"
+rect = [35, 171, 398, 320]
+row = 40
+icon = 28
+size = 14
+radius = 13
+color = "$ink"
+dim = "$soft"
+mark = "#2f7a00"
+hover = ["#d9f6fd", "#eefbff", "#c2f0fb"]
+selected = ["#f0ffd2", "#c9f27c", "#a8e03c", "#c6f56a"]
+selected_color = "#0a3208"
+
+# Leaves at the corner, and bubbles that rise along the edge
+
+[[element]]
+type = "image"
+rect = [0, 496, 118, 116]
+image = "leaves.png"
+
+[[element]]
+type = "text"
+rect = [128, 566, 290, 28]
+text = "{note}"
+size = 12
+weight = 600
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [437, 491, 58, 58]
+radius = 29
+fill = "#e2461f"
+hover = "#ff7a4a"
+image = "gloss.png"
+action = "type:shut down"
+text = "\uE7E8"
+font = "Segoe MDL2 Assets"
+size = 23.2
+align = "center"
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [449, 431, 48, 48]
+radius = 24
+fill = "#0a86b6"
+hover = "#18b4e0"
+image = "gloss.png"
+action = "type:restart"
+text = "\uE777"
+font = "Segoe MDL2 Assets"
+size = 19.2
+align = "center"
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [443, 377, 42, 42]
+radius = 21
+fill = "#0a86b6"
+hover = "#18b4e0"
+image = "gloss.png"
+action = "type:lock"
+text = "\uE72E"
+font = "Segoe MDL2 Assets"
+size = 16.8
+align = "center"
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [454, 326, 40, 40]
+radius = 20
+fill = "#4c9a0c"
+hover = "#74c41c"
+image = "gloss.png"
+action = "next-skin"
+text = "\uE790"
+font = "Segoe MDL2 Assets"
+size = 16.8
+align = "center"
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [447, 284, 32, 32]
+radius = 16
+fill = "#0a86b6"
+hover = "#18b4e0"
+image = "gloss.png"
+action = "close"
+text = "\uE8BB"
+font = "Segoe MDL2 Assets"
+size = 11.52
+align = "center"
+color = "$white"
+
+[[element]]
+type = "image"
+rect = [467, 258, 20, 20]
+image = "bubble.png"
+
+[[element]]
+type = "image"
+rect = [455, 239, 14, 14]
+image = "bubble.png"
+
+[[element]]
+type = "image"
+rect = [464.5, 215.5, 17, 17]
+image = "bubble.png"
+
+[[element]]
+type = "image"
+rect = [459.5, 195.5, 9, 9]
+image = "bubble.png"
+
+[[element]]
+type = "image"
+rect = [465, 174, 12, 12]
+image = "bubble.png"
+
+[[element]]
+type = "image"
+rect = [474.5, 484.5, 11, 11]
+image = "bubble.png"
+
+[[element]]
+type = "image"
+rect = [437.5, 549.5, 13, 13]
+image = "bubble.png"
+
+[[element]]
+type = "image"
+rect = [483, 371, 10, 10]
+image = "bubble.png"
+
+[panel]
+size = [0, 66]           # as wide as the screen; the desktop is seen between the drops
+
+# What is pinned
+
+[[panel.element]]
+type = "shape"
+rect = [22, 16, 276, 46]
+radius = 23
+fill = ["#8fe2f3", "#2c9fc6", "#0c7098", "#08628a", "#08628a", "#08658c", "#0a7098", "#16a0b4", "#a4f070"]
+stroke = "#033f5a"
+
+[[panel.element]]
+type = "shape"
+rect = [23, 17, 274, 44]
+radius = 22
+stroke = "#d6fbffa0"
+
+[[panel.element]]
+type = "shape"
+rect = [31, 18.5, 258, 10]
+radius = 5
+fill = ["#ffffffb0", "#ffffff18"]
+
+[[panel.element]]
+type = "pinned"
+rect = [69, 20, 222, 38]
+row = 36
+gap = 1
+icon = 26
+dim = "$lime"
+radius = 17
+hover = ["#ffffff70", "#ffffff18", "#c8ff5a30", "#c8ff5ad0"]
+
+# Start: a ball of glass that lights up under the mouse
+
+[[panel.element]]
+type = "image"
+rect = [1, 2, 62, 62]
+image = "orb.png"
+
+[[panel.element]]
+type = "button"
+rect = [1, 2, 62, 62]
+action = "menu"
+points = [[60.7, 31], [57.8, 43.9], [49.5, 54.3], [37.6, 60], [24.4, 60], [12.5, 54.3], [4.2, 43.9], [1.3, 31], [4.2, 18.1], [12.5, 7.7], [24.4, 2], [37.6, 2], [49.5, 7.7], [57.8, 18.1]]
+smooth = true
+selected = ["#00283c70", "#00283c10", "#c8ff5a90"]
+
+[[panel.element]]
+type = "shape"
+rect = [1, 2, 62, 62]
+points = [[59.7, 31], [56.9, 43.5], [48.9, 53.5], [37.4, 59], [24.6, 59], [13.1, 53.5], [5.1, 43.5], [2.3, 31], [5.1, 18.5], [13.1, 8.5], [24.6, 3], [37.4, 3], [48.9, 8.5], [56.9, 18.5]]
+smooth = true
+hover = "#f4ffc830"
+
+[[panel.element]]
+type = "shape"
+rect = [1, 2, 62, 62]
+points = [[54.6, 31], [52.3, 41.2], [45.7, 49.4], [36.2, 54], [25.8, 54], [16.3, 49.4], [9.7, 41.2], [7.4, 31], [9.7, 20.8], [16.3, 12.6], [25.8, 8], [36.2, 8], [45.7, 12.6], [52.3, 20.8]]
+smooth = true
+hover = "#f4ffc830"
+
+[[panel.element]]
+type = "shape"
+rect = [1, 2, 62, 62]
+points = [[49.5, 31], [47.6, 39], [42.5, 45.4], [35.1, 49], [26.9, 49], [19.5, 45.4], [14.4, 39], [12.5, 31], [14.4, 23], [19.5, 16.6], [26.9, 13], [35.1, 13], [42.5, 16.6], [47.6, 23]]
+smooth = true
+hover = "#f4ffc830"
+
+[[panel.element]]
+type = "shape"
+rect = [1, 2, 62, 62]
+points = [[43.3, 31], [42.1, 36.3], [38.7, 40.6], [33.7, 43], [28.3, 43], [23.3, 40.6], [19.9, 36.3], [18.7, 31], [19.9, 25.7], [23.3, 21.4], [28.3, 19], [33.7, 19], [38.7, 21.4], [42.1, 25.7]]
+smooth = true
+hover = "#f4ffc830"
+
+# Open windows
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [304, 16, -416, 46]
+radius = 23
+fill = ["#8fe2f3", "#2c9fc6", "#0c7098", "#08628a", "#08628a", "#08658c", "#0a7098", "#16a0b4", "#a4f070"]
+stroke = "#033f5a"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [305, 17, -417, 44]
+radius = 22
+stroke = "#d6fbffa0"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [313, 18.5, -425, 10]
+radius = 5
+fill = ["#ffffffb0", "#ffffff18"]
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [310, 21, -422, 36]
+row = 180
+gap = 3
+icon = 18
+size = 12.5
+color = "$white"
+dim = "#cdf0fa"
+radius = 17
+fill = ["#ffffff58", "#ffffff18", "#ffffff0a", "#ffffff10", "#ffffff30"]
+hover = ["#ffffff70", "#ffffff18", "#c8ff5a30", "#c8ff5ad0"]
+selected = ["#b9ec6a", "#5aa51c", "#37800e", "#37800e", "#43900f", "#a6e838"]
+mark = "#c93e14"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [304, 16, -626, 46]
+radius = 23
+fill = ["#8fe2f3", "#2c9fc6", "#0c7098", "#08628a", "#08628a", "#08658c", "#0a7098", "#16a0b4", "#a4f070"]
+stroke = "#033f5a"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [305, 17, -627, 44]
+radius = 22
+stroke = "#d6fbffa0"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [313, 18.5, -635, 10]
+radius = 5
+fill = ["#ffffffb0", "#ffffff18"]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [310, 21, -632, 36]
+row = 180
+gap = 3
+icon = 18
+size = 12.5
+color = "$white"
+dim = "#cdf0fa"
+radius = 17
+fill = ["#ffffff58", "#ffffff18", "#ffffff0a", "#ffffff10", "#ffffff30"]
+hover = ["#ffffff70", "#ffffff18", "#c8ff5a30", "#c8ff5ad0"]
+selected = ["#b9ec6a", "#5aa51c", "#37800e", "#37800e", "#43900f", "#a6e838"]
+mark = "#c93e14"
+
+# What plays
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-620, 16, 204, 46]
+radius = 23
+fill = ["#8fe2f3", "#2c9fc6", "#0c7098", "#08628a", "#08628a", "#08658c", "#0a7098", "#16a0b4", "#a4f070"]
+stroke = "#033f5a"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-619, 17, 202, 44]
+radius = 22
+stroke = "#d6fbffa0"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-611, 18.5, 186, 10]
+radius = 5
+fill = ["#ffffffb0", "#ffffff18"]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-616, 20, 94, 38]
+action = "media:open"
+radius = 19
+hover = ["#ffffff50", "#ffffff10", "#c8ff5a20", "#c8ff5a90"]
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-604, 20, 82, 20]
+text = "{title}"
+size = 12.5
+weight = 600
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-604, 37, 82, 16]
+text = "{artist}"
+size = 11
+color = "#d9f6fd"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-521, 26, 26, 26]
+radius = 13
+fill = "#0a86b6"
+hover = "#18b4e0"
+image = "gloss.png"
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 10.4
+align = "center"
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-493, 20, 38, 38]
+radius = 19
+fill = "#4c9a0c"
+hover = "#74c41c"
+image = "gloss.png"
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 15.2
+align = "center"
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-453, 26, 26, 26]
+radius = 13
+fill = "#0a86b6"
+hover = "#18b4e0"
+image = "gloss.png"
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 10.4
+align = "center"
+color = "$white"
+
+# Desktops, a drop each
+
+[[panel.element]]
+type = "button"
+rect = [-409.75, 16.25, 22.5, 22.5]
+radius = 11.25
+fill = "#08628a"
+hover = "#18a0c8"
+image = "gloss.png"
+weight = 700
+selected = "#3d860c"
+stroke = "#e2fbff"
+action = "desktop:1"
+text = "1"
+font = "Segoe UI"
+size = 11.93
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "button"
+rect = [-386.25, 16.25, 22.5, 22.5]
+radius = 11.25
+fill = "#08628a"
+hover = "#18a0c8"
+image = "gloss.png"
+weight = 700
+selected = "#3d860c"
+stroke = "#e2fbff"
+action = "desktop:2"
+text = "2"
+font = "Segoe UI"
+size = 11.93
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "button"
+rect = [-409.75, 39.75, 22.5, 22.5]
+radius = 11.25
+fill = "#08628a"
+hover = "#18a0c8"
+image = "gloss.png"
+weight = 700
+selected = "#3d860c"
+stroke = "#e2fbff"
+action = "desktop:3"
+text = "3"
+font = "Segoe UI"
+size = 11.93
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "button"
+rect = [-386.25, 39.75, 22.5, 22.5]
+radius = 11.25
+fill = "#08628a"
+hover = "#18a0c8"
+image = "gloss.png"
+weight = 700
+selected = "#3d860c"
+stroke = "#e2fbff"
+action = "desktop:4"
+text = "4"
+font = "Segoe UI"
+size = 11.93
+align = "center"
+color = "$white"
+
+# Icons of running programs, the drawer with the rest, and how busy the computer is
+
+[[panel.element]]
+type = "shape"
+rect = [-358, 16, 206, 46]
+radius = 23
+fill = ["#8fe2f3", "#2c9fc6", "#0c7098", "#08628a", "#08628a", "#08658c", "#0a7098", "#16a0b4", "#a4f070"]
+stroke = "#033f5a"
+
+[[panel.element]]
+type = "shape"
+rect = [-357, 17, 204, 44]
+radius = 22
+stroke = "#d6fbffa0"
+
+[[panel.element]]
+type = "shape"
+rect = [-349, 18.5, 188, 10]
+radius = 5
+fill = ["#ffffffb0", "#ffffff18"]
+
+[[panel.element]]
+type = "tray"
+rect = [-347, 17, 110, 44]
+row = 22
+icon = 16
+hover = "#ffffff50"
+
+[[panel.element]]
+type = "button"
+rect = [-235, 24, 18, 30]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+radius = 9
+color = "$white"
+hover = "#c8ff5a70"
+selected = "#c8ff5a60"
+
+[[panel.element]]
+type = "button"
+rect = [-214, 22, 53, 34]
+action = "tasks"
+radius = 12
+fill = "#033a54"
+hover = "#0a5a7a"
+stroke = "#d6fbff90"
+
+[[panel.element]]
+type = "meter"
+rect = [-209, 25, 43, 28]
+color = "$lime"
+dim = "#7fe9ff"
+bars = 20
+gap = 1
+
+# Keyboard, notifications and the time
+
+[[panel.element]]
+type = "shape"
+rect = [-146, 16, 140, 46]
+radius = 23
+fill = ["#8fe2f3", "#2c9fc6", "#0c7098", "#08628a", "#08628a", "#08658c", "#0a7098", "#16a0b4", "#a4f070"]
+stroke = "#033f5a"
+
+[[panel.element]]
+type = "shape"
+rect = [-145, 17, 138, 44]
+radius = 22
+stroke = "#d6fbffa0"
+
+[[panel.element]]
+type = "shape"
+rect = [-137, 18.5, 122, 10]
+radius = 5
+fill = ["#ffffffb0", "#ffffff18"]
+
+[[panel.element]]
+type = "button"
+rect = [-139, 24, 30, 30]
+action = "language"
+text = "{language}"
+size = 11.5
+weight = 600
+align = "center"
+radius = 15
+color = "$white"
+hover = ["#ffffff70", "#ffffff18", "#c8ff5a30", "#c8ff5ad0"]
+
+[[panel.element]]
+type = "button"
+rect = [-110, 24, 30, 30]
+action = "notifications"
+text = "\uE8BD"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+radius = 15
+color = "$white"
+hover = ["#ffffff70", "#ffffff18", "#c8ff5a30", "#c8ff5ad0"]
+
+[[panel.element]]
+type = "button"
+rect = [-80, 20, 70, 38]
+action = "calendar"
+radius = 18
+hover = ["#ffffff70", "#ffffff18", "#c8ff5a30", "#c8ff5ad0"]
+
+[[panel.element]]
+type = "text"
+rect = [-80, 20, 70, 22]
+text = "{time}"
+size = 17
+weight = 600
+align = "center"
+color = "$white"
+
+[[panel.element]]
+type = "text"
+rect = [-80, 38, 70, 16]
+text = "{weekday} {day} {month}"
+size = 11
+align = "center"
+color = "$white"
+
+# Tips, previews and what opens over the panel
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#0a6389"
+stroke = "#a5f0ff"
+stroke_width = 1.5
+radius = 14
+size = 12.5
+color = "#ffffff"
+hover = "#37800e"
+row = 30
+icon = 18

@@ -1,0 +1,571 @@
+# A handheld game console of 1989, down to the four greens of its screen: the menu is the device, and its buttons work.
+name = "Handheld"
+author = "Turbo Walnut"
+size = [400, 640]
+pixels = true
+font = "Lucida Console"
+
+[colors]
+g0 = "#12261a"          # the four greens, from dark to light
+g1 = "#2e5233"
+g2 = "#8aa54e"
+g3 = "#bccf6e"
+ink = "#26222c"
+bezel = "#575462"
+plastic = "#cdc7bc"
+light = "#ebe7dd"
+shade = "#b5aea4"
+berry = "#b02552"
+navy = "#3b3a78"
+
+# The device, in pixels of 2 by 2
+
+[[element]]
+type = "image"
+rect = [0, 0, 400, 640]
+image = "body.png"
+
+[[element]]
+type = "text"
+rect = [100, 49, 200, 20]
+text = "FOUR SHADES OF GREEN"
+font = "Tahoma"
+size = 10
+weight = 700
+color = "$light"
+align = "center"
+
+# On the screen
+
+[[element]]
+type = "text"
+rect = [52, 72, 100, 20]
+text = "{time}"
+size = 12
+color = "$g3"
+
+[[element]]
+type = "text"
+rect = [188, 72, 160, 20]
+text = "{date}"
+size = 12
+color = "$g3"
+align = "right"
+
+[[element]]
+type = "shape"
+rect = [52, 100, 296, 30]
+fill = "$g3"
+stroke = "$g0"
+stroke_width = 2
+
+[[element]]
+type = "text"
+rect = [56, 100, 20, 30]
+text = ">"
+size = 14
+weight = 700
+color = "$g0"
+align = "center"
+
+[[element]]
+type = "search"
+rect = [78, 102, 264, 26]
+text = "PRESS ANY KEY"
+size = 14
+color = "$g0"
+dim = "$g1"
+
+[[element]]
+type = "list"
+rect = [52, 136, 296, 224]
+row = 28
+icon = 20
+size = 12.5
+color = "$g0"
+dim = "$g1"
+mark = "$g1"
+selected = "$g0"
+selected_color = "$g3"
+hover = "$g2"
+
+[[element]]
+type = "text"
+rect = [128, 364, 132, 16]
+text = "{note}"
+size = 10
+color = "$g0"
+align = "center"
+
+# The cross
+
+[[element]]
+type = "button"
+rect = [76, 480, 32, 32]
+action = "type:lock"
+text = "\uE72E"
+font = "Segoe MDL2 Assets"
+size = 14
+color = "$light"
+align = "center"
+hover = "$berry"
+
+[[element]]
+type = "button"
+rect = [108, 512, 32, 32]
+action = "type:restart"
+text = "\uE72C"
+font = "Segoe MDL2 Assets"
+size = 14
+color = "$light"
+align = "center"
+hover = "$berry"
+
+[[element]]
+type = "button"
+rect = [76, 544, 32, 32]
+action = "type:shut down"
+text = "\uE7E8"
+font = "Segoe MDL2 Assets"
+size = 14
+color = "$light"
+align = "center"
+hover = "$berry"
+
+[[element]]
+type = "button"
+rect = [44, 512, 32, 32]
+action = "type:sleep"
+text = "\uE708"
+font = "Segoe MDL2 Assets"
+size = 14
+color = "$light"
+align = "center"
+hover = "$berry"
+
+# The round buttons
+
+[[element]]
+type = "button"
+rect = [234, 516, 52, 52]
+points = [[34, 0], [34, 2], [38, 2], [38, 4], [42, 4], [42, 6], [44, 6], [44, 8], [46, 8], [46, 10], [48, 10], [48, 14], [50, 14], [50, 18], [52, 18], [52, 34], [50, 34], [50, 38], [48, 38], [48, 42], [46, 42], [46, 44], [44, 44], [44, 46], [42, 46], [42, 48], [38, 48], [38, 50], [34, 50], [34, 52], [18, 52], [18, 50], [14, 50], [14, 48], [10, 48], [10, 46], [8, 46], [8, 44], [6, 44], [6, 42], [4, 42], [4, 38], [2, 38], [2, 34], [0, 34], [0, 18], [2, 18], [2, 14], [4, 14], [4, 10], [6, 10], [6, 8], [8, 8], [8, 6], [10, 6], [10, 4], [14, 4], [14, 2], [18, 2], [18, 0]]
+action = "next-skin"
+text = "\uE790"
+font = "Segoe MDL2 Assets"
+size = 16
+color = "#ffffff"
+align = "center"
+hover = "#ffffff40"
+
+[[element]]
+type = "button"
+rect = [302, 484, 52, 52]
+points = [[34, 0], [34, 2], [38, 2], [38, 4], [42, 4], [42, 6], [44, 6], [44, 8], [46, 8], [46, 10], [48, 10], [48, 14], [50, 14], [50, 18], [52, 18], [52, 34], [50, 34], [50, 38], [48, 38], [48, 42], [46, 42], [46, 44], [44, 44], [44, 46], [42, 46], [42, 48], [38, 48], [38, 50], [34, 50], [34, 52], [18, 52], [18, 50], [14, 50], [14, 48], [10, 48], [10, 46], [8, 46], [8, 44], [6, 44], [6, 42], [4, 42], [4, 38], [2, 38], [2, 34], [0, 34], [0, 18], [2, 18], [2, 14], [4, 14], [4, 10], [6, 10], [6, 8], [8, 8], [8, 6], [10, 6], [10, 4], [14, 4], [14, 2], [18, 2], [18, 0]]
+action = "close"
+text = "\uE711"
+font = "Segoe MDL2 Assets"
+size = 16
+color = "#ffffff"
+align = "center"
+hover = "#ffffff40"
+
+[[element]]
+type = "text"
+rect = [220, 580, 80, 14]
+text = "NEXT SKIN"
+font = "Tahoma"
+size = 10
+weight = 700
+color = "$navy"
+align = "center"
+
+[[element]]
+type = "text"
+rect = [288, 550, 80, 14]
+text = "CLOSE"
+font = "Tahoma"
+size = 10
+weight = 700
+color = "$navy"
+align = "center"
+
+# The slanted ones
+
+[[element]]
+type = "button"
+rect = [108, 586, 48, 28]
+points = [[42, 4], [42, 6], [44, 6], [44, 12], [42, 12], [42, 14], [40, 14], [40, 16], [34, 16], [34, 18], [28, 18], [28, 20], [22, 20], [22, 22], [16, 22], [16, 24], [6, 24], [6, 22], [4, 22], [4, 16], [6, 16], [6, 14], [8, 14], [8, 12], [14, 12], [14, 10], [20, 10], [20, 8], [26, 8], [26, 6], [32, 6], [32, 4]]
+action = "type:skin"
+hover = "$berry"
+
+[[element]]
+type = "text"
+rect = [98, 613, 68, 14]
+text = "SKINS"
+font = "Tahoma"
+size = 9.5
+weight = 700
+color = "$navy"
+align = "center"
+
+[[element]]
+type = "button"
+rect = [170, 586, 48, 28]
+points = [[42, 4], [42, 6], [44, 6], [44, 12], [42, 12], [42, 14], [40, 14], [40, 16], [34, 16], [34, 18], [28, 18], [28, 20], [22, 20], [22, 22], [16, 22], [16, 24], [6, 24], [6, 22], [4, 22], [4, 16], [6, 16], [6, 14], [8, 14], [8, 12], [14, 12], [14, 10], [20, 10], [20, 8], [26, 8], [26, 6], [32, 6], [32, 4]]
+action = "type:settings"
+hover = "$berry"
+
+[[element]]
+type = "text"
+rect = [160, 613, 68, 14]
+text = "SETTINGS"
+font = "Tahoma"
+size = 9.5
+weight = 700
+color = "$navy"
+align = "center"
+
+# Its name
+
+[[element]]
+type = "text"
+rect = [26, 436, 200, 24]
+text = "TURBO WALNUT"
+font = "Segoe UI Black"
+size = 17
+weight = 900
+color = "$navy"
+
+[panel]
+size = [1240, 72]
+
+# The device
+
+[[panel.element]]
+type = "image"
+rect = [0, 0, 1240, 72]
+image = "panel.png"
+
+# Start
+
+[[panel.element]]
+type = "button"
+rect = [16, 12, 48, 48]
+action = "menu"
+hover = "$g2"
+selected = "$g2"
+
+[[panel.element]]
+type = "image"
+rect = [24, 20, 32, 32]
+image = "walnut.png"
+
+# Desktops, on the cross
+
+[[panel.element]]
+type = "button"
+rect = [94, 8, 20, 18]
+action = "desktop:1"
+text = "1"
+font = "Tahoma"
+size = 11
+weight = 700
+align = "center"
+color = "$light"
+selected_color = "#ffffff"
+hover = "$bezel"
+selected = "$berry"
+
+[[panel.element]]
+type = "button"
+rect = [114, 26, 18, 20]
+action = "desktop:2"
+text = "2"
+font = "Tahoma"
+size = 11
+weight = 700
+align = "center"
+color = "$light"
+selected_color = "#ffffff"
+hover = "$bezel"
+selected = "$berry"
+
+[[panel.element]]
+type = "button"
+rect = [94, 46, 20, 18]
+action = "desktop:3"
+text = "3"
+font = "Tahoma"
+size = 11
+weight = 700
+align = "center"
+color = "$light"
+selected_color = "#ffffff"
+hover = "$bezel"
+selected = "$berry"
+
+[[panel.element]]
+type = "button"
+rect = [76, 26, 18, 20]
+action = "desktop:4"
+text = "4"
+font = "Tahoma"
+size = 11
+weight = 700
+align = "center"
+color = "$light"
+selected_color = "#ffffff"
+hover = "$bezel"
+selected = "$berry"
+
+# The long screen: pinned programs, and the open windows
+
+[[panel.element]]
+when = "no media"
+type = "image"
+rect = [140, 6, 680, 60]
+image = "screen.png"
+slice = [8, 8, 8, 8]
+
+[[panel.element]]
+when = "media"
+type = "image"
+rect = [140, 6, 524, 60]
+image = "screen.png"
+slice = [8, 8, 8, 8]
+
+[[panel.element]]
+type = "shape"
+rect = [148, 14, 216, 44]
+fill = "$g2"
+
+[[panel.element]]
+type = "pinned"
+rect = [150, 14, 214, 44]
+row = 42
+gap = 2
+icon = 26
+dim = "$g0"
+hover = "$g3"
+bevel = ["$g1", "$g1"]
+
+[[panel.element]]
+type = "shape"
+rect = [366, 12, 2, 48]
+fill = "$g0"
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [371, 14, 443, 44]
+row = 170
+gap = 2
+icon = 18
+size = 12
+color = "$g0"
+dim = "$g1"
+fill = "$g3"
+hover = "$g2"
+selected = "$g0"
+selected_color = "$g3"
+mark = "$g2"
+bevel = ["$g1", "$g1"]
+bevel_width = 2
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [371, 14, 287, 44]
+row = 170
+gap = 2
+icon = 18
+size = 12
+color = "$g0"
+dim = "$g1"
+fill = "$g3"
+hover = "$g2"
+selected = "$g0"
+selected_color = "$g3"
+mark = "$g2"
+bevel = ["$g1", "$g1"]
+bevel_width = 2
+
+# What plays, on a cartridge
+
+[[panel.element]]
+when = "media"
+type = "image"
+rect = [671, 4, 148, 64]
+image = "cartridge.png"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [681, 14, 128, 18]
+action = "media:open"
+hover = "#ffffff80"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [685, 14, 120, 19]
+text = "{title}"
+font = "Tahoma"
+size = 12
+weight = 700
+color = "$ink"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [681, 42, 38, 20]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "$light"
+hover = "$berry"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [725, 42, 38, 20]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "$light"
+hover = "$berry"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [769, 42, 38, 20]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "$light"
+hover = "$berry"
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [832, 12, 134, 48]
+fill = "$g2"
+
+[[panel.element]]
+type = "tray"
+rect = [835, 14, 110, 44]
+row = 22
+icon = 16
+hover = "$g3"
+
+[[panel.element]]
+type = "button"
+rect = [947, 14, 17, 44]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 9
+align = "center"
+color = "$g0"
+hover = "$g3"
+selected = "$g3"
+
+[[panel.element]]
+type = "shape"
+rect = [966, 12, 2, 48]
+fill = "$g0"
+
+# How busy the computer is
+
+[[panel.element]]
+type = "button"
+rect = [968, 12, 66, 48]
+action = "tasks"
+hover = "$g2"
+
+[[panel.element]]
+type = "meter"
+rect = [972, 16, 58, 40]
+color = "$g1"
+dim = "$g0"
+bars = 14
+gap = 1
+
+[[panel.element]]
+type = "shape"
+rect = [1034, 12, 2, 48]
+fill = "$g0"
+
+# The time
+
+[[panel.element]]
+type = "button"
+rect = [1036, 12, 78, 48]
+action = "calendar"
+hover = "$g2"
+
+[[panel.element]]
+type = "text"
+rect = [1036, 15, 78, 26]
+text = "{time}"
+size = 20
+weight = 700
+align = "center"
+color = "$g0"
+
+[[panel.element]]
+type = "text"
+rect = [1036, 40, 78, 16]
+text = "{weekday} {day} {month}"
+size = 10
+align = "center"
+color = "$g0"
+
+# Notifications and the keyboard
+
+[[panel.element]]
+type = "button"
+rect = [1130, 30, 30, 30]
+points = [[22, 0], [22, 2], [26, 2], [26, 4], [28, 4], [28, 8], [30, 8], [30, 14], [32, 14], [32, 16], [30, 16], [30, 22], [28, 22], [28, 26], [26, 26], [26, 28], [22, 28], [22, 30], [10, 30], [10, 28], [6, 28], [6, 26], [4, 26], [4, 22], [2, 22], [2, 16], [0, 16], [0, 14], [2, 14], [2, 8], [4, 8], [4, 4], [6, 4], [6, 2], [10, 2], [10, 0]]
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 12
+weight = 400
+align = "center"
+color = "#ffffff"
+hover = "#ffffff40"
+
+[[panel.element]]
+type = "button"
+rect = [1166, 12, 30, 30]
+points = [[22, 0], [22, 2], [26, 2], [26, 4], [28, 4], [28, 8], [30, 8], [30, 14], [32, 14], [32, 16], [30, 16], [30, 22], [28, 22], [28, 26], [26, 26], [26, 28], [22, 28], [22, 30], [10, 30], [10, 28], [6, 28], [6, 26], [4, 26], [4, 22], [2, 22], [2, 16], [0, 16], [0, 14], [2, 14], [2, 8], [4, 8], [4, 4], [6, 4], [6, 2], [10, 2], [10, 0]]
+action = "language"
+text = "{language}"
+font = "Tahoma"
+size = 11
+weight = 700
+align = "center"
+color = "#ffffff"
+hover = "#ffffff40"
+
+# Tips, previews and the drawer
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$g3"
+bevel = ["$g0", "$g0"]
+bevel_width = 3
+size = 12
+color = "$g0"
+hover = "$g2"
+row = 28
+icon = 18

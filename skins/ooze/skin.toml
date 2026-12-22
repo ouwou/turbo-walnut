@@ -124,3 +124,553 @@ size = 12
 weight = 700
 color = "$deep"
 align = "center"
+
+[panel]
+size = [1280, 82]
+
+# The body: it bulges at the top and is flat where it lies on the edge of the screen
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 1280, 82]
+smooth = true
+points = [[2, 60], [4, 26], [26, 2], [92, 0], [118, 20], [160, 24], [210, 8], [262, 22], [330, 26], [386, 12], [440, 25], [520, 22], [566, 24], [610, 2], [700, 4], [760, 20], [800, 27], [850, 10], [900, 22], [960, 25], [1010, 12], [1070, 26], [1120, 18], [1160, 0], [1246, 4], [1276, 28], [1278, 62], [1262, 80.75], [1200, 80.75], [1000, 80.75], [640, 80.75], [300, 80.75], [80, 80.75], [16, 80.75]]
+fill = ["#eaff80", "#a6e632", "#62b01c"]
+stroke = "#0a2404"
+stroke_width = 2.5
+
+# Shine, and drops that got away
+
+[[panel.element]]
+type = "shape"
+rect = [588, 8, 110, 11]
+smooth = true
+points = [[0, 11], [13.2, 2.75], [55, 0], [110, 5.5], [77, 5.5], [27.5, 7.15]]
+fill = ["#ffffffe0", "#ffffff20"]
+
+[[panel.element]]
+type = "shape"
+rect = [1136, 7, 84, 11]
+smooth = true
+points = [[0, 11], [10.08, 2.75], [42, 0], [84, 5.5], [58.8, 5.5], [21, 7.15]]
+fill = ["#ffffffe0", "#ffffff20"]
+
+[[panel.element]]
+type = "shape"
+rect = [186, 17, 50, 7]
+smooth = true
+points = [[0, 7], [6, 1.75], [25, 0], [50, 3.5], [35, 3.5], [12.5, 4.55]]
+fill = ["#ffffffe0", "#ffffff20"]
+
+[[panel.element]]
+type = "shape"
+rect = [828, 19, 44, 7]
+smooth = true
+points = [[0, 7], [5.279999999999999, 1.75], [22, 0], [44, 3.5], [30.799999999999997, 3.5], [11, 4.55]]
+fill = ["#ffffffe0", "#ffffff20"]
+
+[[panel.element]]
+type = "shape"
+rect = [135, 5, 11, 11]
+radius = 5.5
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [137.75, 7.42, 3.3, 3.3]
+radius = 1.65
+fill = "#ffffff"
+
+[[panel.element]]
+type = "shape"
+rect = [152, 13, 6, 6]
+radius = 3
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [476, 6, 10, 10]
+radius = 5
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [478.5, 8.2, 3, 3]
+radius = 1.5
+fill = "#ffffff"
+
+[[panel.element]]
+type = "shape"
+rect = [462, 14, 5, 5]
+radius = 2.5
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [780, 7, 12, 12]
+radius = 6
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [783, 9.64, 3.5999999999999996, 3.5999999999999996]
+radius = 1.7999999999999998
+fill = "#ffffff"
+
+[[panel.element]]
+type = "shape"
+rect = [925, 9, 7, 7]
+radius = 3.5
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [1084, 6, 11, 11]
+radius = 5.5
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [1086.75, 8.42, 3.3, 3.3]
+radius = 1.65
+fill = "#ffffff"
+
+[[panel.element]]
+type = "shape"
+rect = [1072, 14, 5, 5]
+radius = 2.5
+fill = ["#eaff80", "#7ed321"]
+stroke = "#0a2404"
+stroke_width = 1.5
+
+# Its eyes open the menu, and turn red when they are looked at
+
+[[panel.element]]
+type = "button"
+rect = [16, 13, 54, 54]
+radius = 27
+action = "menu"
+fill = ["#ffffff", "#cfe8b0"]
+hover = ["#ffffff", "#ffb0c0"]
+selected = ["#ffd0d8", "#ff7088"]
+stroke = "#0a2404"
+stroke_width = 2
+
+[[panel.element]]
+type = "shape"
+rect = [33, 28, 26, 26]
+radius = 13
+fill = "#101010"
+
+[[panel.element]]
+type = "shape"
+rect = [38, 32, 9, 9]
+radius = 4.5
+fill = "#ffffff"
+
+[[panel.element]]
+type = "button"
+rect = [72, 27, 38, 38]
+radius = 19
+action = "menu"
+fill = ["#ffffff", "#cfe8b0"]
+hover = ["#ffffff", "#ffb0c0"]
+selected = ["#ffd0d8", "#ff7088"]
+stroke = "#0a2404"
+stroke_width = 2
+
+[[panel.element]]
+type = "shape"
+rect = [84, 39, 18, 18]
+radius = 9
+fill = "#101010"
+
+[[panel.element]]
+type = "shape"
+rect = [87, 41, 6, 6]
+radius = 3
+fill = "#ffffff"
+
+# What it has eaten: what is pinned, and the open windows
+
+[[panel.element]]
+type = "shape"
+rect = [116, 31, 192, 44]
+radius = 22
+fill = ["#4a8722", "#5c9c2c"]
+stroke = "#e6ff70"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "pinned"
+rect = [124, 34, 178, 38]
+row = 38
+gap = 2
+icon = 26
+radius = 14
+dim = "#f4ffb0"
+hover = "#b6ff2e70"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [312, 31, 532, 44]
+radius = 22
+fill = ["#071804", "#0f3008"]
+stroke = "#e6ff70"
+stroke_width = 1.5
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [317, 36, 525, 34]
+row = 190
+gap = 3
+icon = 18
+size = 13
+radius = 13
+color = "$text"
+dim = "#c4e69c"
+fill = ["#327517", "#23590c"]
+hover = ["#4a9a24", "#2f7010"]
+selected = ["#e6ff70", "#9ee02c"]
+selected_color = "#0a2404"
+mark = "#c01048"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [312, 31, 276, 44]
+radius = 22
+fill = ["#071804", "#0f3008"]
+stroke = "#e6ff70"
+stroke_width = 1.5
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [317, 36, 269, 34]
+row = 190
+gap = 3
+icon = 18
+size = 13
+radius = 13
+color = "$text"
+dim = "#c4e69c"
+fill = ["#327517", "#23590c"]
+hover = ["#4a9a24", "#2f7010"]
+selected = ["#e6ff70", "#9ee02c"]
+selected_color = "#0a2404"
+mark = "#c01048"
+
+# What it hums
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [592, 26, 150, 49]
+action = "media:open"
+radius = 22
+fill = ["#071804", "#0f3008"]
+hover = ["#0f3008", "#1c5010"]
+stroke = "#e6ff70"
+stroke_width = 1.5
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [608, 30, 120, 22]
+text = "{title}"
+size = 15
+weight = 700
+color = "$slime"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [608, 50, 120, 18]
+text = "{artist}"
+size = 12
+color = "$text"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [670, 25, 58, 13]
+smooth = true
+fill = ["#c4f24f", "#a6e632"]
+points = [[0, 0], [9, 1.5], [14, 2.5], [14, 11], [18, 13], [22, 11], [22, 3], [29, 2.5], [34, 3], [34, 7.5], [37, 9], [40, 7.5], [41, 2.5], [48, 1.5], [58, 0]]
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [746, 37, 28, 31]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 11
+points = [[0, 3.7], [8.4, -1.2], [21, 0.6], [29.1, 6.2], [27.2, 17.1], [28.6, 29.4], [16.8, 31], [7, 32.9], [-1.1, 26.3], [0.8, 15.5]]
+fill = ["#f4ffb0", "#a6e632"]
+hover = ["#ffffff", "#d8ff5a"]
+color = "$deep"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [776, 32, 36, 40]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 14
+points = [[1.8, 0], [18, 1.6], [34.2, -1.2], [37.1, 16], [34.6, 32], [28.8, 42], [14.4, 39.2], [1.8, 41.2], [-1.1, 24], [1.4, 12]]
+fill = ["#f4ffb0", "#a6e632"]
+hover = ["#ffffff", "#d8ff5a"]
+color = "$deep"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [814, 37, 28, 31]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 11
+points = [[-0.8, 9.3], [3.4, 0], [15.4, -0.9], [25.2, 2.5], [28.6, 15.5], [28, 27.9], [19.6, 31.9], [8.4, 30.1], [0.6, 31], [0.6, 18.6]]
+fill = ["#f4ffb0", "#a6e632"]
+hover = ["#ffffff", "#d8ff5a"]
+color = "$deep"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+# Workspaces
+
+[[panel.element]]
+type = "button"
+rect = [852, 31, 23, 21]
+action = "desktop:1"
+text = "1"
+size = 12
+weight = 700
+points = [[0, 2.5], [6.9, -0.8], [17.2, 0.4], [23.9, 4.2], [22.3, 11.6], [23.5, 19.9], [13.8, 21], [5.8, 22.3], [-0.9, 17.8], [0.7, 10.5]]
+fill = ["#38801a", "#23590c"]
+hover = ["#4a9a24", "#2f7010"]
+selected = ["#ffffff", "#e6ff70"]
+color = "$text"
+selected_color = "#0a2404"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+[[panel.element]]
+type = "button"
+rect = [877, 31, 23, 21]
+action = "desktop:2"
+text = "2"
+size = 12
+weight = 700
+points = [[1.2, 0], [11.5, 0.8], [21.8, -0.6], [23.7, 8.4], [22.1, 16.8], [18.4, 22.1], [9.2, 20.6], [1.2, 21.6], [-0.7, 12.6], [0.9, 6.3]]
+fill = ["#38801a", "#23590c"]
+hover = ["#4a9a24", "#2f7010"]
+selected = ["#ffffff", "#e6ff70"]
+color = "$text"
+selected_color = "#0a2404"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+[[panel.element]]
+type = "button"
+rect = [852, 54, 23, 21]
+action = "desktop:3"
+text = "3"
+size = 12
+weight = 700
+points = [[-0.7, 6.3], [2.8, 0], [12.7, -0.6], [20.7, 1.7], [23.5, 10.5], [23, 18.9], [16.1, 21.6], [6.9, 20.4], [0.5, 21], [0.5, 12.6]]
+fill = ["#38801a", "#23590c"]
+hover = ["#4a9a24", "#2f7010"]
+selected = ["#ffffff", "#e6ff70"]
+color = "$text"
+selected_color = "#0a2404"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+[[panel.element]]
+type = "button"
+rect = [877, 54, 23, 21]
+action = "desktop:4"
+text = "4"
+size = 12
+weight = 700
+points = [[0, 2.5], [6.9, -0.8], [17.2, 0.4], [23.9, 4.2], [22.3, 11.6], [23.5, 19.9], [13.8, 21], [5.8, 22.3], [-0.9, 17.8], [0.7, 10.5]]
+fill = ["#38801a", "#23590c"]
+hover = ["#4a9a24", "#2f7010"]
+selected = ["#ffffff", "#e6ff70"]
+color = "$text"
+selected_color = "#0a2404"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+# Icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [905, 31, 166, 44]
+radius = 14
+fill = ["#4a8722", "#5c9c2c"]
+stroke = "#e6ff70"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "tray"
+rect = [911, 31, 154, 44]
+row = 22
+icon = 16
+hover = "#b6ff2e70"
+
+[[panel.element]]
+type = "button"
+rect = [1073, 39, 20, 28]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 9
+points = [[0, 3.4], [6, -1.1], [15, 0.6], [20.8, 5.6], [19.4, 15.4], [20.4, 26.6], [12, 28], [5, 29.7], [-0.8, 23.8], [0.6, 14]]
+fill = ["#f4ffb0", "#a6e632"]
+hover = ["#ffffff", "#d8ff5a"]
+selected = ["#ffffff", "#e6ff70"]
+color = "$deep"
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+# How it feels
+
+[[panel.element]]
+type = "button"
+rect = [1095, 31, 58, 44]
+action = "tasks"
+radius = 16
+hover = ["#0f3008", "#1c5010"]
+fill = ["#071804", "#0f3008"]
+stroke = "#e6ff70"
+stroke_width = 1.5
+
+[[panel.element]]
+type = "meter"
+rect = [1103, 38, 42, 30]
+color = "$slime"
+dim = "#ff6090"
+bars = 11
+gap = 1.5
+
+[[panel.element]]
+type = "shape"
+rect = [1095, 30, 58, 13]
+smooth = true
+fill = ["#b4ea40", "#96d72b"]
+points = [[0, 0], [10, 1.5], [17, 2.5], [18, 7.5], [21, 9], [24, 7.5], [24, 3], [29, 2.5], [36, 3], [36, 11], [40, 13], [44, 11], [44, 2.5], [49, 1.5], [58, 0]]
+
+# Notifications and the language of the keyboard
+
+[[panel.element]]
+type = "button"
+rect = [1157, 31, 29, 21]
+action = "notifications"
+text = "\uE91C"
+points = [[1.5, 0], [14.5, 0.8], [27.5, -0.6], [29.9, 8.4], [27.8, 16.8], [23.2, 22.1], [11.6, 20.6], [1.5, 21.6], [-0.9, 12.6], [1.2, 6.3]]
+fill = ["#f4ffb0", "#a6e632"]
+hover = ["#ffffff", "#d8ff5a"]
+color = "$deep"
+font = "Segoe MDL2 Assets"
+size = 11
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+[[panel.element]]
+type = "button"
+rect = [1157, 54, 29, 21]
+action = "language"
+text = "{language}"
+points = [[-0.9, 6.3], [3.5, 0], [16, -0.6], [26.1, 1.7], [29.6, 10.5], [29, 18.9], [20.3, 21.6], [8.7, 20.4], [0.6, 21], [0.6, 12.6]]
+fill = ["#f4ffb0", "#a6e632"]
+hover = ["#ffffff", "#d8ff5a"]
+color = "$deep"
+size = 11
+weight = 700
+smooth = true
+stroke = "#0a2404"
+stroke_width = 1.5
+align = "center"
+
+# The time
+
+[[panel.element]]
+type = "button"
+rect = [1188, 18, 84, 56]
+action = "calendar"
+radius = 20
+hover = "#ffffff60"
+
+[[panel.element]]
+type = "text"
+rect = [1188, 20, 84, 32]
+text = "{time}"
+size = 25
+weight = 700
+color = "$deep"
+align = "center"
+
+[[panel.element]]
+type = "text"
+rect = [1188, 51, 84, 18]
+text = "{weekday} {day} {month}"
+size = 12
+weight = 700
+color = "$deep"
+align = "center"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#0f2f08"
+stroke = "#b6ff2e"
+stroke_width = 2
+radius = 18
+size = 13
+color = "$text"
+hover = "#357a12"
+row = 30
+icon = 18

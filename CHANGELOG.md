@@ -1,6 +1,8 @@
 # What is new
 
 ## 0.3.0
+- Ten new skins: Bauhaus, Blueprint, Dew, Handheld, Hi-Fi, Meadow, Stardate, Tab, Transit and Vapor
+- Amp and Ooze have a panel
 - A panel that hides comes out when a window wants your attention
 - Hold a file over a button to bring up its window
 - The Windows key and a number open what is at that place of the panel

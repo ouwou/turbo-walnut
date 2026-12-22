@@ -1,0 +1,1349 @@
+# An engineering drawing of itself, on blue paper: every part has its number, and the measures are right.
+name = "Blueprint"
+author = "Turbo Walnut"
+size = [480, 620]
+font = "Bahnschrift"
+
+[colors]
+line = "#f0f6ff"
+soft = "#b9d2f2"
+paper = "#164381"
+part = "#2f5f9b"
+red = "#c03a2b"
+yellow = "#ffe08a"
+
+# Paper with a folded corner, which closes it, and all the lines
+
+[[element]]
+type = "image"
+rect = [0, 0, 448, 620]
+image = "paper.png"
+
+[[element]]
+type = "image"
+rect = [448, 32, 32, 588]
+image = "paper-right.png"
+
+[[element]]
+type = "image"
+rect = [0, 0, 480, 620]
+image = "lines.png"
+
+[[element]]
+type = "shape"
+rect = [440, 34, 40, 6]
+fill = ["#041c4088", "#041c4000"]
+
+[[element]]
+type = "shape"
+rect = [440, 0, 6, 34]
+fill = ["#041c4000", "#041c4077"]
+angle = 0
+
+[[element]]
+type = "image"
+rect = [446, 0, 34, 34]
+image = "corner.png"
+
+[[element]]
+type = "button"
+rect = [446, 0, 34, 34]
+action = "close"
+points = [[0, 0], [34, 34], [0, 34]]
+hover = "#ffffff66"
+
+[[element]]
+type = "text"
+rect = [446, 14, 20, 18]
+text = "×"
+size = 17
+color = "#1b4c8c"
+align = "center"
+
+# What is typed
+
+[[element]]
+type = "search"
+rect = [44, 41, 356, 38]
+text = "an app, a file, or 12 * 7"
+size = 19
+color = "#ffffff"
+dim = "$soft"
+
+# List of parts
+
+[[element]]
+type = "text"
+rect = [30, 100, 28, 20]
+text = "NO."
+size = 10
+weight = 600
+color = "$line"
+align = "center"
+
+[[element]]
+type = "text"
+rect = [90, 100, 200, 20]
+text = "PART"
+size = 10
+weight = 600
+color = "$line"
+align = "left"
+
+[[element]]
+type = "text"
+rect = [340, 100, 103, 20]
+text = "MADE BY / FROM"
+size = 10
+weight = 600
+color = "$line"
+align = "right"
+
+[[element]]
+type = "text"
+rect = [35, 126, 18, 18]
+text = "1"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 156, 18, 18]
+text = "2"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 186, 18, 18]
+text = "3"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 216, 18, 18]
+text = "4"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 246, 18, 18]
+text = "5"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 276, 18, 18]
+text = "6"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 306, 18, 18]
+text = "7"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 336, 18, 18]
+text = "8"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 366, 18, 18]
+text = "9"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [35, 396, 18, 18]
+text = "10"
+size = 10
+align = "center"
+color = "$line"
+radius = 9
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "list"
+rect = [59, 120, 391, 300]
+row = 30
+icon = 20
+size = 14
+color = "#ffffff"
+dim = "$soft"
+mark = "$yellow"
+selected = "$line"
+selected_color = "#123c78"
+hover = "#ffffff26"
+
+# Parts 11 to 14
+
+[[element]]
+type = "button"
+rect = [250, 430, 100, 22]
+action = "type:lock"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[element]]
+type = "text"
+rect = [254, 433, 16, 16]
+text = "11"
+size = 9
+align = "center"
+color = "$line"
+radius = 8
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [276, 430, 72, 22]
+text = "LOCK"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "button"
+rect = [358, 430, 100, 22]
+action = "type:sleep"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[element]]
+type = "text"
+rect = [362, 433, 16, 16]
+text = "12"
+size = 9
+align = "center"
+color = "$line"
+radius = 8
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [384, 430, 72, 22]
+text = "SLEEP"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "button"
+rect = [250, 458, 100, 22]
+action = "type:restart"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[element]]
+type = "text"
+rect = [254, 461, 16, 16]
+text = "13"
+size = 9
+align = "center"
+color = "$line"
+radius = 8
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [276, 458, 72, 22]
+text = "RESTART"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "button"
+rect = [358, 458, 100, 22]
+action = "type:shut down"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[element]]
+type = "text"
+rect = [362, 461, 16, 16]
+text = "14"
+size = 9
+align = "center"
+color = "$line"
+radius = 8
+stroke = "$soft"
+stroke_width = 0.8
+
+[[element]]
+type = "text"
+rect = [384, 458, 72, 22]
+text = "SHUT DOWN"
+size = 11.5
+color = "#ffffff"
+
+# Title block
+
+[[element]]
+type = "text"
+rect = [255, 491, 120, 11]
+text = "TITLE"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [250, 498, 214, 31]
+text = "TURBO WALNUT"
+size = 25
+weight = 600
+color = "#ffffff"
+align = "center"
+
+[[element]]
+type = "text"
+rect = [255, 531, 63, 10]
+text = "SCALE"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [255, 539, 63, 14]
+text = "1 : 1"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "text"
+rect = [326, 531, 64, 10]
+text = "SHEET"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [326, 539, 64, 14]
+text = "1 of 2"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "text"
+rect = [398, 531, 63, 10]
+text = "PARTS"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [398, 539, 63, 14]
+text = "{count}"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "text"
+rect = [255, 555, 63, 10]
+text = "DATE"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [255, 563, 63, 14]
+text = "{day} {month}"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "text"
+rect = [326, 555, 64, 10]
+text = "TIME"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [326, 563, 64, 14]
+text = "{time}"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "text"
+rect = [398, 555, 63, 10]
+text = "UNITS"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [398, 563, 63, 14]
+text = "px"
+size = 11.5
+color = "#ffffff"
+
+[[element]]
+type = "text"
+rect = [255, 579, 135, 10]
+text = "NOTES"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [255, 587, 135, 16]
+text = "{note}"
+size = 10.5
+color = "#ffffff"
+
+[[element]]
+type = "button"
+rect = [394, 579, 69, 24]
+action = "next-skin"
+fill = "$paper"
+hover = "$part"
+
+[[element]]
+type = "text"
+rect = [398, 579, 63, 10]
+text = "SKIN"
+size = 7.5
+color = "$soft"
+
+[[element]]
+type = "text"
+rect = [398, 587, 63, 16]
+text = "NEXT  →"
+size = 11.5
+color = "#ffffff"
+
+[panel]
+size = [1280, 76]
+
+# A strip torn off the roll
+
+[[panel.element]]
+type = "image"
+rect = [16, 0, 1248, 76]
+image = "strip.png"
+
+[[panel.element]]
+type = "image"
+rect = [0, 0, 1280, 76]
+image = "strip-lines.png"
+
+[[panel.element]]
+type = "image"
+rect = [0, 0, 16, 76]
+image = "torn-left.png"
+
+[[panel.element]]
+type = "image"
+rect = [1264, 0, 16, 76]
+image = "torn-right.png"
+
+# 1: start
+
+[[panel.element]]
+type = "shape"
+rect = [13.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [77.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [14, 11.65, 12, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [66, 11.65, 12, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [14, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [73, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [27, 6, 12, 12]
+text = "1"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+type = "text"
+rect = [40, 6, 26, 12]
+text = "64"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+type = "button"
+rect = [14, 21, 64, 48]
+action = "menu"
+fill = "$paper"
+hover = "$part"
+selected = "#5b8fcf"
+stroke = "$line"
+stroke_width = 1.6
+
+[[panel.element]]
+type = "image"
+rect = [17, 18, 60, 52.5]
+image = "nut.png"
+
+# 2: pinned
+
+[[panel.element]]
+type = "shape"
+rect = [87.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [277.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [88, 11.65, 75, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [203, 11.65, 75, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [88, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [273, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [164, 6, 12, 12]
+text = "2"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+type = "text"
+rect = [177, 6, 26, 12]
+text = "190"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+type = "pinned"
+rect = [88, 21, 193, 48]
+row = 43
+gap = 3
+icon = 26
+dim = "$yellow"
+fill = "$part"
+hover = "#6b9ad4"
+bevel = ["$soft", "$soft"]
+
+# 3: open windows
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [287.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [815.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [288, 11.65, 244, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [572, 11.65, 244, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [288, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+when = "no media"
+type = "shape"
+rect = [811, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+when = "no media"
+type = "text"
+rect = [533, 6, 12, 12]
+text = "3"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+when = "no media"
+type = "text"
+rect = [546, 6, 26, 12]
+text = "528"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [288, 21, 531, 48]
+row = 160
+gap = 3
+icon = 20
+size = 13
+color = "#ffffff"
+dim = "#d2e2f8"
+fill = "$part"
+hover = "#4371ad"
+selected = "$line"
+selected_color = "#123c78"
+mark = "$red"
+bevel = ["$soft", "$soft"]
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [287.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [679.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [288, 11.65, 176, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [504, 11.65, 176, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [288, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [675, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [465, 6, 12, 12]
+text = "3"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [478, 6, 26, 12]
+text = "392"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [288, 21, 395, 48]
+row = 160
+gap = 3
+icon = 20
+size = 13
+color = "#ffffff"
+dim = "#d2e2f8"
+fill = "$part"
+hover = "#4371ad"
+selected = "$line"
+selected_color = "#123c78"
+mark = "$red"
+bevel = ["$soft", "$soft"]
+
+# 4: what plays
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [689.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [815.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [690, 11.65, 43, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [773, 11.65, 43, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [690, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [811, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [734, 6, 12, 12]
+text = "4"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [747, 6, 26, 12]
+text = "126"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [690, 21, 126, 48]
+action = "media:open"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [697, 22, 114, 14]
+text = "{title}"
+size = 12
+color = "#ffffff"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [697, 34, 114, 12]
+text = "{artist}"
+size = 10
+color = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [690, 48, 43, 21]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "#ffffff"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [732, 48, 42, 21]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "#ffffff"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [773, 48, 43, 21]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 10.5
+align = "center"
+color = "#ffffff"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+# 5: desktops
+
+[[panel.element]]
+type = "shape"
+rect = [825.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [889.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [826, 11.65, 12, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [878, 11.65, 12, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [826, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [885, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [839, 6, 12, 12]
+text = "5"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+type = "text"
+rect = [852, 6, 26, 12]
+text = "64"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+type = "button"
+rect = [826, 21, 31.5, 23.5]
+action = "desktop:1"
+text = "1"
+size = 12
+align = "center"
+color = "#ffffff"
+selected = "$line"
+selected_color = "#123c78"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+type = "button"
+rect = [858.5, 21, 31.5, 23.5]
+action = "desktop:2"
+text = "2"
+size = 12
+align = "center"
+color = "#ffffff"
+selected = "$line"
+selected_color = "#123c78"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+type = "button"
+rect = [826, 45.5, 31.5, 23.5]
+action = "desktop:3"
+text = "3"
+size = 12
+align = "center"
+color = "#ffffff"
+selected = "$line"
+selected_color = "#123c78"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+type = "button"
+rect = [858.5, 45.5, 31.5, 23.5]
+action = "desktop:4"
+text = "4"
+size = 12
+align = "center"
+color = "#ffffff"
+selected = "$line"
+selected_color = "#123c78"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+# 6: icons of running programs, and the drawer with the rest
+
+[[panel.element]]
+type = "shape"
+rect = [899.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1035.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [900, 11.65, 48, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [988, 11.65, 48, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [900, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [1031, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [949, 6, 12, 12]
+text = "6"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+type = "text"
+rect = [962, 6, 26, 12]
+text = "136"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [900, 21, 116, 48]
+fill = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+type = "tray"
+rect = [903, 23, 110, 44]
+row = 22
+icon = 16
+hover = "#ffffff40"
+
+[[panel.element]]
+type = "button"
+rect = [1015, 21, 21, 48]
+action = "drawer"
+text = "\uE70E"
+font = "Segoe MDL2 Assets"
+size = 9
+align = "center"
+color = "#ffffff"
+selected = "#5b8fcf"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+# 7: how busy the computer is, as a curve
+
+[[panel.element]]
+type = "shape"
+rect = [1045.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1109.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1046, 11.65, 12, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1098, 11.65, 12, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1046, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [1105, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [1059, 6, 12, 12]
+text = "7"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+type = "text"
+rect = [1072, 6, 26, 12]
+text = "64"
+size = 9.5
+align = "center"
+color = "$line"
+
+[[panel.element]]
+type = "button"
+rect = [1046, 21, 64, 48]
+action = "tasks"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+type = "meter"
+rect = [1048, 23, 60, 32]
+bars = 29
+gap = 1
+color = "$soft"
+dim = "$yellow"
+
+[[panel.element]]
+type = "shape"
+rect = [1048, 55, 60, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "text"
+rect = [1050, 56, 28, 12]
+text = "C {cpu}"
+size = 9.5
+color = "#ffffff"
+
+[[panel.element]]
+type = "text"
+rect = [1078, 56, 28, 12]
+text = "M {memory}"
+size = 9.5
+color = "#ffffff"
+align = "right"
+
+# 8: keyboard and notifications
+
+[[panel.element]]
+type = "shape"
+rect = [1119.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1153.65, 6, 0.7, 13]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1120, 11.65, 10, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1144, 11.65, 10, 0.7]
+fill = "$soft"
+
+[[panel.element]]
+type = "shape"
+rect = [1120, 10.5, 5, 3]
+points = [[0, 1.5], [5, 0], [5, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [1149, 10.5, 5, 3]
+points = [[5, 1.5], [0, 0], [0, 3]]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [1131, 6, 12, 12]
+text = "8"
+size = 8.5
+align = "center"
+color = "$line"
+radius = 6
+stroke = "$soft"
+stroke_width = 0.7
+
+[[panel.element]]
+type = "button"
+rect = [1120, 21, 34, 23.5]
+action = "language"
+text = "{language}"
+size = 11.5
+align = "center"
+color = "#ffffff"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+[[panel.element]]
+type = "button"
+rect = [1120, 45.5, 34, 23.5]
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "#ffffff"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.2
+
+# Title block with the time
+
+[[panel.element]]
+type = "button"
+rect = [1163, 3.5, 100, 69]
+action = "calendar"
+fill = "$paper"
+hover = "$part"
+stroke = "$line"
+stroke_width = 1.6
+
+[[panel.element]]
+type = "text"
+rect = [1167, 5, 60, 10]
+text = "TIME"
+size = 7.5
+color = "$soft"
+
+[[panel.element]]
+type = "text"
+rect = [1163, 9, 100, 34]
+text = "{time}"
+size = 30
+weight = 600
+align = "center"
+color = "#ffffff"
+
+[[panel.element]]
+type = "shape"
+rect = [1163, 44, 100, 0.8]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [1163, 45, 100, 15]
+text = "{weekday} {day} {month}"
+size = 12
+align = "center"
+color = "#ffffff"
+
+[[panel.element]]
+type = "shape"
+rect = [1163, 60, 100, 0.8]
+fill = "$line"
+
+[[panel.element]]
+type = "shape"
+rect = [1212.6, 60, 0.8, 12]
+fill = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [1163, 60.5, 50, 12]
+text = "SCALE 1:1"
+size = 8
+align = "center"
+color = "$line"
+
+[[panel.element]]
+type = "text"
+rect = [1213, 60.5, 50, 12]
+text = "SHEET 2/2"
+size = 8
+align = "center"
+color = "$line"
+
+# Tips, previews and the drawer
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "$paper"
+stroke = "$line"
+stroke_width = 1.4
+size = 12.5
+color = "$line"
+hover = "#3b6fae"
+row = 28
+icon = 18

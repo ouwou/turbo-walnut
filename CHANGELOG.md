@@ -20,6 +20,7 @@
   the file alone, instead of starting over with its own settings
 - Needs less of the processor while nothing happens
 - Needs 4 to 11 MB less memory once the menu was open, depending on the skin
+- The panel comes back when all screens were gone for a moment, such as after sleep
 - Only one process watches over the taskbar, however often it comes and goes
 
 ## 0.2.1

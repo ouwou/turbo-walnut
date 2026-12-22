@@ -872,7 +872,8 @@ impl Window {
         self.read_flyout();
         self.announce_update();
         self.menu.reload_skin();
-        if self.menu.skin_changed || !self.panels.is_empty() && self.panels.outdated() {
+        // For a moment there may be no screen at all, such as while they wake up.
+        if self.menu.skin_changed || self.hid_itself.is_some() && self.panels.outdated() {
             self.menu.skin_changed = false;
             return self.build_panels();
         }

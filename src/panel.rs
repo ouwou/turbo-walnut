@@ -281,10 +281,6 @@ fn make(class: PCWSTR, style: WINDOW_EX_STYLE) -> Result<HWND> {
 }
 
 impl Panels {
-    pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
-    }
-
     /// Makes one for each screen. With `hides`, they are only there when they are needed.
     pub fn build(&mut self, skin: &Skin, hides: bool) {
         self.clear();
@@ -329,7 +325,7 @@ impl Panels {
             let _ = unsafe { DestroyWindow(p.hwnd) };
         }
         (self.resting, self.dragged, self.busy, self.painted) = (None, None, false, None);
-        (self.pulled, self.carried) = (None, None);
+        (self.pulled, self.carried, self.wants) = (None, None, None);
     }
 
     /// A screen came, went or changed.
@@ -1774,8 +1770,22 @@ fn place_for_tests() -> Option<(i32, i32)> {
     Some((x.parse().ok()?, y.parse().ok()?))
 }
 
+/// Tests cannot plug in screens, so a file says which there are: "left top right bottom dpi" in each line.
+fn screens_for_tests() -> Option<Vec<Screen>> {
+    let file = std::env::var_os("WALNUT_SCREENS").filter(|_| cfg!(debug_assertions))?;
+    let one = |(n, line): (usize, &str)| {
+        let all: Vec<i32> = line.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        let &[left, top, right, bottom, dpi] = &all[..] else { return None };
+        Some(Screen { monitor: n as isize + 1, rect: RECT { left, top, right, bottom }, dpi: dpi as u32 })
+    };
+    Some(std::fs::read_to_string(file).ok()?.lines().enumerate().filter_map(one).collect())
+}
+
 /// The main one first.
 fn screens() -> Vec<Screen> {
+    if let Some(all) = screens_for_tests() {
+        return all;
+    }
     unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
         unsafe {
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };

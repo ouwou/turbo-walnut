@@ -50,9 +50,13 @@ Whatever no element covers is not part of the window, so it can have any shape.
 Types are `shape`, `image`, `text`, `button`, `search`, `list`, `clock` and `visualizer`, and in the
 panel also `windows`, `pinned`, `tray` and `meter`.
 
-- Texts can have `{time}`, `{date}`, `{day}`, `{month}`, `{skin}`, `{count}` and `{note}` in them.
+- Texts can have `{time}`, `{date}`, `{day}`, `{month}`, `{skin}`, `{user}` (the name
+  of who is logged in), `{count}` and `{note}` in them. `image = "{user}"` is the picture of the account.
 - Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. A list of colors is a gradient.
-- `action` of a button is `close`, `next-skin`, or `type:` and what to type, as in `type:shut down`.
+- `action` of a button is `close`, `next-skin`, or `type:` and what to type, as in `type:shut down`. "all
+  programs" lists every app. `open:` and one of these opens it: `user`, `desktop`, `documents`, `pictures`,
+  `music`, `videos`, `downloads`, `games`, `recent`, `computer`, `network`, `connections`, `trash`, `printers`,
+  `programs`, `control`, `defaults`, `settings`, `run`, `help`.
 - Dragging anything that is not a button, the search box or the list moves the window.
 
 ## The panel

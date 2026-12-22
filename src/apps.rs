@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::PropertiesSystem::*;
@@ -417,10 +418,43 @@ pub fn icon(of: &str, size: i32) -> Option<Picture> {
     icon_without_plate(of, size as u32).or_else(|| icon_of_windows(of, size))
 }
 
+/// The name of whoever is logged in. Pictures for others must not show it.
+pub fn user() -> String {
+    let made_up = std::env::var("WALNUT_USER").ok().filter(|_| cfg!(debug_assertions));
+    made_up.or_else(|| std::env::var("USERNAME").ok()).unwrap_or_default()
+}
+
+/// The picture of the account, as the lock screen shows it.
+pub fn picture_of_user() -> Option<Picture> {
+    type Ask = unsafe extern "system" fn(PCWSTR, u32, PWSTR, u32) -> HRESULT;
+    const MAKE: u32 = 0x8000_0000;
+    let common = PathBuf::from(std::env::var_os("ProgramData")?).join(r"Microsoft\User Account Pictures\user.png");
+    let mut path = [0u16; 260];
+    let own = unsafe {
+        // It has no name.
+        let ask = GetProcAddress(GetModuleHandleW(w!("shell32.dll")).ok()?, PCSTR(261 as _));
+        ask.and_then(|f| {
+            let ask: Ask = std::mem::transmute(f);
+            ask(PCWSTR::null(), MAKE, PWSTR(path.as_mut_ptr()), path.len() as u32).is_ok().then_some(())
+        })
+    };
+    let end = path.iter().position(|c| *c == 0).unwrap_or(0);
+    let made_up = cfg!(debug_assertions) && std::env::var_os("WALNUT_USER").is_some();
+    let own = own.filter(|_| !made_up).map(|_| PathBuf::from(String::from_utf16_lossy(&path[..end])));
+    [own, Some(common)]
+        .into_iter()
+        .flatten()
+        .find_map(|p| picture_of_file(&p.to_string_lossy(), 96, SIIGBF_RESIZETOFIT))
+}
+
 fn icon_of_windows(of: &str, size: i32) -> Option<Picture> {
+    picture_of_file(of, size, SIIGBF_ICONONLY)
+}
+
+fn picture_of_file(of: &str, size: i32, kind: SIIGBF) -> Option<Picture> {
     unsafe {
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(of), None).ok()?;
-        let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY).ok()?;
+        let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, kind).ok()?;
         let mut info = BITMAP::default();
         GetObjectW(bitmap.into(), size_of::<BITMAP>() as i32, Some(&mut info as *mut _ as *mut _));
         let (width, height) = (info.bmWidth, info.bmHeight.abs());

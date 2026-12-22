@@ -1936,7 +1936,10 @@ fn click(x: f32, y: f32) {
             "next-skin" => key_skin(),
             // Whatever can be typed: a button "Shut down" is `type:shut down`.
             other => {
-                if let Some(text) = other.strip_prefix("type:") {
+                if let Some(place) = other.strip_prefix("open:") {
+                    hide();
+                    open_place(place);
+                } else if let Some(text) = other.strip_prefix("type:") {
                     with(|w| {
                         w.menu.erase(0, w.menu.text.len());
                         w.menu.put(text);
@@ -1963,6 +1966,40 @@ fn click(x: f32, y: f32) {
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(LPARAM(0)));
         },
         None => {}
+    }
+}
+
+/// What buttons of a skin can open. Only these, as a skin may come from anybody.
+const PLACES: [(&str, &str); 20] = [
+    ("user", "shell:Profile"),
+    ("desktop", "shell:Desktop"),
+    ("documents", "shell:Personal"),
+    ("pictures", "shell:My Pictures"),
+    ("music", "shell:My Music"),
+    ("videos", "shell:My Video"),
+    ("downloads", "shell:Downloads"),
+    ("games", "shell:::{ED228FDF-9EA8-4870-83B1-96B02CFE0D52}"),
+    ("recent", "shell:Recent"),
+    ("computer", "shell:MyComputerFolder"),
+    ("network", "shell:NetworkPlacesFolder"),
+    ("connections", "shell:ConnectionsFolder"),
+    ("trash", "shell:RecycleBinFolder"),
+    ("printers", "shell:PrintersFolder"),
+    ("programs", "shell:AppsFolder"),
+    ("control", "shell:ControlPanelFolder"),
+    ("defaults", "ms-settings:defaultapps"),
+    ("settings", "ms-settings:"),
+    ("run", "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}"),
+    ("help", "https://support.microsoft.com/windows"),
+];
+
+fn open_place(name: &str) {
+    let Some((_, place)) = PLACES.iter().find(|p| p.0 == name) else { return };
+    if place.starts_with("shell:::") {
+        // Only Explorer knows what to do with these.
+        let _ = std::process::Command::new("explorer.exe").arg(place).spawn();
+    } else {
+        open(place);
     }
 }
 
@@ -2064,6 +2101,8 @@ pub fn panel_action(action: &str) {
             if let Some(n) = action.strip_prefix("desktop:").and_then(|n| n.parse().ok()) {
                 desktops::go_to(n);
                 with(Window::refresh_panels);
+            } else if let Some(place) = action.strip_prefix("open:") {
+                open_place(place);
             } else if let Some(text) = action.strip_prefix("type:") {
                 show();
                 with(|w| {

@@ -273,7 +273,11 @@ impl Painter {
         for name in names.filter(|n| !self.images.contains_key(*n)).collect::<Vec<_>>() {
             let used: u32 =
                 self.images.values().flatten().map(|b| unsafe { b.GetPixelSize() }).map(|s| s.width * s.height).sum();
-            let bitmap = read_png(skin, name, MOST_PIXELS - used).and_then(|p| self.upload(&p).ok());
+            let picture = match &**name {
+                "{user}" => crate::apps::picture_of_user(),
+                _ => read_png(skin, name, MOST_PIXELS - used),
+            };
+            let bitmap = picture.and_then(|p| self.upload(&p).ok());
             self.images.insert(name.clone(), bitmap);
         }
         unsafe {
@@ -345,6 +349,7 @@ impl Painter {
                         .replace("{cpu}", &format!("{:.0}", view.busy.last().unwrap_or(&0.0) * 100.0))
                         .replace("{memory}", &format!("{:.0}", view.memory * 100.0))
                         .replace("{skin}", &skin.name)
+                        .replace("{user}", &crate::apps::user())
                         .replace("{note}", view.note)
                         .replace("{count}", &view.items.len().to_string())
                         .replace("{play}", view.media.map_or("", Media::symbol))

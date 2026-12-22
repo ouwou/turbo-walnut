@@ -296,14 +296,17 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
             out.push((f.score + more(&key) + habit(times) - if a.minor { 30.0 } else { 0.0 }, item));
         }
     }
-    if typed.len() == 0 && out.is_empty() {
+    // What a button for all programs types.
+    let everything = text.trim().eq_ignore_ascii_case("all programs");
+    if everything || typed.len() == 0 && out.is_empty() {
+        out.clear();
         let all = apps.iter().filter(|a| !a.minor);
         out.extend(all.map(|a| {
             let action = Action::App(a.id.clone(), a.target.clone());
             (0.0, Item { title: a.title.clone(), marks: vec![], about: a.about.clone(), action, private: false })
         }));
     }
-    if typed.len() >= 2 {
+    if typed.len() >= 2 && !everything {
         for (title, about, command) in COMMANDS {
             if let Some(f) = fit(&typed, &Name::new(title), &[]) {
                 let action = Action::Command(command);
@@ -340,7 +343,7 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
     // Equal ones by name and then by id, so that they are always in the same order.
     let id = |i: &Item| i.key().unwrap_or_default();
     out.sort_by(|(a, x), (b, y)| b.total_cmp(a).then_with(|| x.title.cmp(&y.title)).then_with(|| id(x).cmp(&id(y))));
-    out.truncate(MOST_APPS);
+    out.truncate(if everything { usize::MAX } else { MOST_APPS });
     let mut out: Vec<Item> = out.into_iter().map(|o| o.1).collect();
     if let Some(a) = math::answer(text) {
         out.insert(

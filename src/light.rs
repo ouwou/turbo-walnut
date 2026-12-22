@@ -108,7 +108,8 @@ impl Outside {
         let mut all = vec![PHYSICAL_MONITOR::default(); count as usize];
         unsafe { GetPhysicalMonitorsFromHMONITOR(screen, &mut all) }.ok()?;
         // All of them are closed again, though more than one only happens with copies of a picture.
-        all.into_iter().map(Self).next()
+        let mut all: Vec<Self> = all.into_iter().map(Self).collect();
+        (!all.is_empty()).then(|| all.swap_remove(0))
     }
 
     fn range(&self) -> Option<Range> {

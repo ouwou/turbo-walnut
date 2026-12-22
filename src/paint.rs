@@ -1,7 +1,9 @@
 //! Draws a skin with Direct2D into a bitmap with transparency, which is then the window.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -131,6 +133,20 @@ pub fn cells(e: &Element, count: usize) -> Vec<[f32; 4]> {
     (0..used).map(|i| [x + (i % columns) as f32 * size, top + (i / columns) as f32 * size, size, size]).collect()
 }
 
+/// One for all windows of a thread, as each has buffers of several MB for gradients and round corners.
+/// It is never let go: at the end of a process that would be too late for it.
+fn factory() -> Result<ID2D1Factory> {
+    thread_local!(static SHARED: RefCell<Option<ManuallyDrop<ID2D1Factory>>> = const { RefCell::new(None) });
+    SHARED.with_borrow_mut(|shared| {
+        if let Some(factory) = shared {
+            return Ok(ID2D1Factory::clone(factory));
+        }
+        let new: ID2D1Factory = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? };
+        *shared = Some(ManuallyDrop::new(new.clone()));
+        Ok(new)
+    })
+}
+
 pub struct Painter {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
@@ -149,7 +165,7 @@ pub struct Painter {
 impl Painter {
     pub fn new() -> Result<Self> {
         unsafe {
-            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let d2d = factory()?;
             let dwrite = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let target = d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,

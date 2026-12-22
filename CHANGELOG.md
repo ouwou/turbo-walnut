@@ -19,6 +19,7 @@
 - Comments in config.toml stay when settings are saved. With a mistake in it, Turbo Walnut says where and leaves
   the file alone, instead of starting over with its own settings
 - Needs less of the processor while nothing happens
+- Needs 4 to 11 MB less memory once the menu was open, depending on the skin
 - Only one process watches over the taskbar, however often it comes and goes
 
 ## 0.2.1

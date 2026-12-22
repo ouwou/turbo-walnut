@@ -4,11 +4,13 @@
 
 A start menu and taskbar for Windows that look however you want.
 
-![The taskbar in 17 skins](docs/panels.png)
+![The taskbar in 17 of the skins](docs/panels.png)
 
-![The start menu in 17 skins](docs/menus.png)
+![The start menu in 17 of the skins](docs/menus.png)
 
-- **Skins** of any shape: a text file and some pictures. 17 come with it, and
+![Windows 98, 2000, XP, Vista and 7](docs/windows.png)
+
+- **Skins** of any shape: a text file and some pictures. 22 come with it, and
   [SKINS.md](SKINS.md) says how to make one. "Share this skin" packs one into a file, and opening such
   a `.walnut` file adds it. There is nothing in a skin that could run.
 - **Everything can be changed** in the settings, which have the look of the skin too: every color of it, its

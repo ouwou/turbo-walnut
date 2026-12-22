@@ -463,6 +463,7 @@ selected_image = "start-down.png"
 
 [[panel.element]]
 type = "pinned"
+snug = true
 rect = [104, 3, 144, 24]
 row = 24
 gap = 0
@@ -667,6 +668,7 @@ slice = [16, 3, 4, 2]
 
 [[panel.element]]
 type = "tray"
+snug = true
 rect = [-194, 6, 108, 18]
 row = 18
 icon = 16
@@ -685,7 +687,7 @@ image = "balloon.png"
 type = "button"
 rect = [-65, 2, 65, 26]
 action = "calendar"
-text = "{time12}"
+text = "{local time}"
 align = "right"
 inset = [0, 13]
 size = 10.67

@@ -9,10 +9,12 @@
 - Widgets without a command: network speed, free memory, free room on the disk, battery, time since the start
   and week of the year
 - Seconds and twelve hours on every clock
+- A pinned app and its windows as one button, and window buttons with or without names, in every skin
 - Turn off files, pages of the Windows Settings or learning in the search
 - Drag the panel to any edge of the screen, or lock it in place with a right-click. At the left and the right,
   every skin stands up
 - Skins are tried on while you go through them in the search, and only stay if you pick one
+- Windows as it was: skins that look like Windows 98, 2000, XP, Vista and 7, drawn from scratch
 - Ten new skins: Bauhaus, Blueprint, Dew, Handheld, Hi-Fi, Meadow, Stardate, Tab, Transit and Vapor
 - Amp and Ooze have a panel
 - A panel that hides comes out when a window wants your attention
@@ -27,6 +29,8 @@
 - Brightness of the screens above the volume, and Bluetooth below the networks
 - The wheel turns the slider it is over
 - The output of your own commands on the panel
+- For skins: pictures for what is under the mouse or chosen, glass that blurs what is behind it, letters
+  without smoothing, and the time and the date as Windows is set to show them
 - "Share this skin" makes a file of it, and opening a .walnut file adds the skin in it
 - What you write into config.toml stays, comments and all. With a mistake in it, Turbo Walnut says where and
   leaves the file alone, instead of starting over with its own settings

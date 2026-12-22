@@ -20,10 +20,11 @@ use crate::apps::{self, Picture};
 use crate::form::{self, Look, Row, Spot};
 use crate::line::{Did, Line};
 use crate::paint::{Painter, View};
+use crate::panel::joined;
 use crate::preview::{self, Wanted};
 use crate::shape::PARTS;
 use crate::side::Edge;
-use crate::skin::{self, Element, Kind, Skin};
+use crate::skin::{self, Align, Element, Kind, Skin};
 use crate::tweak::{Tweak, colors_of, hex, hsv, of_hsv, rgba};
 use crate::widget::{KINDS, MOST, Widget};
 use crate::{Config, Place, home, update, window};
@@ -70,6 +71,7 @@ enum Flag {
     Locked,
     Autohide,
     Titles,
+    Joined,
     Part(&'static str),
     WindowsKey,
     Files,
@@ -536,10 +538,12 @@ impl Settings {
                 out.push(title("How large it is"));
                 out.push(slider(Slide::TaskbarScale, "All of it", c.taskbar_scale));
                 out.push(slider(Slide::Icons, "Icons", c.icons));
-                if c.titles {
+                let (titles, joined) = self.buttons();
+                if titles {
                     out.push(slider(Slide::Buttons, "Widest window button", c.buttons));
                 }
-                out.push(switch(Flag::Titles, "Names on window buttons", "Or only their icons", c.titles));
+                out.push(switch(Flag::Titles, "Names on window buttons", "Or one icon for each app", titles));
+                out.push(switch(Flag::Joined, "Pinned apps hold their windows", "One button for both", joined));
                 out.push(title("What is on it"));
                 for (part, name) in PARTS {
                     out.push(switch(Flag::Part(part), name, "", !c.hide.iter().any(|h| h == part)));
@@ -707,6 +711,14 @@ impl Settings {
         }
         out.push(Row::Buttons(all));
         out
+    }
+
+    /// Whether window buttons have names, and share one with what is pinned.
+    fn buttons(&self) -> (bool, bool) {
+        let c = &self.now.config;
+        let all = self.skin.panel.as_ref().map_or(&[][..], |p| &p.elements);
+        let titled = || all.iter().any(|e| e.kind == Kind::Windows && e.align != Align::Center);
+        (c.titles.unwrap_or_else(titled), c.joined.unwrap_or_else(|| joined(all)))
     }
 
     fn skin_as_it_was(&self) -> Skin {
@@ -1029,7 +1041,7 @@ fn say(text: impl Into<String>) {
 }
 
 fn flip(flag: Flag) {
-    let Some(now) = with(|s| s.now.clone()) else { return };
+    let Some((now, (titles, joined))) = with(|s| (s.now.clone(), s.buttons())) else { return };
     match flag {
         Flag::Autostart => {
             let program = std::env::current_exe().ok().filter(|_| !now.autostart);
@@ -1042,7 +1054,14 @@ fn flip(flag: Flag) {
             let on = match flag {
                 Flag::Panel => &mut c.panel,
                 Flag::Locked => &mut c.locked,
-                Flag::Titles => &mut c.titles,
+                Flag::Titles => {
+                    c.titles = Some(!titles);
+                    return;
+                }
+                Flag::Joined => {
+                    c.joined = Some(!joined);
+                    return;
+                }
                 Flag::WindowsKey => &mut c.windows_key,
                 Flag::Files => &mut c.files,
                 Flag::Pages => &mut c.pages,

@@ -1,0 +1,583 @@
+# The start menu and the taskbar of Windows Vista, with Aero. All of it is drawn anew.
+name = "Windows Vista"
+author = "Turbo Walnut"
+size = [406, 568]
+font = "Segoe UI"
+gap = [0, 0]
+blur = true
+
+[colors]
+glass = "#07131eb3"
+white = "#ffffff"
+ink = "#000000"
+
+# Glass that gets darker towards the bottom
+
+[[element]]
+type = "shape"
+rect = [0, 25, 406, 556]
+radius = 6
+fill = ["#5c5f61dd", "#35383cd0", "#21262bcc", "#10161bc8", "#060d13c6"]
+
+[[element]]
+type = "image"
+rect = [0, 25, 406, 543]
+image = "menu.png"
+
+# The picture of the user stands out at the top
+
+[[element]]
+type = "image"
+rect = [310, 6, 47, 47]
+image = "{user}"
+
+[[element]]
+type = "image"
+rect = [301, -2, 64, 64]
+image = "user.png"
+
+[[element]]
+type = "list"
+rect = [10, 37, 248, 460]
+row = 38
+icon = 32
+inset = [3, 4]
+size = 12
+color = "$ink"
+dim = "#6d6d6d"
+hover_image = "row-hover@2x.png"
+selected_image = "row@2x.png"
+slice = [4, 4, 4, 4]
+
+[[element]]
+type = "button"
+rect = [11, 503, 246, 24]
+hover_image = "row-hover@2x.png"
+slice = [4, 4, 4, 4]
+action = "type:all programs"
+
+[[element]]
+type = "image"
+rect = [18, 508, 8, 12]
+image = "triangle.png"
+
+[[element]]
+type = "text"
+rect = [49, 504, 190, 22]
+text = "All Programs"
+size = 12
+weight = 700
+color = "$ink"
+
+# What is wrong with the skin, or new
+
+[[element]]
+type = "text"
+rect = [134, 504, 116, 22]
+text = "{note}"
+size = 11
+align = "right"
+color = "#6d6d6d"
+
+[[element]]
+type = "search"
+rect = [12, 539, 226, 20]
+text = "Start Search"
+size = 12
+italic = true
+color = "$ink"
+dim = "#575757"
+
+[[element]]
+type = "image"
+rect = [240, 542, 15, 15]
+image = "lens.png"
+
+# Places, on the dark side
+
+[[element]]
+type = "button"
+rect = [266, 69, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:user"
+
+[[element]]
+type = "text"
+rect = [274, 73.5, 122, 23]
+text = "{user}"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 104, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:documents"
+
+[[element]]
+type = "text"
+rect = [274, 108.5, 122, 23]
+text = "Documents"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 139, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:pictures"
+
+[[element]]
+type = "text"
+rect = [274, 143.5, 122, 23]
+text = "Pictures"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 174, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:music"
+
+[[element]]
+type = "text"
+rect = [274, 178.5, 122, 23]
+text = "Music"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 209, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:games"
+
+[[element]]
+type = "text"
+rect = [274, 213.5, 122, 23]
+text = "Games"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 247, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "type:all programs"
+
+[[element]]
+type = "text"
+rect = [274, 251.5, 122, 23]
+text = "Search"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 282, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:recent"
+
+[[element]]
+type = "text"
+rect = [274, 286.5, 122, 23]
+text = "Recent Items"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 317, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:computer"
+
+[[element]]
+type = "text"
+rect = [274, 321.5, 122, 23]
+text = "Computer"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 352, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:network"
+
+[[element]]
+type = "text"
+rect = [274, 356.5, 122, 23]
+text = "Network"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 387, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:connections"
+
+[[element]]
+type = "text"
+rect = [274, 391.5, 122, 23]
+text = "Connect To"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 425, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:control"
+
+[[element]]
+type = "text"
+rect = [274, 429.5, 122, 23]
+text = "Control Panel"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 460, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:defaults"
+
+[[element]]
+type = "text"
+rect = [274, 464.5, 122, 23]
+text = "Default Programs"
+size = 12
+color = "$white"
+
+[[element]]
+type = "button"
+rect = [266, 495, 133, 33]
+hover_image = "place@2x.png"
+slice = [30, 8, 30, 8]
+action = "open:help"
+
+[[element]]
+type = "text"
+rect = [274, 499.5, 122, 23]
+text = "Help and Support"
+size = 12
+color = "$white"
+
+[[element]]
+type = "shape"
+rect = [387, 294, 4, 7]
+points = [[0, 0], [4, 3.5], [0, 7]]
+fill = "$white"
+
+# Off, lock, and the other ways to leave
+
+[[element]]
+type = "button"
+rect = [268, 539, 51, 20]
+image = "shut.png"
+hover_image = "shut-hover.png"
+selected_image = "shut-down.png"
+action = "type:shut down"
+
+[[element]]
+type = "button"
+rect = [320, 539, 51, 20]
+image = "lock.png"
+hover_image = "lock-hover.png"
+selected_image = "lock-down.png"
+action = "type:lock"
+
+[[element]]
+type = "button"
+rect = [372, 539, 21, 20]
+image = "more.png"
+hover_image = "more-hover.png"
+selected_image = "more-down.png"
+action = "type:power menu"
+
+[[element]]
+type = "image"
+rect = [284, 540, 18, 18]
+image = "shut-symbol.png"
+
+[[element]]
+type = "image"
+rect = [337, 540, 18, 18]
+image = "lock-symbol.png"
+
+[[element]]
+type = "shape"
+rect = [381, 544, 5, 9]
+points = [[0, 0], [5, 4.5], [0, 9]]
+fill = "$white"
+
+# The taskbar. The start button stands out over it
+
+[panel]
+loose = true
+size = [0, 34]
+over = 4
+blur = true
+
+[[panel.element]]
+type = "shape"
+rect = [0, 5, 0, 29]
+fill = "$glass"
+
+[[panel.element]]
+type = "image"
+rect = [0, 4, 0, 30]
+image = "gloss.png"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 4, 0, 1]
+fill = "#545657f2"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 33, 0, 1]
+fill = "#000000f0"
+
+[[panel.element]]
+type = "button"
+rect = [4, 0, 52, 34]
+image = "orb.png"
+hover_image = "orb-hover.png"
+selected_image = "orb-pressed.png"
+action = "menu"
+
+# Quick launch
+
+[[panel.element]]
+type = "pinned"
+snug = true
+rect = [62, 7, 184, 24]
+row = 23
+gap = 1
+icon = 16
+dim = "#00000000"
+color = "$white"
+radius = 2
+hover_image = "light@2x.png"
+slice = [4, 4, 4, 4]
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [250, 5, -280, 28]
+row = 160
+gap = 2
+icon = 16
+size = 12
+color = "$white"
+radius = 3
+image = "window@2x.png"
+hover_image = "window-hover@2x.png"
+selected_image = "window-active@2x.png"
+mark_image = "window-mark@2x.png"
+slice = [8, 4, 8, 4]
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [250, 5, -442, 28]
+row = 160
+gap = 2
+icon = 16
+size = 12
+color = "$white"
+radius = 3
+image = "window@2x.png"
+hover_image = "window-hover@2x.png"
+selected_image = "window-active@2x.png"
+mark_image = "window-mark@2x.png"
+slice = [8, 4, 8, 4]
+
+# What plays, like the toolbar of the player
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-436, 7, 90, 24]
+hover_image = "light@2x.png"
+slice = [4, 4, 4, 4]
+action = "media:open"
+
+[[panel.element]]
+when = "media"
+type = "text"
+rect = [-431, 7, 82, 23]
+text = "{title}"
+size = 12
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-342, 9, 19, 20]
+hover_image = "light@2x.png"
+slice = [4, 4, 4, 4]
+action = "media:previous"
+text = "\uE892"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-322, 7, 24, 24]
+image = "ball.png"
+hover_image = "ball-hover.png"
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "$white"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-298, 9, 19, 20]
+hover_image = "light@2x.png"
+slice = [4, 4, 4, 4]
+action = "media:next"
+text = "\uE893"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "$white"
+
+# Desktops, which there were none of: as small as they can be
+
+[[panel.element]]
+type = "button"
+rect = [-274, 9, 13, 9]
+radius = 1.5
+fill = "#ffffff30"
+hover = "#ffffff80"
+selected = "#ffffffc8"
+stroke = "#000000a0"
+action = "desktop:1"
+
+[[panel.element]]
+type = "button"
+rect = [-259, 9, 13, 9]
+radius = 1.5
+fill = "#ffffff30"
+hover = "#ffffff80"
+selected = "#ffffffc8"
+stroke = "#000000a0"
+action = "desktop:2"
+
+[[panel.element]]
+type = "button"
+rect = [-274, 20, 13, 9]
+radius = 1.5
+fill = "#ffffff30"
+hover = "#ffffff80"
+selected = "#ffffffc8"
+stroke = "#000000a0"
+action = "desktop:3"
+
+[[panel.element]]
+type = "button"
+rect = [-259, 20, 13, 9]
+radius = 1.5
+fill = "#ffffff30"
+hover = "#ffffff80"
+selected = "#ffffffc8"
+stroke = "#000000a0"
+action = "desktop:4"
+
+# The tray
+
+[[panel.element]]
+type = "button"
+rect = [-236, 10, 16, 18]
+action = "drawer"
+hover = "#ffffff40"
+selected = "#ffffff50"
+radius = 2.5
+
+[[panel.element]]
+type = "shape"
+rect = [-231, 15, 6, 8]
+points = [[4.6, 0], [6, 1.2], [2.6, 4], [6, 6.8], [4.6, 8], [0, 4]]
+fill = "#ffffffe0"
+
+[[panel.element]]
+type = "button"
+rect = [-218, 9, 18, 18]
+image = "shield.png"
+hover = "#ffffff40"
+radius = 2.5
+action = "notifications"
+
+[[panel.element]]
+type = "tray"
+snug = true
+rect = [-200, 9, 126, 18]
+row = 18
+icon = 16
+hover_image = "light@2x.png"
+slice = [4, 4, 4, 4]
+
+[[panel.element]]
+type = "button"
+rect = [-70, 7, 64, 24]
+hover_image = "light@2x.png"
+slice = [4, 4, 4, 4]
+action = "calendar"
+
+[[panel.element]]
+type = "text"
+rect = [-73, 7, 70, 23]
+text = "{local time}"
+size = 12
+align = "center"
+color = "$white"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#f2f5f8"
+stroke = "#3a3f45"
+radius = 6
+size = 12
+color = "#1c2a3c"
+hover = "#cfe4fe"
+row = 28
+icon = 16
+
+[panel.side]
+width = 72
+margin = [0, 0, 0, 0]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+angle = 0
+fill = ["#07131eb3", "#07131eb3", "#07131eb3", "#6a7077c8"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [-1, 0, 1, 0]
+fill = "#545657f2"

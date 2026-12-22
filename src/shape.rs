@@ -1,7 +1,7 @@
 //! What somebody wants of the taskbar, whatever skin it has: parts that are left out, and how large
 //! the others are. What is beside a part that is gone moves up, and windows get the room.
 
-use crate::skin::{Element, Kind, Panel, When};
+use crate::skin::{Align, Element, Kind, Panel, When};
 
 /// What can be left out, as it is called in the settings and in config.toml.
 pub const PARTS: [(&str, &str); 9] = [
@@ -22,18 +22,22 @@ pub struct Shape {
     /// Of icons and of the widest window button, compared to those of the skin.
     pub icons: f32,
     pub buttons: f32,
-    /// Whether window buttons say what is on them.
-    pub titles: bool,
+    /// Whether window buttons say what is on them, or as the skin has it.
+    pub titles: Option<bool>,
+    /// Whether what is pinned and its windows are one button.
+    pub joined: Option<bool>,
 }
 
 impl Default for Shape {
     fn default() -> Self {
-        Self { hide: vec![], icons: 1.0, buttons: 1.0, titles: true }
+        Self { hide: vec![], icons: 1.0, buttons: 1.0, titles: None, joined: None }
     }
 }
 
 /// How far a frame can be around a part.
 const FRAME: f32 = 8.0;
+/// How wide window buttons with names are where the skin has none.
+const TITLED: f32 = 160.0;
 /// What a panel as wide as the screen is measured at.
 const WIDE: f32 = 1600.0;
 
@@ -275,6 +279,7 @@ impl Shape {
             }
             panel.elements = all.concat();
         }
+        let looks = panel.elements.iter().find(|e| e.kind == Kind::Windows).cloned();
         for e in &mut panel.elements {
             if matches!(e.kind, Kind::Pinned | Kind::Windows | Kind::Tray) {
                 e.icon *= self.icons;
@@ -283,7 +288,27 @@ impl Shape {
                 e.row *= self.icons;
             }
             if e.kind == Kind::Windows {
-                e.row = if self.titles { e.row * self.buttons } else { e.icon + 14.0 + e.gap };
+                let titled = e.align != Align::Center;
+                match self.titles.unwrap_or(titled) {
+                    true if !titled => (e.align, e.row) = (Align::Left, TITLED * self.buttons),
+                    true => e.row *= self.buttons,
+                    false if titled => (e.align, e.row) = (Align::Center, e.icon + 14.0 + e.gap),
+                    false => e.row *= self.icons,
+                }
+            }
+            if let Some(joined) = self.joined.filter(|_| e.kind == Kind::Pinned) {
+                // Then they also have to show which one is active, or wants something.
+                if let Some(w) = looks.as_ref().filter(|_| joined && !e.joined) {
+                    e.selected = e.selected.take().or(w.selected.clone());
+                    e.mark = e.mark.take().or(w.mark.clone());
+                    if e.image.is_none() && w.image.is_some() {
+                        (e.image, e.slice) = (w.image.clone(), w.slice);
+
+                        e.hover_image = w.hover_image.clone().or(e.hover_image.take());
+                        (e.selected_image, e.mark_image) = (w.selected_image.clone(), w.mark_image.clone());
+                    }
+                }
+                e.joined = joined;
             }
         }
     }
@@ -294,6 +319,18 @@ mod tests {
     use super::*;
     use crate::side::Edge;
     use crate::skin;
+
+    #[test]
+    fn buttons_can_be_as_in_another_skin() {
+        for (id, names, joined) in [("win7", true, false), ("win98", false, true), ("cde", false, true)] {
+            let shape = Shape { titles: Some(names), joined: Some(joined), ..Default::default() };
+            let panel = skin::load_as(id, &Default::default(), &shape).unwrap().panel.unwrap();
+            let all = panel.laid_out(1600.0, false);
+            let windows = all.iter().find(|e| e.kind == Kind::Windows).unwrap();
+            assert_eq!((windows.align != Align::Center, windows.row > 100.0), (names, names), "{id}");
+            assert_eq!(crate::panel::joined(&all), joined, "{id}");
+        }
+    }
 
     fn all_hidden(hide: &[&str]) -> Vec<(skin::Skin, skin::Skin)> {
         let shape = Shape { hide: hide.iter().map(|h| h.to_string()).collect(), ..Default::default() };

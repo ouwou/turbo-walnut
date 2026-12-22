@@ -545,6 +545,7 @@ bevel = ["$white", "$shadow"]
 
 [[panel.element]]
 type = "pinned"
+snug = true
 rect = [70, 4, 138, 22]
 row = 23
 gap = 0
@@ -769,6 +770,7 @@ image = "chevron.png"
 
 [[panel.element]]
 type = "tray"
+snug = true
 rect = [-193, 6, 108, 18]
 row = 18
 icon = 16
@@ -787,7 +789,7 @@ image = "mail.png"
 type = "button"
 rect = [-66, 6, 62, 18]
 action = "calendar"
-text = "{time12}"
+text = "{local time}"
 align = "right"
 inset = [0, 9]
 size = 10.67

@@ -6,6 +6,9 @@ use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 
 use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::{
+    DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, TIME_FORMAT_FLAGS, TIME_NOSECONDS,
+};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
@@ -45,6 +48,8 @@ pub struct View<'a> {
     pub pinned: &'a [String],
     /// Which of them have a window.
     pub running: &'a [bool],
+    /// Their windows, where those have no buttons of their own.
+    pub open: &'a [Option<Task>],
     pub tasks: &'a [Task],
     /// The icons beside the clock, by what the painter knows them by.
     pub tray: &'a [String],
@@ -79,6 +84,7 @@ impl Default for View<'_> {
             desktop: 1,
             pinned: &[],
             running: &[],
+            open: &[],
             tasks: &[],
             tray: &[],
             drawer_open: false,
@@ -105,9 +111,9 @@ pub struct Now {
 }
 
 impl Now {
-    /// As the skin has it, unless somebody wants all clocks alike.
-    fn time(&self, twelve: bool) -> String {
-        let twelve = self.twelve.unwrap_or(twelve);
+    /// With 24 hours, unless somebody wants all clocks to have twelve.
+    fn time(&self) -> String {
+        let twelve = self.twelve == Some(true);
         let hour = match self.hour % 12 {
             _ if !twelve => format!("{:02}", self.hour),
             0 => "12".into(),
@@ -116,6 +122,19 @@ impl Now {
         let second = self.second.map_or(String::new(), |s| format!(":{s:02}"));
         let half = if !twelve { "" } else { [" AM", " PM"][(self.hour >= 12) as usize] };
         format!("{hour}:{:02}{second}{half}", self.minute)
+    }
+
+    /// As Windows is set to show it, like "3:06 PM", unless somebody wants all clocks alike.
+    fn local(&self) -> String {
+        if self.twelve.is_some() {
+            return self.time();
+        }
+        let second = self.second.unwrap_or_default();
+        let time = SYSTEMTIME { wHour: self.hour, wMinute: self.minute, wSecond: second, ..Default::default() };
+        let flags = if self.second.is_some() { TIME_FORMAT_FLAGS(0) } else { TIME_NOSECONDS };
+        let mut text = [0u16; 80];
+        let n = unsafe { GetTimeFormatEx(None, flags, Some(&time), None, Some(&mut text)) };
+        String::from_utf16_lossy(&text[..(n - 1).max(0) as usize])
     }
 }
 
@@ -132,6 +151,8 @@ pub struct Task {
     /// How far, and which kind, as the program said.
     pub progress: Option<(f32, u32)>,
     pub badge: Option<String>,
+    /// How many windows the button is for.
+    pub count: usize,
 }
 
 /// Where each of what is pinned, or each window, goes: side by side, unless it is a column.
@@ -188,6 +209,8 @@ pub struct Painter {
     icons: HashMap<String, Option<ID2D1Bitmap>>,
     images: HashMap<String, Option<ID2D1Bitmap>>,
     scale: f32,
+    /// The shape its window has now, if what is behind that is blurred.
+    pub outline: RefCell<Vec<RECT>>,
 }
 
 impl Painter {
@@ -223,6 +246,7 @@ impl Painter {
                 icons: HashMap::new(),
                 images: HashMap::new(),
                 scale: 1.0,
+                outline: RefCell::default(),
             })
         }
     }
@@ -267,7 +291,7 @@ impl Painter {
         if self.icons.len() > 600 {
             self.icons.clear();
         }
-        let bitmap = picture.and_then(|p| self.upload(&p).ok());
+        let bitmap = picture.and_then(|p| self.upload(&p, 1.0).ok());
         self.icons.insert(of, bitmap);
     }
 
@@ -278,12 +302,14 @@ impl Painter {
 
     /// One that is not of the skin. There is a colon in its name, which files cannot have.
     pub fn add_image(&mut self, name: String, picture: &Picture) {
-        let bitmap = self.upload(picture).ok();
+        let bitmap = self.upload(picture, 1.0).ok();
         self.images.insert(name, bitmap);
     }
 
-    fn upload(&self, p: &Picture) -> Result<ID2D1Bitmap> {
-        let props = D2D1_BITMAP_PROPERTIES { pixelFormat: pixel_format(), dpiX: 96.0, dpiY: 96.0 };
+    /// With so many pixels for a unit of `slice`.
+    fn upload(&self, p: &Picture, dense: f32) -> Result<ID2D1Bitmap> {
+        let dpi = 96.0 * dense;
+        let props = D2D1_BITMAP_PROPERTIES { pixelFormat: pixel_format(), dpiX: dpi, dpiY: dpi };
         let size = D2D_SIZE_U { width: p.width, height: p.height };
         unsafe { self.target.CreateBitmap(size, Some(p.pixels.as_ptr().cast()), p.width * 4, &props) }
     }
@@ -314,7 +340,8 @@ impl Painter {
                 "{user}" => crate::apps::picture_of_user(),
                 _ => read_png(skin, name, MOST_PIXELS - used),
             };
-            let bitmap = picture.and_then(|p| self.upload(&p).ok());
+            let dense = if name.ends_with("@2x.png") { 2.0 } else { 1.0 };
+            let bitmap = picture.and_then(|p| self.upload(&p, dense).ok());
             self.images.insert(name.clone(), bitmap);
         }
         unsafe {
@@ -383,13 +410,18 @@ impl Painter {
             if !e.flat || hovered || down {
                 self.bevel(skin, e, e.rect, down)?;
             }
-            self.image_of(skin, e, e.rect, on);
+            let other = if down { &e.selected_image } else { &None };
+            let other = other.as_ref().or(e.hover_image.as_ref().filter(|_| hovered));
+            if let Some(bitmap) = self.picture(other.or(e.image.as_ref())) {
+                self.image(skin, bitmap, e.rect, e.slice, e.opacity);
+            }
             match e.kind {
                 Kind::Text | Kind::Button if !e.text.is_empty() => {
                     let text = e
                         .text
-                        .replace("{time12}", &view.now.time(true))
-                        .replace("{time}", &view.now.time(false))
+                        .replace("{time}", &view.now.time())
+                        .replace("{local time}", &put(&e.text, "{local time}", || view.now.local()))
+                        .replace("{local date}", &put(&e.text, "{local date}", local_date))
                         .replace("{date}", &format!("{} {} {}", view.now.weekday, view.now.day, view.now.month))
                         .replace("{day}", &view.now.day.to_string())
                         .replace("{month}", view.now.month)
@@ -414,9 +446,11 @@ impl Painter {
                     let [left, right] = e.inset.unwrap_or_default();
                     let wide = e.rect[2] - left - right;
                     // Skins leave room for what they show themselves. Longer ones are smaller.
-                    let longer = e.text.contains("{time") && (view.now.twelve.is_some() || view.now.second.is_some());
+                    let own = view.now.twelve.is_none() && view.now.second.is_none();
+                    let longer = e.text.contains("{local") || e.text.contains("{time") && !own;
                     let by = if longer { (wide / self.measure(skin, e, &text).max(1.0)).min(1.0) } else { 1.0 };
                     let layout = self.layout(skin, e, &text, e.size * by, wide, e.rect[3], e.align)?;
+                    slant(e, &layout)?;
                     let color = match () {
                         _ if on && e.selected_color.is_some() => &e.selected_color,
                         _ if hovered && e.hover_color.is_some() => &e.hover_color,
@@ -582,7 +616,9 @@ impl Painter {
             let count = if windows { view.tasks.len() } else { view.pinned.len() };
             for (n, rect) in slots(e, count).into_iter().enumerate() {
                 let [x, y, w, h] = rect;
-                let task = view.tasks.get(n).filter(|_| windows);
+                let task = if windows { view.tasks.get(n) } else { view.open.get(n).and_then(Option::as_ref) };
+                // Without titles, the icon is in the middle.
+                let titled = windows && e.align != Align::Center;
                 let hovered = view.mouse.is_some_and(|(mx, my)| mx >= x && mx < x + w && my >= y && my < y + h);
                 let active = task.is_some_and(|t| t.active);
                 let mark = e.mark.as_deref().filter(|_| task.is_some_and(|t| t.flashing && !t.active));
@@ -597,8 +633,16 @@ impl Painter {
                     Some(f) => Some(self.fill(skin, f, rect, e.angle, e.opacity)?),
                     None => mark.map(|m| self.color(skin, Some(m), 1.0)?.cast()).transpose()?,
                 };
-                if task.is_some() {
-                    self.image_of(skin, e, rect, active);
+                let plate = match task {
+                    Some(t) if t.active => e.selected_image.as_ref().or(e.image.as_ref()),
+                    Some(t) if t.flashing => e.mark_image.as_ref().or(e.image.as_ref()),
+                    _ if hovered => e.hover_image.as_ref().or(e.image.as_ref().filter(|_| task.is_some())),
+                    _ => e.image.as_ref().filter(|_| task.is_some()),
+                };
+                // With a title, that says how many there are.
+                let count = task.filter(|_| plate.is_some() && !titled).map_or(1, |t| t.count);
+                if let Some(bitmap) = self.picture(plate) {
+                    self.plate(skin, bitmap, rect, e, count);
                 }
                 if let Some(brush) = brush.filter(|_| !active || e.selected.is_some() || e.selected_image.is_none()) {
                     self.target.FillRoundedRectangle(&shape, &brush);
@@ -606,17 +650,24 @@ impl Painter {
                 if !e.flat || hovered || active {
                     self.bevel(skin, e, rect, active || hovered && view.pressed)?;
                 }
+                // Behind the icon, all over the plate.
+                let progress = task.and_then(|t| t.progress).map(progress);
+                if let Some((far, color, faint)) = progress.filter(|_| plate.is_some()) {
+                    let inner = [x + 2.0, y + 2.0, (w - behind(count) - 4.0) * far, h - 4.0];
+                    self.target.FillRectangle(&area(inner), &self.color(skin, Some(color), faint * 0.6)?);
+                }
                 let icon = e.icon.min(w - 4.0).min(h - 2.0).max(0.0);
                 let [before, after] = e.inset.unwrap_or([7.0, 6.0]);
-                let left = if task.is_some() { x + before.min((w - icon) / 2.0) } else { x + (w - icon) / 2.0 };
-                let of = task.map_or_else(|| &view.pinned[n], |t| &t.icon);
+                let middle = (w - behind(count) - icon) / 2.0;
+                let left = if titled { x + before.min(middle) } else { x + middle };
+                let of = task.filter(|_| windows).map_or_else(|| &view.pinned[n], |t| &t.icon);
                 if let Some(Some(bitmap)) = self.icons.get(of) {
                     let at = area([left, y + (h - icon) / 2.0, icon, icon]);
-                    let faint = if task.is_some_and(|t| t.minimized) { 0.55 } else { 1.0 };
+                    let faint = if task.is_some_and(|t| t.minimized && plate.is_none()) { 0.55 } else { 1.0 };
                     let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
                     self.target.DrawBitmap(bitmap, Some(&at), faint, mode, None);
                 }
-                if task.is_none() && view.running.get(n) == Some(&true) {
+                if !windows && plate.is_none() && view.running.get(n) == Some(&true) {
                     let line = self.color(skin, e.dim.as_deref().or(e.color.as_deref()), 1.0)?;
                     self.target.FillRectangle(&area([x + w / 2.0 - 7.0, y + h - 5.0, 14.0, 2.0]), &line);
                 }
@@ -626,15 +677,7 @@ impl Painter {
                     let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
                     self.target.DrawBitmap(bitmap, Some(&at), 1.0, mode, None);
                 }
-                if let Some((far, kind)) = task.and_then(|t| t.progress) {
-                    // Failed, paused, or on its way.
-                    let color = match kind {
-                        4 => "#c03030",
-                        8 => "#d0a020",
-                        _ => "#3c9a50",
-                    };
-                    let far = if kind == 1 { 1.0 } else { far.clamp(0.0, 1.0) };
-                    let faint = if kind == 1 { 0.45 } else { 1.0 };
+                if let Some((far, color, faint)) = progress.filter(|_| plate.is_none()) {
                     let brush = self.color(skin, Some(color), faint)?;
                     // As far in as a round corner is at the lower edge of the line, 2 above that of the button.
                     let round = e.radius.min(w / 2.0).min(h / 2.0);
@@ -642,7 +685,7 @@ impl Painter {
                     self.target.FillRectangle(&area([x + inset, y + h - 5.0, (w - 2.0 * inset) * far, 3.0]), &brush);
                 }
                 let (from, room) = (left + icon + after, x + w - left - icon - after - 7.0);
-                if let Some(task) = task.filter(|_| room > 12.0) {
+                if let Some(task) = task.filter(|_| titled && room > 12.0) {
                     let weight = e.selected_weight.filter(|_| active).unwrap_or(e.weight);
                     let bold = Element { weight, ..e.clone() };
                     let layout = self.layout(skin, &bold, &task.title, e.size, room, h, Align::Left)?;
@@ -668,6 +711,9 @@ impl Painter {
                 if let Some(f) = e.hover.as_ref().filter(|_| hovered) {
                     self.target.FillRectangle(&area(cell), &self.fill(skin, f, cell, e.angle, 1.0)?);
                     self.bevel(skin, e, cell, view.pressed)?;
+                }
+                if let Some(bitmap) = self.picture(e.hover_image.as_ref().filter(|_| hovered)) {
+                    self.image(skin, bitmap, cell, e.slice, 1.0);
                 }
                 if let Some(Some(bitmap)) = self.icons.get(key) {
                     let at = area([x + (w - e.icon) / 2.0, y + (h - e.icon) / 2.0, e.icon, e.icon]);
@@ -706,12 +752,22 @@ impl Painter {
         }
     }
 
-    /// The picture of an element, or the one for while it is `on`.
-    unsafe fn image_of(&self, skin: &Skin, e: &Element, rect: [f32; 4], on: bool) {
-        let name = e.selected_image.as_ref().filter(|_| on).or(e.image.as_ref());
-        if let Some(Some(bitmap)) = name.map(|i| self.images.get(i).and_then(Option::as_ref)) {
-            unsafe { self.image(skin, bitmap, rect, e.slice, e.opacity) };
+    fn picture(&self, name: Option<&String>) -> Option<&ID2D1Bitmap> {
+        self.images.get(name?)?.as_ref()
+    }
+
+    /// The button of some windows, with the edges of up to two more behind it.
+    unsafe fn plate(&self, skin: &Skin, bitmap: &ID2D1Bitmap, [x, y, w, h]: [f32; 4], e: &Element, count: usize) {
+        let more = behind(count);
+        let mut out = 0.0;
+        while out < more {
+            let strip = area([x + w - out - EDGE, y, EDGE, h]);
+            unsafe { self.target.PushAxisAlignedClip(&strip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+            unsafe { self.image(skin, bitmap, [x, y, w - out, h], e.slice, e.opacity) };
+            unsafe { self.target.PopAxisAlignedClip() };
+            out += EDGE;
         }
+        unsafe { self.image(skin, bitmap, [x, y, w - more, h], e.slice, e.opacity) };
     }
 
     unsafe fn image(&self, skin: &Skin, bitmap: &ID2D1Bitmap, rect: [f32; 4], slice: Option<[f32; 4]>, opacity: f32) {
@@ -748,6 +804,7 @@ impl Painter {
             let color = self.color(skin, e.color.as_deref(), 1.0)?;
             if view.text.is_empty() {
                 let hint = self.layout(skin, e, &e.text, e.size, w, h, Align::Left)?;
+                slant(e, &hint)?;
                 self.text(&hint, x + 2.0, y, self.color(skin, e.dim.as_deref().or(e.color.as_deref()), 1.0)?)?;
             }
             let layout = self.layout(skin, e, view.text, e.size, 100_000.0, h, Align::Left)?;
@@ -810,6 +867,10 @@ impl Painter {
                     let brush = self.fill(skin, f, row, e.angle, 1.0)?;
                     let shape = D2D1_ROUNDED_RECT { rect: area(row), radiusX: e.radius, radiusY: e.radius };
                     self.target.FillRoundedRectangle(&shape, &brush);
+                }
+                let image = if selected { &e.selected_image } else { &e.hover_image };
+                if let Some(bitmap) = self.picture(image.as_ref().filter(|_| selected || hovered)) {
+                    self.image(skin, bitmap, row, e.slice, 1.0);
                 }
                 let hot = hot.as_ref().filter(|_| hovered && !selected);
                 let color = if selected { &chosen } else { hot.unwrap_or(&normal) };
@@ -967,7 +1028,7 @@ impl Painter {
             [c.b, c.g, c.r, 1.0].map(|v| (v * c.a * 255.0).round() as u8)
         };
         let (a, b) = (pixel(a), pixel(b));
-        let bitmap = self.upload(&Picture { width: 2, height: 2, pixels: [a, b, b, a].concat() })?;
+        let bitmap = self.upload(&Picture { width: 2, height: 2, pixels: [a, b, b, a].concat() }, 1.0)?;
         let tiles = D2D1_BITMAP_BRUSH_PROPERTIES {
             extendModeX: D2D1_EXTEND_MODE_WRAP,
             extendModeY: D2D1_EXTEND_MODE_WRAP,
@@ -1075,6 +1136,23 @@ impl Drop for Painter {
     }
 }
 
+fn slant(e: &Element, text: &IDWriteTextLayout) -> Result<()> {
+    let style = if e.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+    unsafe { text.SetFontStyle(style, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX }) }
+}
+
+/// What stands for something, if a text has it.
+fn put(text: &str, name: &str, what: impl Fn() -> String) -> String {
+    if text.contains(name) { what() } else { String::new() }
+}
+
+/// As Windows is set to show it, like "10/26/2009".
+fn local_date() -> String {
+    let mut text = [0u16; 80];
+    let n = unsafe { GetDateFormatEx(None, DATE_SHORTDATE, None, None, Some(&mut text), None) };
+    String::from_utf16_lossy(&text[..(n - 1).max(0) as usize])
+}
+
 fn pixel_format() -> D2D1_PIXEL_FORMAT {
     D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }
 }
@@ -1082,6 +1160,24 @@ fn pixel_format() -> D2D1_PIXEL_FORMAT {
 /// Symbols are smooth unless they are told not to, as they are not made for less.
 fn is_sharp(skin: &Skin, e: &Element) -> bool {
     e.sharp.unwrap_or(skin.sharp && e.font.as_deref() != Some("Segoe MDL2 Assets"))
+}
+
+/// How far, in which color, and how much of that is seen.
+fn progress((far, kind): (f32, u32)) -> (f32, &'static str, f32) {
+    // Failed, paused, or on its way.
+    let color = match kind {
+        4 => "#c03030",
+        8 => "#d0a020",
+        _ => "#3c9a50",
+    };
+    if kind == 1 { (1.0, color, 0.45) } else { (far.clamp(0.0, 1.0), color, 1.0) }
+}
+
+/// How wide the edge of another window behind a button is, and those of all.
+const EDGE: f32 = 4.0;
+
+fn behind(count: usize) -> f32 {
+    (count.clamp(1, 3) - 1) as f32 * EDGE
 }
 
 /// Also if they only touch, as lines are drawn on the edge.
@@ -1165,8 +1261,12 @@ mod tests {
     #[test]
     fn clocks_go_as_somebody_wants() {
         let clock = |hour, twelve, second| super::Now { hour, minute: 5, twelve, second, ..Default::default() };
-        let now = |hour, twelve, second| clock(hour, Some(twelve), second).time(!twelve);
-        assert_eq!([clock(17, None, None).time(false), clock(17, None, None).time(true)], ["17:05", "5:05 PM"]);
+        let now = |hour, twelve, second| clock(hour, Some(twelve), second).time();
+        assert_eq!(clock(17, None, None).time(), "17:05");
+        // However that is written here.
+        let [short, long] = [None, Some(9)].map(|s| clock(17, None, s).local());
+        assert!(short.contains("05") && !short.contains("09") && long.contains("09"), "{short} {long}");
+        assert_eq!(clock(17, Some(true), None).local(), "5:05 PM");
         assert_eq!([now(0, false, None), now(17, false, Some(3))], ["00:05", "17:05:03"]);
         assert_eq!(
             [now(0, true, None), now(12, true, None), now(23, true, Some(9))],

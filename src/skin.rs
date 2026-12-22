@@ -119,8 +119,11 @@ pub struct Element {
     #[serde(default)]
     pub smooth: bool,
     pub image: Option<String>,
-    /// In its place while the button is on, or the window is the active one.
+    /// In place of `image`: under the mouse, while it is held down or chosen, and for a window that
+    /// wants attention.
+    pub hover_image: Option<String>,
     pub selected_image: Option<String>,
+    pub mark_image: Option<String>,
     /// Left, top, right and bottom edges of the image that are not stretched.
     pub slice: Option<[f32; 4]>,
     #[serde(default = "one")]
@@ -133,6 +136,9 @@ pub struct Element {
     pub size: f32,
     #[serde(default = "weight")]
     pub weight: i32,
+    /// Of a search box, only its hint.
+    #[serde(default)]
+    pub italic: bool,
     pub color: Option<String>,
     #[serde(default)]
     pub align: Align,
@@ -148,6 +154,12 @@ pub struct Element {
     pub row: f32,
     #[serde(default = "icon")]
     pub icon: f32,
+    /// What is pinned, or the tray, is as wide as its icons. See `side::pack`.
+    #[serde(default)]
+    pub snug: bool,
+    /// What is pinned and its windows are one button, as in Windows 7. See `panel::joined`.
+    #[serde(default)]
+    pub joined: bool,
     pub selected: Option<Fill>,
     pub selected_color: Option<String>,
     /// Of the title of the active window.
@@ -241,8 +253,9 @@ impl Element {
         Ok(())
     }
 
+    /// The names of all its pictures.
     pub fn images(&self) -> impl Iterator<Item = &String> {
-        self.image.iter().chain(&self.selected_image)
+        [&self.image, &self.hover_image, &self.selected_image, &self.mark_image].into_iter().flatten()
     }
 
     pub fn contains(&self, x: f32, y: f32) -> bool {
@@ -262,6 +275,12 @@ impl Element {
 pub struct Panel {
     /// A width of 0 is that of the screen.
     pub size: [f32; 2],
+    /// How much of its height is over the windows, for a start button that stands out.
+    #[serde(default)]
+    pub over: f32,
+    /// What is behind it is blurred.
+    #[serde(default)]
+    pub blur: bool,
     #[serde(rename = "element", default)]
     pub elements: Vec<Element>,
     /// How tips, previews and the drawer look.
@@ -313,6 +332,9 @@ pub struct Skin {
     /// Letters without smoothing, as they were on old screens.
     #[serde(default)]
     pub sharp: bool,
+    /// What is behind the menu is blurred.
+    #[serde(default)]
+    pub blur: bool,
     /// How far the menu stays away from the side of the screen, and from the panel.
     pub gap: Option<[f32; 2]>,
     pub font: Option<String>,
@@ -352,6 +374,9 @@ impl Skin {
         }
         if skin.panel.as_ref().is_some_and(|p| !(0.0..=FAR).contains(&p.size[0])) {
             return Err("this panel is too wide".into());
+        }
+        if skin.panel.as_ref().is_some_and(|p| !(0.0..=p.size[1] / 2.0).contains(&p.over)) {
+            return Err("at most half of a panel can be over the windows".into());
         }
         if let Some(side) = skin.panel.as_ref().and_then(|p| p.side.as_ref()) {
             if !(40.0..=400.0).contains(&side.width) {
@@ -644,8 +669,9 @@ mod tests {
     fn pictures_of_built_in_skins_are_there() {
         for skin in built_in() {
             let panel = skin.panel.iter().flat_map(Panel::all);
-            for name in skin.elements.iter().chain(panel).flat_map(Element::images) {
-                assert!(name == "{user}" || skin.file(name).is_some(), "{}: {name}", skin.name);
+            let names = skin.elements.iter().chain(panel).flat_map(Element::images);
+            for name in names.filter(|n| *n != "{user}") {
+                assert!(skin.file(name).is_some(), "{}: {name}", skin.name);
             }
         }
         assert!(built_in().iter().all(|s| s.file("../amp/skin.toml").is_none()));

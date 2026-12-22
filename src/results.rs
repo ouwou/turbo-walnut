@@ -37,6 +37,7 @@ pub enum Command {
     Settings,
 }
 
+const LEAVE: [Command; 4] = [Command::Lock, Command::Sleep, Command::Restart, Command::ShutDown];
 const COMMANDS: [(&str, &str, Command); 14] = [
     ("Turbo Walnut settings", "Skins, colors, taskbar, widgets", Command::Settings),
     ("Lock", "Lock this computer", Command::Lock),
@@ -315,7 +316,16 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
             (0.0, Item { title: a.title.clone(), marks: vec![], about: a.about.clone(), action, private: false })
         }));
     }
-    if typed.len() >= 2 && !everything {
+    // And what one for all ways to leave types.
+    if text.trim().eq_ignore_ascii_case("power menu") {
+        out = (0u8..)
+            .zip(COMMANDS.iter().filter(|c| LEAVE.contains(&c.2)))
+            .map(|(n, &(title, about, command))| {
+                let action = Action::Command(command);
+                (-(n as f32), Item { title: title.into(), marks: vec![], about: about.into(), action, private: false })
+            })
+            .collect();
+    } else if typed.len() >= 2 && !everything {
         for (title, about, command) in COMMANDS {
             if let Some(f) = fit(&typed, &Name::new(title), &[]) {
                 let action = Action::Command(command);
@@ -461,6 +471,14 @@ mod tests {
         let before = order(&apps);
         apps.reverse();
         assert_eq!(before, order(&apps));
+    }
+
+    #[test]
+    fn the_power_menu_only_has_ways_to_leave() {
+        let all = find("power menu", &[app("PowerShell", "a")], &Memory::default(), 0);
+        let titles: Vec<&str> = all.iter().map(|i| &*i.title).collect();
+        assert_eq!(titles[..4], ["Lock", "Sleep", "Restart", "Shut down"]);
+        assert!(!titles.contains(&"PowerShell"));
     }
 
     #[test]

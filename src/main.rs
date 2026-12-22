@@ -11,6 +11,7 @@ mod drop;
 mod flyout;
 mod folder;
 mod form;
+mod glass;
 mod issai;
 mod jumps;
 mod light;
@@ -92,7 +93,9 @@ struct Config {
     icons: f32,
     buttons: f32,
     /// Whether those buttons say what is on them.
-    titles: bool,
+    titles: Option<bool>,
+    /// Whether a pinned app and its windows share a button.
+    joined: Option<bool>,
     /// Whether clocks begin again after noon, if not as the skin has it, and whether they show seconds.
     twelve_hours: Option<bool>,
     seconds: bool,
@@ -133,7 +136,8 @@ impl Default for Config {
             hide: vec![],
             icons: 1.0,
             buttons: 1.0,
-            titles: true,
+            titles: None,
+            joined: None,
             twelve_hours: None,
             seconds: false,
             files: true,
@@ -170,7 +174,13 @@ impl Config {
     }
 
     fn shape(&self) -> shape::Shape {
-        shape::Shape { hide: self.hide.clone(), icons: self.icons, buttons: self.buttons, titles: self.titles }
+        shape::Shape {
+            hide: self.hide.clone(),
+            icons: self.icons,
+            buttons: self.buttons,
+            titles: self.titles,
+            joined: self.joined,
+        }
     }
 
     fn path() -> PathBuf {

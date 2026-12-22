@@ -8,9 +8,10 @@ use windows::Win32::System::Com::*;
 use crate::apps::Picture;
 use crate::audio::BANDS;
 use crate::paint::{Now, Painter, Task, View};
+use crate::panel::joined;
 use crate::results::{Action, Item};
 use crate::shape::Shape;
-use crate::side::Edge;
+use crate::side::{Edge, pack};
 use crate::skin::{self, Skin};
 use crate::tweak::Tweak;
 
@@ -103,7 +104,8 @@ fn paint(painter: &mut Painter, of: &Wanted) -> Option<Picture> {
         long = if panel.size[0] > 0.0 { panel.size[0].max(700.0) } else { SCREEN };
         let scale = width as f32 / long;
         let size = [if panel.size[0] > 0.0 { panel.size[0] } else { long }, panel.size[1]];
-        let elements = panel.arranged(Edge::Bottom, size, false, ICONS.len());
+        let mut elements = panel.arranged(Edge::Bottom, size, false, ICONS.len());
+        pack(&mut elements, Edge::Bottom, ICONS.len(), TRAY);
         let bar = picture_of(painter, &skin, &elements, size, scale)?;
         top -= bar.height as i32;
         put(&mut out, &bar, (width as i32 - bar.width as i32) / 2, top);
@@ -117,6 +119,8 @@ fn paint(painter: &mut Painter, of: &Wanted) -> Option<Picture> {
     Some(out)
 }
 
+/// How many of them are beside the clock.
+const TRAY: usize = 4;
 const ICONS: [[u8; 3]; 5] = [[60, 110, 235], [240, 160, 50], [90, 185, 90], [225, 80, 80], [150, 100, 220]];
 
 /// A round tile in one color, as programs have them.
@@ -157,8 +161,14 @@ fn picture_of(
         flashing: false,
         progress: None,
         badge: None,
+        count: 1,
     };
-    let tasks = [task(0), task(3)];
+    let mut tasks = vec![task(0), task(3)];
+    let mut open = Vec::new();
+    if joined(elements) {
+        open = (0..ICONS.len()).map(|n| tasks.iter().find(|t| t.window == n as isize).cloned()).collect();
+        tasks.clear();
+    }
     let busy: Vec<f32> = (0..60).map(|i| 0.4 + 0.3 * (i as f32 * 0.31).sin()).collect();
     let levels = std::array::from_fn::<f32, BANDS, _>(|i| 0.4 + 0.35 * (i as f32 * 0.4).sin());
     let view = View {
@@ -166,8 +176,9 @@ fn picture_of(
         items: &items,
         pinned: &names,
         running: &[true, false, false, false, false],
+        open: &open,
         tasks: &tasks,
-        tray: &names[..4],
+        tray: &names[..TRAY],
         language: "EN",
         levels,
         peaks: levels,

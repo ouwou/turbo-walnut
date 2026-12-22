@@ -52,6 +52,10 @@ Whatever no element covers is not part of the window, so it can have any shape.
 Types are `shape`, `image`, `text`, `button`, `search`, `list`, `clock` and `visualizer`, and in the
 panel also `windows`, `pinned`, `tray` and `meter`.
 
+- `fade = [0.12, 0.3]` at the top of the file: how many seconds it takes until what is under the mouse is lit up, and
+  until that is gone again. With it, `hover_image` is painted over `image`, not in place of it.
+- `image = "{place}"` is the icon of the place under the mouse, such as Documents. Elements with `yields = true` make
+  room for it.
 - `blur = true` at the top of the file blurs what is behind the menu, and in `[panel]` what is behind the panel.
   Windows has no official way for that, so choose colors that look right without it too. What is painted is cut
   out with a hard edge then, so there is no room for soft shadows.
@@ -97,6 +101,7 @@ icon = 18
   the title of one that wants attention. `pinned` is what is pinned to the taskbar. Pictures of both are plates
   behind open windows, and `hover_image` is behind all of them.
 - With `align = "center"`, `windows` only have icons, and those of an app always share a button.
+- With `glow = true`, buttons of windows light up in the color of their icon, where the mouse is.
 - With `joined = true`, what is `pinned` and its windows are one button, as in Windows 7. If `windows` have the
   same `row`, `gap`, height and place from the top, they begin right where what is pinned ends.
 - `tray` has the icons of running programs, in cells of the size `row`, in as many rows as fit.
@@ -116,6 +121,8 @@ icon = 18
 - `popup` is also how the volume, the network, the calendar and folders look. Its `fill` should not be
   see-through, `color` has to be easy to read on it, and today is marked with the two swapped.
 - `[panel.tip]`, with the same keys as `popup`, is for tips that look different.
+- `[panel.previews]` is the same for previews of windows. `hover_image` goes behind the one under the mouse,
+  `mark_image` is the button that closes it, `selected_image` that with the mouse on it, `inset` is the room around them, and with `blur = true` they are glass.
 - Commands of the user go to the right end of `windows`, in its `fill`, `hover`, `color` and `radius`.
 - Where windows would get less than 84 wide, those of an app share a button.
 

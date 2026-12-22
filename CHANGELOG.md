@@ -15,6 +15,10 @@
   every skin stands up
 - Skins are tried on while you go through them in the search, and only stay if you pick one
 - Windows as it was: skins that look like Windows 98, 2000, XP, Vista and 7, drawn from scratch
+- Windows 7 feels like it did: buttons light up in the color of their icon and follow the mouse, all of it fades in
+  and out, previews are on glass with a red button to close them, and the picture in the start menu turns into
+  what the mouse is on
+- Rest the mouse on the button in the corner that shows the desktop to see through all windows
 - Ten new skins: Bauhaus, Blueprint, Dew, Handheld, Hi-Fi, Meadow, Stardate, Tab, Transit and Vapor
 - Amp and Ooze have a panel
 - A panel that hides comes out when a window wants your attention
@@ -31,7 +35,7 @@
 - The output of your own commands on the panel
 - For skins: pictures for what is under the mouse or chosen, glass that blurs what is behind it, letters
   without smoothing, and the time and the date as Windows is set to show them
-- "Share this skin" makes a file of it, and opening a .walnut file adds the skin in it
+- "Export skin" makes a file of it, and opening a .walnut file adds the skin in it
 - What you write into config.toml stays, comments and all. With a mistake in it, Turbo Walnut says where and
   leaves the file alone, instead of starting over with its own settings
 - Settings survive a power cut while they are saved, and damaged files are kept as .bad
@@ -39,7 +43,9 @@
 - The panel no longer goes away when you pick another skin
 - A hidden panel is painted before it slides in, not a moment later
 - Icons of apps from the Store are no longer on a square in the color of Windows
-- Needs less of the processor while nothing happens
+- Needs less of the processor while nothing happens, and far less while the mouse moves over the menu, the panel
+  or the settings
+- Gives back memory after you tried many skins
 - Needs 4 to 11 MB less memory once the menu was open, depending on the skin
 - Maximized windows still end above the panel after Explorer was started again
 - The panel comes back when all screens were gone for a moment, such as after sleep

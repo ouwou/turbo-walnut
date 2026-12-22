@@ -57,6 +57,7 @@ const CROSSING: Duration = Duration::from_millis(250);
 const GRACE: Duration = Duration::from_millis(400);
 /// How long the mouse has to be on a preview until the window is shown in its place.
 const PEEK: Duration = Duration::from_millis(200);
+const PEEK_AT_DESKTOP: Duration = Duration::from_millis(500);
 /// How long one that hides comes out for when a window wants attention.
 const CALL: Duration = Duration::from_secs(4);
 /// How old what is known of the volume of programs may be.
@@ -219,6 +220,8 @@ pub struct Panels {
     resting: Option<(usize, Hit, Instant)>,
     /// It was clicked, so there is nothing more to tell about it.
     quiet: bool,
+    /// The desktop is seen through all windows.
+    peeks: bool,
     dragged: Option<isize>,
     /// The same for what is pinned, by its place.
     pulled: Option<usize>,
@@ -245,8 +248,8 @@ pub struct Panels {
     painted: Option<Seen>,
 }
 
-/// Whether it is there, what the mouse is on, and its button.
-type SeenPanel = (bool, Vec<(usize, Option<usize>)>, bool);
+/// Whether it is there, what the mouse is on, where a light follows it, and its button.
+type SeenPanel = (bool, Vec<(usize, Option<usize>)>, Option<i32>, bool);
 
 /// All that a picture depends on.
 #[derive(PartialEq)]
@@ -334,6 +337,9 @@ impl Panels {
     }
 
     pub fn clear(&mut self) {
+        if std::mem::take(&mut self.peeks) {
+            live_preview(None, HWND::default());
+        }
         for hook in self.hooks.drain(..) {
             let _ = unsafe { UnhookWinEvent(hook) };
         }
@@ -674,7 +680,11 @@ impl Panels {
             _ => self.buttons_on(n).len(),
         };
         let panels = (self.list.iter().enumerate())
-            .map(|(n, p)| (p.there > 0.0, under(&p.elements, p.mouse, |e| count(n, e)), p.pressed))
+            .map(|(n, p)| {
+                let on = under(&p.elements, p.mouse, |e| count(n, e));
+                let glows = on.iter().any(|(e, part)| p.elements[*e].glow && part.is_some());
+                (p.there > 0.0, on, p.mouse.filter(|_| glows).map(|m| m.0 as i32 / 2), p.pressed)
+            })
             .collect();
         let seen = Seen {
             now: clock(),
@@ -828,7 +838,15 @@ impl Panels {
     }
 
     /// True while anything still moves.
-    pub fn slide(&mut self) -> bool {
+    pub fn slide(&mut self, skin: &Skin) -> bool {
+        if self.list.iter().any(|p| p.painter.fades()) {
+            self.painted = None;
+            self.paint(skin);
+        }
+        if self.popup.as_ref().is_some_and(|p| p.what.is_some() && p.painter.fades()) {
+            self.paint_popup(skin);
+        }
+
         let mut moves = false;
         for p in &mut self.list {
             let to = if p.wanted { 1.0 } else { 0.0 };
@@ -842,7 +860,9 @@ impl Panels {
     }
 
     pub fn moves(&self) -> bool {
-        self.list.iter().any(|p| p.wanted != (p.there == 1.0) || p.there != 0.0 && p.there != 1.0)
+        let popup = self.popup.as_ref().is_some_and(|p| p.what.is_some() && p.painter.fades());
+        let slides = |p: &Panel| p.wanted != (p.there == 1.0) || p.there != 0.0 && p.there != 1.0;
+        popup || self.list.iter().any(|p| slides(p) || p.there > 0.0 && p.painter.fades())
     }
 
     fn is_there(&self) -> bool {
@@ -1092,6 +1112,7 @@ impl Panels {
 
     /// Tips and previews go where the mouse goes.
     fn follow(&mut self, skin: &Skin) {
+        self.peek_at_desktop();
         if self.stays_open() || self.busy || self.pulls() || self.menu_on.is_some() {
             return;
         }
@@ -1119,6 +1140,19 @@ impl Panels {
         match self.about(panel, &hit) {
             Some(what) => self.open_popup(skin, panel, what, &hit),
             None => self.close_popup(),
+        }
+    }
+
+    /// While the mouse rests on what shows the desktop.
+    fn peek_at_desktop(&mut self) {
+        let on = |(_, hit, since): &(usize, Hit, Instant)| {
+            *hit == Hit::Action("show-desktop".into()) && since.elapsed() >= PEEK_AT_DESKTOP
+        };
+        let wanted = !self.quiet && self.resting.as_ref().is_some_and(on);
+        if wanted != self.peeks {
+            self.peeks = wanted;
+            let below = self.list.first().map_or(HWND::default(), |p| p.hwnd);
+            live_preview(wanted.then_some(Peek::Desktop), below);
         }
     }
 
@@ -1182,8 +1216,14 @@ impl Panels {
     }
 
     fn open_popup(&mut self, skin: &Skin, panel: usize, what: What, over: &Hit) {
-        let of =
-            |p: &crate::skin::Panel| p.tip.clone().filter(|_| matches!(what, What::Tip(_))).unwrap_or(p.popup.clone());
+        let of = |p: &crate::skin::Panel| {
+            let own = match what {
+                What::Tip(_) => &p.tip,
+                What::Previews(..) => &p.previews,
+                _ => &None,
+            };
+            own.clone().unwrap_or(p.popup.clone())
+        };
         let Some(style) = skin.panel.as_ref().map(of) else { return };
         let Some(anchor) = self.rect_of(panel, over) else { return self.close_popup() };
         let drawer = self.keys(false).len();
@@ -1204,7 +1244,10 @@ impl Panels {
         popup.clear();
         let high = style.size * 1.9;
         let mut frame = Element { kind: Kind::Shape, text: String::new(), hover: None, ..style.clone() };
-        let mut inner = Element { fill: None, bevel: None, inner_bevel: None, stroke: None, ..style.clone() };
+        (frame.hover_image, frame.mark_image, frame.selected_image) = (None, None, None);
+        let mut inner =
+            Element { image: None, hover_image: None, mark_image: None, selected_image: None, ..style.clone() };
+        inner = Element { fill: None, bevel: None, inner_bevel: None, stroke: None, ..inner };
         let mut previews = vec![];
         let mut more = vec![];
         let size = match &what {
@@ -1218,19 +1261,31 @@ impl Panels {
                 size
             }
             What::Previews(tasks, strip) => {
+                let margin = style.inset.map_or(MARGIN, |i| i[0]);
                 let beside = if edge.is_side() { bar.right - bar.left } else { 0 };
                 let room = (screen.right - screen.left - beside) as f32 / scale;
-                let (size, cells) = preview_cells(tasks.len(), room, high);
+                let (size, cells) = preview_cells(tasks.len(), room, high, margin);
                 inner.kind = Kind::Windows;
-                inner.rect = [MARGIN, MARGIN, size[0] - MARGIN * 2.0, high];
+                inner.rect = [margin, margin, size[0] - margin * 2.0, high];
+                inner.inset = None;
                 (inner.row, inner.gap, inner.icon) = (cells[0][2], CROSS, 16.0);
                 (inner.hover, inner.mark) = (None, None);
                 for &rect in &cells {
                     let hover = style.hover.clone();
-                    more.push(Element { kind: Kind::Shape, rect, hover, text: String::new(), ..inner.clone() });
+                    let hover_image = style.hover_image.clone();
+                    let cell = Element { kind: Kind::Shape, rect, hover, hover_image, ..inner.clone() };
+                    more.push(Element { text: String::new(), ..cell });
                 }
                 more.push(inner.clone());
                 for [x, y, w, _] in &cells {
+                    if style.mark_image.is_some() {
+                        let rect = [x + w - 22.0, y + (high - 17.0) / 2.0 + 1.0, 17.0, 17.0];
+                        let (action, mark_image) = ("close".into(), style.mark_image.clone());
+                        let hover_image = style.selected_image.clone();
+                        let close = Element { kind: Kind::Button, rect, action, mark_image, ..inner.clone() };
+                        more.push(Element { hover_image, slice: None, ..close });
+                        continue;
+                    }
                     more.push(Element {
                         kind: Kind::Button,
                         rect: [x + w - CROSS, *y, CROSS, high],
@@ -1244,7 +1299,7 @@ impl Panels {
                 }
                 popup.fitting = cells.len();
                 previews = tasks.iter().map(|t| t.window).zip(cells).collect();
-                popup.strip = [MARGIN, size[1] - MARGIN, size[0] - MARGIN * 2.0, strip.high()];
+                popup.strip = [margin, size[1] - margin, size[0] - margin * 2.0, strip.high()];
                 more.extend(strip.elements(&style, popup.strip));
                 [size[0], size[1] + strip.high()]
             }
@@ -1277,6 +1332,8 @@ impl Panels {
         popup.what = Some(what);
         self.paint_popup(skin);
         let Some(popup) = &mut self.popup else { return };
+        glass::see_through(popup.hwnd, style.blur);
+        glass::blur(popup.hwnd, &popup.painter, RECT { left: 0, top: 0, right: w, bottom: h }, style.blur);
         unsafe {
             let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
             let _ = SetWindowPos(popup.hwnd, Some(HWND_TOPMOST), x, y, w, h, flags);
@@ -1314,6 +1371,11 @@ impl Panels {
             scroll: popup.scroll,
             ..Default::default()
         };
+        // What closes a window is only there with the mouse on its preview.
+        let on = popup.on.map(|o| o.0);
+        for (n, e) in popup.elements.iter_mut().filter(|e| e.action == "close" && e.mark_image.is_some()).enumerate() {
+            e.image = e.mark_image.clone().filter(|_| on.is_some() && tasks.get(n).map(|t| t.window) == on);
+        }
         let (w, h) = (popup.rect.right - popup.rect.left, popup.rect.bottom - popup.rect.top);
         if popup.painter.resize(w, h).is_ok() {
             let _ = popup.painter.paint(skin, &popup.elements, &view, scale);
@@ -1660,26 +1722,39 @@ fn rest(over: Option<&Hit>, hit: &Hit) -> Duration {
 }
 
 /// The size of all previews, and where each is. Many get narrower, and then some are left out.
-fn preview_cells(count: usize, room: f32, title: f32) -> ([f32; 2], Vec<[f32; 4]>) {
-    let room = room - MARGIN * 2.0;
+fn preview_cells(count: usize, room: f32, title: f32, margin: f32) -> ([f32; 2], Vec<[f32; 4]>) {
+    let room = room - margin * 2.0;
     let count = count.min((room / NARROW) as usize).max(1);
     let wide = PREVIEW[0].min(room / count as f32);
     let high = title + PREVIEW[1];
-    let cells = (0..count).map(|i| [MARGIN + i as f32 * wide, MARGIN, wide, high]).collect();
-    ([count as f32 * wide + MARGIN * 2.0, high + MARGIN * 2.0], cells)
+    let cells = (0..count).map(|i| [margin + i as f32 * wide, margin, wide, high]).collect();
+    ([count as f32 * wide + margin * 2.0, high + margin * 2.0], cells)
 }
 
-/// Shows a window in its place and makes glass of all others, as the taskbar does. `None` ends it.
-pub fn live_preview(window: Option<isize>, below: HWND) {
+/// What is shown while all windows, or all others, are glass.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Peek {
+    Window(isize),
+    Desktop,
+}
+
+/// Shows it, as the taskbar does. `None` ends it.
+pub fn live_preview(peek: Option<Peek>, below: HWND) {
     type Activate = unsafe extern "system" fn(BOOL, HWND, HWND, u32, *const RECT) -> HRESULT;
+    const DESKTOP: u32 = 1;
     const TASKBAR: u32 = 3;
     unsafe {
         // It has no name.
         let Ok(dwm) = GetModuleHandleW(w!("dwmapi.dll")) else { return };
         if let Some(f) = GetProcAddress(dwm, PCSTR(113 as _)) {
             let activate: Activate = std::mem::transmute(f);
-            let of = HWND(window.unwrap_or(0) as _);
-            let _ = activate(window.is_some().into(), of, below, TASKBAR, std::ptr::null());
+            let (of, below, why) = match peek {
+                // Only the panel stays.
+                Some(Peek::Desktop) => (below, HWND::default(), DESKTOP),
+                Some(Peek::Window(w)) => (HWND(w as _), below, TASKBAR),
+                None => (HWND::default(), below, TASKBAR),
+            };
+            let _ = activate(peek.is_some().into(), of, below, why, std::ptr::null());
         }
     }
 }
@@ -2002,7 +2077,7 @@ impl Popup {
     fn peek(&mut self, window: Option<isize>) {
         if self.peeking != window {
             self.peeking = window;
-            live_preview(window, self.hwnd);
+            live_preview(window.map(Peek::Window), self.hwnd);
         }
     }
 
@@ -2908,7 +2983,7 @@ mod tests {
     #[test]
     fn previews_fit_on_the_screen() {
         for (count, shown) in [(1, 1), (3, 3), (9, 9), (90, 18)] {
-            let ([w, h], cells) = preview_cells(count, 2000.0, 24.0);
+            let ([w, h], cells) = preview_cells(count, 2000.0, 24.0, MARGIN);
             assert_eq!(cells.len(), shown);
             assert!(w <= 2000.0 && cells.iter().all(|c| c[0] + c[2] <= w && c[1] + c[3] <= h && c[2] >= NARROW));
         }

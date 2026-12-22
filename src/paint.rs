@@ -1,9 +1,10 @@
 //! Draws a skin with Direct2D into a bitmap with transparency, which is then the window.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
+use std::time::Instant;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::{
@@ -21,7 +22,32 @@ use crate::apps::Picture;
 use crate::audio::BANDS;
 use crate::media::Media;
 use crate::results::Item;
-use crate::skin::{Align, Color, Element, Fill, Kind, Skin};
+use crate::skin::{Align, Color, Element, Fill, Kind, PLACE, Skin};
+
+/// What the icon on a button is known by.
+fn icon_of<'a>(view: &'a View, windows: bool, task: Option<&'a Task>, n: usize) -> &'a String {
+    task.filter(|_| windows).map_or_else(|| &view.pinned[n], |t| &t.icon)
+}
+
+/// The color most of what is colorful in an icon has, or a light gray.
+fn tint(p: &Picture) -> [f32; 3] {
+    let mut hues = [[0.0f32; 4]; 12];
+    let mut all = 0.0;
+    for p in p.pixels.chunks_exact(4).filter(|p| p[3] > 60) {
+        let solid = p[3] as f32;
+        let [b, g, r] = [p[0], p[1], p[2]].map(|v| (v as f32 / solid).min(1.0));
+        let [hue, strong, bright] = crate::tweak::hsv([r, g, b, 1.0].map(|v| (v * 255.0) as u8));
+        // Grays have no hue that means anything.
+        let counts = strong * strong * bright;
+        let into = &mut hues[(hue / 30.0) as usize % 12];
+        for (sum, v) in into.iter_mut().zip([r, g, b, 1.0]) {
+            *sum += v * counts;
+        }
+        all += 1.0;
+    }
+    let most = hues.into_iter().max_by(|a, b| a[3].total_cmp(&b[3])).unwrap_or_default();
+    if most[3] <= all * 0.02 { [0.85; 3] } else { [0, 1, 2].map(|i| most[i] / most[3]) }
+}
 
 /// All that is shown.
 pub struct View<'a> {
@@ -63,6 +89,8 @@ pub struct View<'a> {
     pub memory: f32,
     /// What plays.
     pub media: Option<&'a Media>,
+    /// Which of the places of the skin the mouse is on.
+    pub place: Option<&'a str>,
 }
 
 impl Default for View<'_> {
@@ -93,6 +121,7 @@ impl Default for View<'_> {
             busy: &[],
             memory: 0.0,
             media: None,
+            place: None,
         }
     }
 }
@@ -242,6 +271,12 @@ pub struct Painter {
     /// Icons, by what Windows knows them by. `None` where there is none.
     icons: HashMap<String, Option<ID2D1Bitmap>>,
     images: HashMap<String, Option<ID2D1Bitmap>>,
+    /// The color each icon is known by.
+    tints: HashMap<String, [f32; 3]>,
+    /// How far what the mouse is on has lit up, by element and part, and where the mouse was on it.
+    lit: RefCell<HashMap<(usize, usize), (f32, f32)>>,
+    /// When it last painted, how long before that, and whether anything still lights up or fades.
+    painted: Cell<(Option<Instant>, f32, bool)>,
     scale: f32,
     /// The shape its window has now, if what is behind that is blurred.
     pub outline: RefCell<Vec<RECT>>,
@@ -279,6 +314,9 @@ impl Painter {
                 height: 0,
                 icons: HashMap::new(),
                 images: HashMap::new(),
+                tints: HashMap::new(),
+                lit: RefCell::default(),
+                painted: Cell::default(),
                 scale: 1.0,
                 outline: RefCell::default(),
             })
@@ -324,6 +362,10 @@ impl Painter {
     pub fn add_icon(&mut self, of: String, picture: Option<Picture>) {
         if self.icons.len() > 600 {
             self.icons.clear();
+            self.tints.clear();
+        }
+        if let Some(p) = &picture {
+            self.tints.insert(of.clone(), tint(p));
         }
         let bitmap = picture.and_then(|p| self.upload(&p, 1.0).ok());
         self.icons.insert(of, bitmap);
@@ -332,6 +374,42 @@ impl Painter {
     /// Pictures of the skin before are of no use anymore.
     pub fn skin_changed(&mut self) {
         self.images.retain(|name, _| name.contains(':'));
+        self.lit.borrow_mut().clear();
+    }
+
+    /// Nothing is lit up any more, at once.
+    pub fn unlight(&mut self) {
+        self.lit.borrow_mut().clear();
+    }
+
+    /// It has to be painted again soon, as something lights up or fades.
+    pub fn fades(&self) -> bool {
+        self.painted.get().2
+    }
+
+    pub fn painted_within(&self, milliseconds: u32) -> bool {
+        self.painted.get().0.is_some_and(|last| last.elapsed().as_millis() < milliseconds as u128)
+    }
+
+    /// How far something has lit up, from 0 to 1, and where the mouse is or was on it.
+    fn lit(&self, skin: &Skin, of: (usize, usize), on: bool, mouse: Option<(f32, f32)>) -> (f32, f32) {
+        let at = mouse.map_or(0.0, |m| m.0);
+        let [up, down] = skin.fade;
+        if up + down <= 0.0 {
+            return (on as u8 as f32, at);
+        }
+        let mut all = self.lit.borrow_mut();
+        let (was, x) = all.get(&of).copied().unwrap_or_default();
+        let (last, since, fades) = self.painted.get();
+        let new = if on { (was + since / up.max(0.001)).min(1.0) } else { (was - since / down.max(0.001)).max(0.0) };
+        let x = if on { at } else { x };
+        if new > 0.0 || on {
+            all.insert(of, (new, x));
+        } else {
+            all.remove(&of);
+        }
+        self.painted.set((last, since, fades || new != on as u8 as f32));
+        (new, x)
     }
 
     /// One that is not of the skin. There is a colon in its name, which files cannot have.
@@ -362,10 +440,15 @@ impl Painter {
         part: Option<[f32; 4]>,
     ) -> Result<()> {
         self.scale = scale;
+        let now = Instant::now();
+        // After a while without anything to paint, it begins now.
+        let since = self.painted.get().0.map_or(0.0, |last| (now - last).as_secs_f32().min(0.033));
+        // What is not in this part goes on fading.
+        self.painted.set((Some(now), since, part.is_some() && self.fades()));
         let names = elements.iter().flat_map(Element::images);
         for name in names.filter(|n| !self.images.contains_key(*n)).collect::<Vec<_>>() {
-            // Not there yet.
-            if name.contains(':') {
+            // Not there yet, or an icon.
+            if name.contains(':') || name == PLACE {
                 continue;
             }
             let used: u32 =
@@ -393,11 +476,11 @@ impl Painter {
                 D2D1_ANTIALIAS_MODE_PER_PRIMITIVE
             });
             let mut drawn = Ok(());
-            for e in elements.iter().filter(|e| part.is_none_or(|p| meet(p, e.rect))) {
+            for (n, e) in elements.iter().enumerate().filter(|(_, e)| part.is_none_or(|p| meet(p, e.rect))) {
                 if let Some(clip) = e.clip {
                     self.target.PushAxisAlignedClip(&area(clip), D2D1_ANTIALIAS_MODE_ALIASED);
                 }
-                drawn = drawn.and(self.element(skin, e, view));
+                drawn = drawn.and(self.element(skin, n, e, view));
                 if e.clip.is_some() {
                     self.target.PopAxisAlignedClip();
                 }
@@ -410,7 +493,7 @@ impl Painter {
         }
     }
 
-    unsafe fn element(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+    unsafe fn element(&self, skin: &Skin, n: usize, e: &Element, view: &View) -> Result<()> {
         unsafe {
             // ClearType needs to know what is behind it, which is the desktop here.
             self.target.SetTextAntialiasMode(if is_sharp(skin, e) {
@@ -419,8 +502,8 @@ impl Painter {
                 D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
             });
             match e.kind {
-                Kind::Pinned | Kind::Windows => return self.tasks(skin, e, view),
-                Kind::Tray => return self.tray(skin, e, view),
+                Kind::Pinned | Kind::Windows => return self.tasks(skin, n, e, view),
+                Kind::Tray => return self.tray(skin, n, e, view),
                 _ => {}
             }
             let there = |x, y| e.clip.is_none_or(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
@@ -433,21 +516,38 @@ impl Painter {
             let down = on
                 || hovered && view.pressed && !e.action.is_empty() && !view.dragging
                 || hovered && view.dragging && e.action.starts_with("desktop:");
+            let changes = e.hover.is_some() || e.hover_image.is_some();
+            let lit = if changes { self.lit(skin, (n, 0), hovered, view.mouse).0 } else { 0.0 };
             let fill = if on && e.selected.is_some() {
                 e.selected.as_ref()
-            } else if hovered {
+            } else if lit == 1.0 {
                 e.hover.as_ref().or(e.fill.as_ref())
             } else {
                 e.fill.as_ref()
             };
             self.shape(skin, e, fill)?;
+            if let Some(hover) = e.hover.as_ref().filter(|_| lit > 0.0 && lit < 1.0 && !(on && e.selected.is_some())) {
+                let over = Element { opacity: e.opacity * lit, stroke: None, ..e.clone() };
+                self.shape(skin, &over, Some(hover))?;
+            }
             if !e.flat || hovered || down {
                 self.bevel(skin, e, e.rect, down)?;
             }
-            let other = if down { &e.selected_image } else { &None };
-            let other = other.as_ref().or(e.hover_image.as_ref().filter(|_| hovered));
-            if let Some(bitmap) = self.picture(other.or(e.image.as_ref())) {
-                self.image(skin, bitmap, e.rect, e.slice, e.opacity);
+            if e.image.as_deref() == Some(PLACE) {
+                return self.places(skin, n, e, view);
+            }
+            let there = |place: &str| matches!(self.icons.get(&format!("place:{place}")), Some(Some(_)));
+            let gone = if e.yields { self.lit(skin, (n, 1), view.place.is_some_and(there), None).0 } else { 0.0 };
+            let opacity = e.opacity * (1.0 - gone);
+            let chosen = e.selected_image.as_ref().filter(|_| down);
+            let hover = e.hover_image.as_ref().filter(|_| lit > 0.0 && chosen.is_none());
+            // In place of the other, or over it.
+            let under = if hover.is_some() && skin.fade == [0.0; 2] { None } else { e.image.as_ref() };
+            if let Some(bitmap) = self.picture(chosen.or(under)) {
+                self.image(skin, bitmap, e.rect, e.slice, opacity);
+            }
+            if let Some(bitmap) = self.picture(hover) {
+                self.image(skin, bitmap, e.rect, e.slice, opacity * lit);
             }
             match e.kind {
                 Kind::Text | Kind::Button if !e.text.is_empty() => {
@@ -644,7 +744,7 @@ impl Painter {
         }
     }
 
-    unsafe fn tasks(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+    unsafe fn tasks(&self, skin: &Skin, of: usize, e: &Element, view: &View) -> Result<()> {
         unsafe {
             let windows = e.kind == Kind::Windows;
             let count = if windows { view.tasks.len() } else { view.pinned.len() };
@@ -667,16 +767,26 @@ impl Painter {
                     Some(f) => Some(self.fill(skin, f, rect, e.angle, e.opacity)?),
                     None => mark.map(|m| self.color(skin, Some(m), 1.0)?.cast()).transpose()?,
                 };
+                let (lit, at) = self.lit(skin, (of, n), hovered, view.mouse);
+                let soft = skin.fade != [0.0; 2];
                 let plate = match task {
                     Some(t) if t.active => e.selected_image.as_ref().or(e.image.as_ref()),
                     Some(t) if t.flashing => e.mark_image.as_ref().or(e.image.as_ref()),
-                    _ if hovered => e.hover_image.as_ref().or(e.image.as_ref().filter(|_| task.is_some())),
+                    _ if hovered && !soft => e.hover_image.as_ref().or(e.image.as_ref().filter(|_| task.is_some())),
                     _ => e.image.as_ref().filter(|_| task.is_some()),
                 };
                 // With a title, that says how many there are.
                 let count = task.filter(|_| plate.is_some() && !titled).map_or(1, |t| t.count);
                 if let Some(bitmap) = self.picture(plate) {
                     self.plate(skin, bitmap, rect, e, count);
+                }
+                if soft && lit > 0.0 {
+                    let room = [x, y, w - behind(count), h];
+                    if e.glow && task.is_some() {
+                        self.glow(self.tints.get(icon_of(view, windows, task, n)), room, at, lit)?;
+                    } else if let Some(bitmap) = self.picture(e.hover_image.as_ref().filter(|_| !active)) {
+                        self.image(skin, bitmap, room, e.slice, e.opacity * lit);
+                    }
                 }
                 if let Some(brush) = brush.filter(|_| !active || e.selected.is_some() || e.selected_image.is_none()) {
                     self.target.FillRoundedRectangle(&shape, &brush);
@@ -694,8 +804,7 @@ impl Painter {
                 let [before, after] = e.inset.unwrap_or([7.0, 6.0]);
                 let middle = (w - behind(count) - icon) / 2.0;
                 let left = if titled { x + before.min(middle) } else { x + middle };
-                let of = task.filter(|_| windows).map_or_else(|| &view.pinned[n], |t| &t.icon);
-                if let Some(Some(bitmap)) = self.icons.get(of) {
+                if let Some(Some(bitmap)) = self.icons.get(icon_of(view, windows, task, n)) {
                     let at = area([left, y + (h - icon) / 2.0, icon, icon]);
                     let faint = if task.is_some_and(|t| t.minimized && plate.is_none()) { 0.55 } else { 1.0 };
                     let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
@@ -737,17 +846,18 @@ impl Painter {
         }
     }
 
-    unsafe fn tray(&self, skin: &Skin, e: &Element, view: &View) -> Result<()> {
+    unsafe fn tray(&self, skin: &Skin, of: usize, e: &Element, view: &View) -> Result<()> {
         unsafe {
-            for (key, cell) in view.tray.iter().zip(cells(e, view.tray.len())) {
+            for (n, (key, cell)) in view.tray.iter().zip(cells(e, view.tray.len())).enumerate() {
                 let [x, y, w, h] = cell;
                 let hovered = view.mouse.is_some_and(|(mx, my)| mx >= x && mx < x + w && my >= y && my < y + h);
                 if let Some(f) = e.hover.as_ref().filter(|_| hovered) {
                     self.target.FillRectangle(&area(cell), &self.fill(skin, f, cell, e.angle, 1.0)?);
                     self.bevel(skin, e, cell, view.pressed)?;
                 }
-                if let Some(bitmap) = self.picture(e.hover_image.as_ref().filter(|_| hovered)) {
-                    self.image(skin, bitmap, cell, e.slice, 1.0);
+                let lit = if e.hover_image.is_some() { self.lit(skin, (of, n), hovered, None).0 } else { 0.0 };
+                if let Some(bitmap) = self.picture(e.hover_image.as_ref().filter(|_| lit > 0.0)) {
+                    self.image(skin, bitmap, cell, e.slice, lit);
                 }
                 if let Some(Some(bitmap)) = self.icons.get(key) {
                     let at = area([x + (w - e.icon) / 2.0, y + (h - e.icon) / 2.0, e.icon, e.icon]);
@@ -757,6 +867,48 @@ impl Painter {
             }
             Ok(())
         }
+    }
+
+    /// A light in the color of an icon, below the button and where the mouse is on it.
+    unsafe fn glow(&self, tint: Option<&[f32; 3]>, [x, y, w, h]: [f32; 4], at: f32, lit: f32) -> Result<()> {
+        let tint = *tint.unwrap_or(&[0.8; 3]);
+        // So much of it, the rest white.
+        let color = |of: f32, a: f32| {
+            let [r, g, b] = tint.map(|c| c * of + 1.0 - of);
+            D2D1_COLOR_F { r, g, b, a: a * lit }
+        };
+        let stop = |position, color| D2D1_GRADIENT_STOP { position, color };
+        let stops = [
+            stop(0.0, color(0.35, 0.95)),
+            stop(0.3, color(0.65, 0.8)),
+            stop(0.7, color(0.9, 0.45)),
+            stop(1.0, color(1.0, 0.22)),
+        ];
+        let light = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+            center: Vector2 { X: at.clamp(x, x + w), Y: y + h },
+            radiusX: w * 0.9,
+            radiusY: h * 1.1,
+            ..Default::default()
+        };
+        // Inside of the dark and the light line around it.
+        let inner = D2D1_ROUNDED_RECT { rect: area([x + 1.5, y + 1.5, w - 3.0, h - 3.0]), radiusX: 1.5, radiusY: 1.5 };
+        unsafe {
+            let stops = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let brush = self.target.CreateRadialGradientBrush(&light, None, &stops)?;
+            self.target.FillRoundedRectangle(&inner, &brush);
+        }
+        Ok(())
+    }
+
+    /// The icon of the place the mouse is on, while those before it fade.
+    unsafe fn places(&self, skin: &Skin, n: usize, e: &Element, view: &View) -> Result<()> {
+        for (i, place) in skin.places().enumerate() {
+            let (lit, _) = self.lit(skin, (n, i), view.place == Some(place), None);
+            if let Some(Some(bitmap)) = self.icons.get(&format!("place:{place}")).filter(|_| lit > 0.0) {
+                unsafe { self.image(skin, bitmap, e.rect, None, e.opacity * lit) };
+            }
+        }
+        Ok(())
     }
 
     unsafe fn polygon(&self, e: &Element) -> Result<ID2D1PathGeometry> {
@@ -1349,5 +1501,51 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn lights_up_slowly() {
+        let skin = crate::skin::load("win7").unwrap();
+        let button = skin.elements.iter().find(|e| e.action == "open:documents").unwrap();
+        let mouse = Some((button.rect[0] + 5.0, button.rect[1] + 5.0));
+        let mut p = Painter::new().unwrap();
+        p.resize(skin.size[0] as i32, skin.size[1] as i32).unwrap();
+        let mut paint = |mouse, part| {
+            let view = View { mouse, place: mouse.map(|_| "documents"), ..Default::default() };
+            p.paint_part(&skin, &skin.elements, &view, 1.0, part).unwrap();
+            (p.pixels().to_vec(), p.fades())
+        };
+        let (dark, fades) = paint(None, None);
+        assert!(!fades);
+        assert!(paint(mouse, None).1);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let (half, fades) = paint(mouse, None);
+        assert!(fades && half != dark);
+        // Something else being painted does not end it.
+        assert!(paint(mouse, Some([0.0, 0.0, 1.0, 1.0])).1);
+        let mut last = half.clone();
+        for on in [mouse, None] {
+            let done = (0..40).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                let (pixels, fades) = paint(on, None);
+                last = pixels;
+                !fades
+            });
+            assert!(done && last != half);
+        }
+        assert!(last == dark);
+    }
+
+    #[test]
+    fn knows_the_color_of_icons() {
+        let of = |colors: &[([u8; 4], usize)]| {
+            let pixels: Vec<u8> = colors.iter().flat_map(|(c, n)| c.repeat(*n)).collect();
+            tint(&Picture { width: (pixels.len() / 4) as u32, height: 1, pixels })
+        };
+        // Blue, green, red and how solid. Mostly white, with an orange that counts.
+        let [r, g, b] = of(&[([255, 255, 255, 255], 70), ([0, 128, 255, 255], 20), ([200, 0, 0, 255], 5)]);
+        assert!(r > 0.9 && (0.4..0.6).contains(&g) && b < 0.1);
+        assert_eq!(of(&[([90, 90, 90, 255], 50)]), [0.85; 3]);
+        assert_eq!(of(&[([0, 0, 0, 0], 50)]), [0.85; 3]);
     }
 }

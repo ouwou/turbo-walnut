@@ -67,6 +67,8 @@ const PANEL_TIMER: usize = 2;
 const WATCH_TIMER: usize = 3;
 const SLIDE_TIMER: usize = 4;
 const SKIN_TIMER: usize = 5;
+/// Runs while something in the menu lights up or fades.
+const FADE_TIMER: usize = 6;
 /// How long a skin has to be selected until it is tried on.
 const TRY_AFTER: u32 = 70;
 /// Between two pictures, in milliseconds: with a visualizer, and without.
@@ -314,7 +316,8 @@ impl Menu {
     /// Results on screen whose icons are not there yet.
     fn missing(&self) -> Vec<String> {
         let shown = self.items.iter().skip(self.scroll).take(self.skin.list().rows() + 2);
-        shown.filter_map(Item::icon).filter(|i| !self.painter.has_icon(i)).collect()
+        let places = self.skin.places().map(|p| format!("place:{p}"));
+        shown.filter_map(Item::icon).chain(places).filter(|i| !self.painter.has_icon(i)).collect()
     }
 
     fn paint(&mut self, scale: f32) -> Outcome<()> {
@@ -334,6 +337,10 @@ impl Menu {
             peaks: self.peaks,
             now: clock(),
             note: &self.note,
+            place: self.mouse.and_then(|(x, y)| {
+                let on = self.skin.elements.iter().rev().find(|e| !e.action.is_empty() && e.contains(x, y))?;
+                on.action.strip_prefix("open:")
+            }),
             ..Default::default()
         };
         Ok(self.painter.paint(&self.skin, &self.skin.elements, &view, scale)?)
@@ -734,7 +741,11 @@ fn icon_reader(post: Post) -> Sender<String> {
     thread::spawn(move || {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         for of in wanted {
-            let icon = if of.starts_with("window:") { panel::window_icon(&of) } else { apps::icon(&of, ICON) };
+            let icon = match of.split_once(':') {
+                Some(("window", _)) => panel::window_icon(&of),
+                Some(("place", name)) => picture_of_place(name),
+                _ => apps::icon(&of, ICON),
+            };
             post.send(Event::Icon(of, icon));
         }
     });
@@ -1114,6 +1125,7 @@ impl Window {
             self.menu.line.clear();
             self.menu.selecting = false;
             self.menu.mouse = None;
+            self.menu.painter.unlight();
             self.menu.reload_skin();
             self.menu.search();
             self.dress(true);
@@ -1199,6 +1211,11 @@ impl Window {
         }
         if self.menu.paint(self.scale).is_err() {
             return;
+        }
+        if self.menu.painter.fades() && self.visible {
+            unsafe { SetTimer(Some(self.hwnd), FADE_TIMER, panel::SLIDE, None) };
+        } else {
+            let _ = unsafe { KillTimer(Some(self.hwnd), FADE_TIMER) };
         }
         let all = RECT { left: 0, top: 0, right: self.menu.painter.width, bottom: self.menu.painter.height };
         transfer(self.hwnd, &self.menu.painter, all, None);
@@ -2165,6 +2182,18 @@ const PLACES: [(&str, &str); 21] = [
     ("help", "https://support.microsoft.com/windows"),
 ];
 
+/// Its icon. Some places are pages, and have the icon of what they were in the Control Panel.
+fn picture_of_place(name: &str) -> Option<apps::Picture> {
+    let (_, place) = PLACES.iter().find(|p| p.0 == name)?;
+    let of = match name {
+        "defaults" => "shell:::{17cd9488-1228-4b2f-88ce-4298e93e0966}",
+        "help" => return apps::icon_in(w!("imageres.dll"), -99, 96),
+        "settings" => "shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}",
+        _ => place,
+    };
+    apps::icon(of, 96)
+}
+
 fn open_place(name: &str) {
     let Some((_, place)) = PLACES.iter().find(|p| p.0 == name) else { return };
     if place.starts_with("shell:::") {
@@ -2363,6 +2392,9 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             with(Window::change_clothes);
         }
         WM_READY => return LRESULT(with(|_| ()).is_some() as isize),
+        WM_TIMER if wparam.0 == FADE_TIMER => {
+            with(Window::refresh);
+        }
         WM_TIMER if wparam.0 == WATCH_TIMER => {
             with(|w| {
                 w.panels.watch(&w.menu.skin);
@@ -2374,7 +2406,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         }
         WM_TIMER if wparam.0 == SLIDE_TIMER => {
             with(|w| {
-                w.panels.slide();
+                w.panels.slide(&w.menu.skin);
                 w.run_panels();
             });
         }
@@ -2411,7 +2443,12 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                     w.menu.line.go(to, true);
                 }
                 if w.menu.selecting || on(&w.menu) != before {
-                    w.refresh();
+                    // Not more often than anybody can see. What fades is painted soon in any case.
+                    if !w.menu.painter.painted_within(panel::SLIDE) {
+                        w.refresh();
+                    } else if !w.menu.painter.fades() {
+                        unsafe { SetTimer(Some(hwnd), FADE_TIMER, panel::SLIDE, None) };
+                    }
                 }
             });
             track_leaving(hwnd);

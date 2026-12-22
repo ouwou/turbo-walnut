@@ -3,8 +3,10 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::UI::Controls::MARGINS;
 use windows::core::*;
 
 use crate::paint::Painter;
@@ -22,6 +24,13 @@ const ACCENT: u32 = 19;
 const BLUR_BEHIND: u32 = 3;
 /// Only where the region of the window is, and not all over its rectangle.
 const IN_SHAPE: u32 = 16;
+
+/// A window that is not layered shows what is behind it as well, wherever its picture is see-through.
+pub fn see_through(hwnd: HWND, on: bool) {
+    let all = if on { -1 } else { 0 };
+    let margins = MARGINS { cxLeftWidth: all, cxRightWidth: all, cyTopHeight: all, cyBottomHeight: all };
+    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+}
 
 /// Turns it on or off, for the part of a picture that is shown. The window gets the shape
 /// of what is painted, as Windows blurs all of it. Where that does not work, all stays as it was.

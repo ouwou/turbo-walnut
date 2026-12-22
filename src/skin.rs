@@ -13,6 +13,8 @@ use crate::side::Side;
 use crate::tweak::Tweak;
 
 pub const DEFAULT: &str = "cde";
+/// The image that is the icon of the place under the mouse.
+pub const PLACE: &str = "{place}";
 
 /// Skins that are always there, even without a skins folder.
 /// The name of a file and what is in it.
@@ -160,6 +162,15 @@ pub struct Element {
     /// What is pinned and its windows are one button, as in Windows 7. See `panel::joined`.
     #[serde(default)]
     pub joined: bool,
+    /// Buttons of windows light up in the color of their icon, where the mouse is.
+    #[serde(default)]
+    pub glow: bool,
+    /// Of what opens over the taskbar: what is behind it is seen through it, and blurred.
+    #[serde(default)]
+    pub blur: bool,
+    /// Makes room while the icon of a place is shown, which an image "{place}" does.
+    #[serde(default)]
+    pub yields: bool,
     pub selected: Option<Fill>,
     pub selected_color: Option<String>,
     /// Of the title of the active window.
@@ -287,6 +298,9 @@ pub struct Panel {
     pub popup: Element,
     /// How tips look, if not like the rest of what opens.
     pub tip: Option<Element>,
+    /// The same for previews of windows. Its `hover_image` goes behind the one under the mouse, its
+    /// `mark_image` is what closes that, and its `selected_image` the same with the mouse on it.
+    pub previews: Option<Element>,
     /// How it looks at the left and the right.
     pub side: Option<Side>,
     /// Nothing in the pictures behind it belongs to one of its parts, so that those can move.
@@ -297,7 +311,12 @@ pub struct Panel {
 impl Panel {
     /// All that is drawn at some time.
     fn all(&self) -> impl Iterator<Item = &Element> + Clone {
-        self.elements.iter().chain([&self.popup]).chain(&self.tip).chain(self.side.iter().flat_map(|s| &s.elements))
+        self.elements
+            .iter()
+            .chain([&self.popup])
+            .chain(&self.tip)
+            .chain(&self.previews)
+            .chain(self.side.iter().flat_map(|s| &s.elements))
     }
 
     /// The elements for a panel of a width. An x below 0 counts from the right, and a width of 0
@@ -335,6 +354,10 @@ pub struct Skin {
     /// What is behind the menu is blurred.
     #[serde(default)]
     pub blur: bool,
+    /// How many seconds it takes until what is under the mouse is lit up, and until that is gone again.
+    /// Then a `hover_image` goes over the `image`, not in place of it.
+    #[serde(default)]
+    pub fade: [f32; 2],
     /// How far the menu stays away from the side of the screen, and from the panel.
     pub gap: Option<[f32; 2]>,
     pub font: Option<String>,
@@ -363,6 +386,9 @@ impl Skin {
         }
         if !skin.gap.iter().flatten().all(|g| (-400.0..=400.0).contains(g)) {
             return Err("gap has to be between -400 and 400".into());
+        }
+        if !skin.fade.iter().all(|f| (0.0..=2.0).contains(f)) {
+            return Err("fade has to be between 0 and 2 seconds".into());
         }
         for wanted in [Kind::Search, Kind::List] {
             if !skin.elements.iter().any(|e| e.kind == wanted) {
@@ -433,6 +459,12 @@ impl Skin {
 
     pub fn list(&self) -> &Element {
         self.elements.iter().find(|e| e.kind == Kind::List).expect("checked when it was read")
+    }
+
+    /// The places the menu has buttons for, if it shows their icons.
+    pub fn places(&self) -> impl Iterator<Item = &str> {
+        let shows = self.elements.iter().any(|e| e.image.as_deref() == Some(PLACE));
+        self.elements.iter().filter(move |_| shows).filter_map(|e| e.action.strip_prefix("open:"))
     }
 
     pub fn has_visualizer(&self) -> bool {
@@ -670,7 +702,7 @@ mod tests {
         for skin in built_in() {
             let panel = skin.panel.iter().flat_map(Panel::all);
             let names = skin.elements.iter().chain(panel).flat_map(Element::images);
-            for name in names.filter(|n| *n != "{user}") {
+            for name in names.filter(|n| !["{user}", PLACE].contains(&n.as_str())) {
                 assert!(skin.file(name).is_some(), "{}: {name}", skin.name);
             }
         }

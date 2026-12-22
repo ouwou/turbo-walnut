@@ -418,6 +418,23 @@ pub fn icon(of: &str, size: i32) -> Option<Picture> {
     icon_without_plate(of, size as u32).or_else(|| icon_of_windows(of, size))
 }
 
+/// One of those in a file of Windows.
+pub fn icon_in(file: PCWSTR, number: i32, size: i32) -> Option<Picture> {
+    let mut path = [0u16; 260];
+    unsafe {
+        for (to, from) in path.iter_mut().zip(file.as_wide()) {
+            *to = *from;
+        }
+        let mut icon = [HICON::default()];
+        if PrivateExtractIconsW(&path, number, size, size, Some(&mut icon), None, 0) != 1 || icon[0].is_invalid() {
+            return None;
+        }
+        let picture = picture_of(icon[0], size);
+        let _ = DestroyIcon(icon[0]);
+        picture
+    }
+}
+
 /// The name of whoever is logged in. Pictures for others must not show it.
 pub fn user() -> String {
     let made_up = std::env::var("WALNUT_USER").ok().filter(|_| cfg!(debug_assertions));

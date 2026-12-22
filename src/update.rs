@@ -263,7 +263,14 @@ mod tests {
     #[test]
     #[ignore = "asks GitHub"]
     fn asks_github() {
-        println!("latest: {:?}", check());
+        // To try a download as well, build this with an older version in Cargo.toml.
+        let latest = check();
+        println!("latest: {latest:?}");
+        if let Ok(Some(release)) = latest {
+            let got = download(&release).map(|i| fs::metadata(&i.path).map(|m| m.len()));
+            println!("downloaded and checked: {got:?}");
+            clean();
+        }
         println!(
             "{:?}",
             get("api.github.com", "/repos/ouwou/issai/releases/latest", 4 << 20)

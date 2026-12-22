@@ -1,6 +1,6 @@
 use std::path::Path;
 
-/// A walnut.
+/// A T in a hurry, on a tile like those of the start button.
 const ICON_FILE: &str = "icon.ico";
 
 fn main() {

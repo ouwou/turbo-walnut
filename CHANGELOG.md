@@ -1,7 +1,7 @@
 # What is new
 
 ## 0.2.1
-- A walnut for an icon
+- It has an icon now
 
 ## 0.2.0
 - The first release as Turbo Walnut

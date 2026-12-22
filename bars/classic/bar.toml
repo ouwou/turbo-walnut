@@ -1,0 +1,115 @@
+# Light grey with hard edges, as menu bars were in the nineties.
+name = "Classic"
+author = "Turbo Walnut"
+font = "Tahoma"
+sharp = true
+
+[colors]
+face = "#dedede"
+ink = "#000000"
+pick = "#333399"
+
+[panel]
+size = [0, 22]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 21]
+fill = "$face"
+bevel = ["#ffffff", "#a8a8a8"]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 21, 0, 1]
+fill = "$ink"
+
+[[panel.element]]
+type = "button"
+rect = [8, 1, 54, 19]
+hover = "$pick"
+hover_color = "#ffffff"
+selected = "$pick"
+selected_color = "#ffffff"
+action = "menu"
+text = "Start"
+weight = 700
+size = 12
+align = "center"
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [76, 0, 110, 20]
+text = "{app}"
+size = 12
+weight = 700
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [190, 0, 380, 20]
+text = "{window}"
+size = 12
+color = "$ink"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-620, 1, 170, 19]
+hover = "$pick"
+hover_color = "#ffffff"
+action = "media:toggle"
+text = "{title}"
+inset = [6, 6]
+size = 12
+color = "$ink"
+
+[[panel.element]]
+type = "button"
+rect = [-408, 1, 20, 19]
+hover = "#bcbcbc"
+selected = "#bcbcbc"
+action = "drawer"
+text = "\uE70D"
+font = "Segoe MDL2 Assets"
+size = 8
+align = "center"
+color = "$ink"
+
+[[panel.element]]
+type = "tray"
+dark_icons = true
+snug = true
+rect = [-386, 0, 180, 20]
+row = 20
+icon = 16
+hover = "#bcbcbc"
+
+[[panel.element]]
+type = "shape"
+rect = [-201, 3, 1, 15]
+fill = "#8a8a8a"
+
+[[panel.element]]
+type = "button"
+rect = [-196, 1, 188, 19]
+hover = "$pick"
+hover_color = "#ffffff"
+action = "calendar"
+text = "{weekday}, {day} {month}  {local time}"
+size = 12
+align = "center"
+color = "$ink"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#dedede"
+stroke = "#000000"
+bevel = ["#ffffff", "#a8a8a8"]
+color = "#000000"
+dim = "#666666"
+hover = "#c4c4e4"
+size = 12
+row = 28
+icon = 16

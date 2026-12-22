@@ -24,6 +24,9 @@ A start menu and taskbar for Windows that look however you want.
   what is pinned, virtual desktops to drop windows on, and the icons of running programs. The one of
   Windows is hidden meanwhile, and a second process brings it back should Turbo Walnut crash. Drag it by
   any free place to another edge of the screen, or lock it with a right click.
+- **A bar at the top**, if you want one: always there, with the title of the active window, the clock and icons.
+  It has a look of its own, so any bar goes with any skin, or with the taskbar of Windows.
+- **Space around windows**, if you want it, so that maximized windows leave some of the desktop visible.
 - **What plays** has its buttons on the panel, and below the previews of its app, with the volume of
   that app alone.
 - **Folders** that are pinned open as a menu, and icons beside the clock are dragged to where you
@@ -66,8 +69,20 @@ Right-click the taskbar, press <kbd>Ctrl</kbd>+<kbd>,</kbd> in the menu, type "T
 `turbo-walnut --settings`. All of it can be used with the keyboard as well.
 
 What is set there is in `%APPDATA%\Turbo Walnut`, and can be written by hand while Turbo Walnut does not
-run. `config.toml` has the settings, `looks.toml` what was changed about each skin, and `skins` those that
-are your own.
+run. `config.toml` has the settings, `looks.toml` what was changed about each skin, and `skins` and `bars`
+those that are your own. "Back up settings" on the page "General" puts all of it into one file, and "Restore
+settings" brings it back.
+
+Some of what is in `config.toml`:
+
+```toml
+autohide = "overlapped"     # hide the taskbar only while a window is over it; or true, or false
+wheel_volume = true         # the wheel changes the volume anywhere on the taskbar
+middle_click_closes = false # or else a middle click opens another window of the app
+top_bar = "glass"           # a bar from `bars`, or a skin with a taskbar; "" for none
+top_bar_scale = 1.0
+window_gap = 10             # space around maximized windows, in pixels at 100 %
+```
 
 ## Widgets
 

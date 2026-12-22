@@ -351,6 +351,35 @@ fn open_shell_counts(data: &[u8]) -> HashMap<u32, (u32, u64)> {
     }
 }
 
+/// What a program says it is called, such as "Windows PowerShell".
+pub fn description(program: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::*;
+    let file = HSTRING::from(program);
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&file, None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&file, None, size, data.as_mut_ptr() as _).ok()?;
+        let read = |what: &str| {
+            let (mut at, mut long) = (std::ptr::null_mut(), 0);
+            let found = VerQueryValueW(data.as_ptr() as _, &HSTRING::from(what), &mut at, &mut long).as_bool();
+            (found && long > 0 && !at.is_null()).then_some((at, long as usize))
+        };
+        let (at, long) = read(r"\VarFileInfo\Translation")?;
+        if long < 4 {
+            return None;
+        }
+        // Each is a pair of 16 bits, one after the other.
+        let [language, page] = std::ptr::read_unaligned(at as *const [u16; 2]);
+        let (at, long) = read(&format!(r"\StringFileInfo\{language:04x}{page:04x}\FileDescription"))?;
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(at as *const u16, long));
+        let text = text.trim_end_matches('\0').trim().to_string();
+        (!text.is_empty() && text.chars().count() <= 60).then_some(text)
+    }
+}
+
 fn open_shell_hash(name: &str) -> u32 {
     let bytes = name.to_uppercase().encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
     bytes.iter().fold(2_166_136_261, |h: u32, b| (h ^ *b as u32).wrapping_mul(16_777_619))
@@ -649,6 +678,15 @@ pub fn program_of_process(process: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_say_what_they_are_called() {
+        let windows = std::env::var("windir").unwrap();
+        // In the language of Windows.
+        let name = description(&format!(r"{windows}\explorer.exe"));
+        assert!(name.is_some_and(|n| !n.is_empty() && !n.contains(['\0', '\\'])));
+        assert!(description(r"C:\nothing\here.exe").is_none() && description("").is_none());
+    }
 
     #[test]
     fn reads_lists_of_pinned_things() {

@@ -1,0 +1,213 @@
+# Separate rounded pieces, with the desktop between them.
+name = "Islands"
+author = "Turbo Walnut"
+font = "Segoe UI"
+fade = [0.1, 0.25]
+
+[colors]
+tile = "#171a24ee"
+text = "#d5dcf5"
+dim = "#8b95b8"
+key = "#8aadf4"
+warm = "#f5a97f"
+lit = "#8aadf42e"
+
+[panel]
+size = [0, 38]
+
+[[panel.element]]
+type = "shape"
+rect = [8, 6, 38, 28]
+radius = 14
+fill = "$tile"
+
+[[panel.element]]
+type = "button"
+rect = [8, 6, 38, 28]
+radius = 14
+hover = "$lit"
+selected = "$key"
+selected_color = "#171a24"
+action = "menu"
+text = "\uE71D"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$key"
+
+[[panel.element]]
+type = "shape"
+rect = [52, 6, 96, 28]
+radius = 14
+fill = "$tile"
+
+[[panel.element]]
+type = "button"
+rect = [60, 14, 12, 12]
+radius = 6
+fill = "#8b95b866"
+hover = "$dim"
+selected = "$key"
+action = "desktop:1"
+
+[[panel.element]]
+type = "button"
+rect = [81, 14, 12, 12]
+radius = 6
+fill = "#8b95b866"
+hover = "$dim"
+selected = "$key"
+action = "desktop:2"
+
+[[panel.element]]
+type = "button"
+rect = [102, 14, 12, 12]
+radius = 6
+fill = "#8b95b866"
+hover = "$dim"
+selected = "$key"
+action = "desktop:3"
+
+[[panel.element]]
+type = "button"
+rect = [123, 14, 12, 12]
+radius = 6
+fill = "#8b95b866"
+hover = "$dim"
+selected = "$key"
+action = "desktop:4"
+
+[[panel.element]]
+type = "shape"
+rect = [154, 6, 330, 28]
+radius = 14
+fill = "$tile"
+
+[[panel.element]]
+type = "text"
+rect = [170, 6, 300, 27]
+text = "{window}"
+size = 12
+weight = 600
+color = "$text"
+
+[[panel.element]]
+type = "shape"
+middle = true
+rect = [-90, 6, 180, 28]
+radius = 14
+fill = "$tile"
+
+[[panel.element]]
+type = "button"
+middle = true
+rect = [-90, 6, 180, 28]
+radius = 14
+hover = "$lit"
+action = "calendar"
+text = "{weekday} {day} {month}   {local time}"
+size = 12
+weight = 600
+align = "center"
+color = "$text"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-546, 6, 148, 28]
+radius = 14
+fill = "$tile"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-544, 8, 26, 24]
+radius = 12
+hover = "$lit"
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "$warm"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-516, 8, 112, 24]
+radius = 12
+hover = "$lit"
+action = "media:open"
+text = "{title}"
+inset = [4, 8]
+size = 12
+color = "$text"
+
+[[panel.element]]
+type = "shape"
+rect = [-392, 6, 224, 28]
+radius = 14
+fill = "$tile"
+
+[[panel.element]]
+type = "button"
+rect = [-388, 9, 22, 22]
+radius = 11
+hover = "$lit"
+selected = "$lit"
+action = "drawer"
+text = "\uE70D"
+font = "Segoe MDL2 Assets"
+size = 8
+align = "center"
+color = "$dim"
+
+[[panel.element]]
+type = "tray"
+snug = true
+rect = [-364, 8, 186, 24]
+row = 24
+icon = 16
+hover = "$lit"
+
+[[panel.element]]
+type = "shape"
+rect = [-162, 6, 154, 28]
+radius = 14
+fill = "$tile"
+
+[[panel.element]]
+type = "button"
+rect = [-162, 6, 122, 28]
+radius = 14
+hover = "$lit"
+action = "tasks"
+text = "CPU {cpu}%  RAM {memory}%"
+size = 11
+align = "center"
+color = "$warm"
+
+[[panel.element]]
+type = "button"
+rect = [-40, 6, 32, 28]
+radius = 14
+hover = "$lit"
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$text"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#171a24f4"
+stroke = "#8aadf440"
+radius = 12
+color = "#d5dcf5"
+dim = "#8b95b8"
+hover = "#8aadf42e"
+size = 12
+row = 28
+icon = 16

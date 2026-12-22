@@ -1,0 +1,182 @@
+# Night drive: violet, with a line of light below it.
+name = "Neon"
+author = "Turbo Walnut"
+font = "Bahnschrift"
+fade = [0.1, 0.35]
+
+[colors]
+night = "#1b0b33e8"
+pink = "#ff3fa4"
+cyan = "#4be3f5"
+text = "#f4e6ff"
+dim = "#b795d8"
+lit = "#ff3fa43c"
+
+[panel]
+size = [0, 30]
+blur = true
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 30]
+fill = ["#120622ee", "$night"]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 28, 0, 2]
+angle = 0
+fill = ["$cyan", "$pink", "$cyan"]
+
+[[panel.element]]
+type = "button"
+rect = [8, 3, 70, 22]
+radius = 11
+fill = "#ff3fa428"
+stroke = "$pink"
+hover = "$lit"
+selected = "$pink"
+selected_color = "#120622"
+action = "menu"
+text = "START"
+weight = 600
+size = 12
+align = "center"
+color = "$pink"
+
+[[panel.element]]
+type = "button"
+rect = [92, 11, 14, 6]
+radius = 3
+fill = "#4be3f538"
+hover = "#4be3f590"
+selected = "$cyan"
+action = "desktop:1"
+
+[[panel.element]]
+type = "button"
+rect = [112, 11, 14, 6]
+radius = 3
+fill = "#4be3f538"
+hover = "#4be3f590"
+selected = "$cyan"
+action = "desktop:2"
+
+[[panel.element]]
+type = "button"
+rect = [132, 11, 14, 6]
+radius = 3
+fill = "#4be3f538"
+hover = "#4be3f590"
+selected = "$cyan"
+action = "desktop:3"
+
+[[panel.element]]
+type = "button"
+rect = [152, 11, 14, 6]
+radius = 3
+fill = "#4be3f538"
+hover = "#4be3f590"
+selected = "$cyan"
+action = "desktop:4"
+
+[[panel.element]]
+type = "text"
+rect = [186, 0, 380, 28]
+text = "{window}"
+size = 13
+color = "$text"
+
+[[panel.element]]
+type = "button"
+middle = true
+rect = [-80, 3, 160, 22]
+radius = 11
+hover = "$lit"
+action = "calendar"
+text = "{local time}   {weekday} {day}"
+weight = 600
+size = 14
+align = "center"
+color = "$cyan"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-556, 3, 26, 22]
+radius = 11
+hover = "$lit"
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 11
+align = "center"
+color = "$pink"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-528, 3, 156, 22]
+radius = 11
+hover = "$lit"
+action = "media:open"
+text = "{title}"
+inset = [4, 6]
+size = 12
+color = "$dim"
+
+[[panel.element]]
+type = "button"
+rect = [-364, 4, 20, 20]
+radius = 10
+hover = "$lit"
+selected = "$lit"
+action = "drawer"
+text = "\uE70D"
+font = "Segoe MDL2 Assets"
+size = 8
+align = "center"
+color = "$cyan"
+
+[[panel.element]]
+type = "tray"
+snug = true
+rect = [-342, 3, 176, 22]
+row = 22
+icon = 16
+hover = "$lit"
+
+[[panel.element]]
+type = "button"
+rect = [-160, 3, 118, 22]
+radius = 11
+hover = "$lit"
+action = "tasks"
+text = "CPU {cpu}  RAM {memory}"
+size = 12
+align = "center"
+color = "$dim"
+
+[[panel.element]]
+type = "button"
+rect = [-38, 3, 30, 22]
+radius = 11
+hover = "$lit"
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$pink"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = ["#1b0b33f4", "#2b0f45f4"]
+stroke = "$pink"
+radius = 8
+color = "#f4e6ff"
+dim = "#b795d8"
+hover = "#ff3fa43c"
+size = 12
+row = 28
+icon = 16

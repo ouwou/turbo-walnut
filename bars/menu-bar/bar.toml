@@ -1,0 +1,136 @@
+# A light menu bar: the name of the app in bold, and the time in the corner.
+name = "Menu bar"
+author = "Turbo Walnut"
+font = "Segoe UI"
+
+[colors]
+paper = "#f7f7f9c4"
+ink = "#1b1b1f"
+soft = "#4c4c55"
+lit = "#00000016"
+
+[panel]
+size = [0, 26]
+blur = true
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 26]
+fill = "$paper"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 25, 0, 1]
+fill = "#00000026"
+
+[[panel.element]]
+type = "button"
+rect = [8, 2, 34, 22]
+radius = 5
+hover = "$lit"
+selected = "#2f7cf6"
+selected_color = "#ffffff"
+action = "menu"
+text = "\uE71D"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [54, 0, 100, 25]
+text = "{app}"
+size = 13
+weight = 700
+color = "$ink"
+
+[[panel.element]]
+type = "text"
+rect = [160, 0, 380, 25]
+text = "{window}"
+size = 13
+color = "$soft"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-640, 2, 24, 22]
+radius = 5
+hover = "$lit"
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "$ink"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-614, 2, 150, 22]
+radius = 5
+hover = "$lit"
+action = "media:open"
+text = "{title}"
+inset = [4, 4]
+size = 12
+color = "$soft"
+
+[[panel.element]]
+type = "button"
+rect = [-432, 3, 20, 20]
+radius = 5
+hover = "$lit"
+selected = "#00000026"
+action = "drawer"
+text = "\uE70D"
+font = "Segoe MDL2 Assets"
+size = 8
+align = "center"
+color = "$ink"
+
+[[panel.element]]
+type = "tray"
+dark_icons = true
+snug = true
+rect = [-410, 2, 184, 22]
+row = 23
+icon = 16
+hover = "$lit"
+
+[[panel.element]]
+type = "button"
+rect = [-220, 2, 34, 22]
+radius = 5
+hover = "$lit"
+action = "language"
+text = "{language}"
+size = 12
+align = "center"
+color = "$ink"
+
+[[panel.element]]
+type = "button"
+rect = [-184, 2, 176, 22]
+radius = 5
+hover = "$lit"
+action = "calendar"
+text = "{weekday} {day} {month}  {local time}"
+size = 13
+align = "center"
+color = "$ink"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#f7f7f9e8"
+blur = true
+stroke = "#00000030"
+radius = 8
+color = "#1b1b1f"
+dim = "#6c6c76"
+hover = "#2f7cf638"
+size = 12
+row = 28
+icon = 16

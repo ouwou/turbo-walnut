@@ -20,6 +20,9 @@ use crate::tweak::Tweak;
 pub const HIGH: f32 = 0.62;
 /// How wide the screen in them is, if the taskbar is as wide as that.
 const SCREEN: f32 = 1280.0;
+/// The same for a bar, of which one would see little otherwise.
+const BAR_SCREEN: f32 = 1200.0;
+const BAR_PART: f32 = 700.0;
 const IDLE: Duration = Duration::from_millis(700);
 /// From the top to the bottom of the desktop: blue, green, red.
 const DESKTOP: [[f32; 3]; 2] = [[122.0, 96.0, 70.0], [74.0, 52.0, 38.0]];
@@ -104,7 +107,11 @@ fn paint_with(
 
 fn paint(painter: &mut Painter, of: &Wanted) -> Option<Picture> {
     painter.skin_changed();
-    let skin = skin::load_as(&of.id, &of.tweak, &of.shape).ok()?;
+    let bar = of.id.strip_prefix("bar:");
+    let skin = match bar {
+        Some(id) => skin::load_bar(id, &of.tweak).ok()?,
+        None => skin::load_as(&of.id, &of.tweak, &of.shape).ok()?,
+    };
     let (width, height) = (of.wide, (of.wide as f32 * HIGH) as u32);
     let pixel = |i: u32| {
         let y = (i / width) as f32 / height as f32;
@@ -112,14 +119,36 @@ fn paint(painter: &mut Painter, of: &Wanted) -> Option<Picture> {
         [part(0), part(1), part(2), 255]
     };
     let mut out = Picture { width, height, pixels: (0..width * height).flat_map(pixel).collect() };
+    if bar.is_some() {
+        let panel = skin.panel.as_ref()?;
+        let size = [if panel.size[0] > 0.0 { panel.size[0] } else { BAR_SCREEN }, panel.size[1]];
+        let mut elements =
+            if skin.is_bar() { panel.laid_out(size[0], false) } else { panel.arranged(Edge::Top, size, false, &[]) };
+        pack(&mut elements, Edge::Top, &[], TRAY);
+        // A small one only has its left part, or else nobody could read it.
+        let seen = if of.name.starts_with("now:") { size[0] } else { size[0].min(BAR_PART) };
+        let bar = picture_of(painter, &skin, &elements, size, width as f32 / seen)?;
+        // A window below it, with the space around it.
+        let gap = (width / 40).max(4);
+        let [left, top] = [gap, bar.height + gap];
+        for i in 0..width * height {
+            let (x, y) = (i % width, i / width);
+            if x >= left && x < width - gap && y >= top && y < height - gap {
+                let color = if y < top + height / 14 { [238, 234, 230, 255] } else { [252, 250, 249, 255] };
+                out.pixels[i as usize * 4..][..4].copy_from_slice(&color);
+            }
+        }
+        put(&mut out, &bar, 0, 0);
+        return Some(out);
+    }
     let mut long = SCREEN;
     let mut top = height as i32;
     if let Some(panel) = &skin.panel {
         long = if panel.size[0] > 0.0 { panel.size[0].max(700.0) } else { SCREEN };
         let scale = width as f32 / long;
         let size = [if panel.size[0] > 0.0 { panel.size[0] } else { long }, panel.size[1]];
-        let mut elements = panel.arranged(Edge::Bottom, size, false, ICONS.len());
-        pack(&mut elements, Edge::Bottom, ICONS.len(), TRAY);
+        let mut elements = panel.arranged(Edge::Bottom, size, false, &[false; ICONS.len()]);
+        pack(&mut elements, Edge::Bottom, &[false; ICONS.len()], TRAY);
         let bar = picture_of(painter, &skin, &elements, size, scale)?;
         top -= bar.height as i32;
         put(&mut out, &bar, (width as i32 - bar.width as i32) / 2, top);
@@ -199,6 +228,8 @@ fn picture_of(
         peaks: levels,
         busy: &busy,
         memory: 0.5,
+        window: "Letter to Santa - Notes",
+        app: "Notes",
         ..Default::default()
     };
     painter.resize(((w * scale) as i32).max(1), ((h * scale) as i32).max(1)).ok()?;

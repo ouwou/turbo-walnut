@@ -109,6 +109,7 @@ icon = 18
 - With `joined = true`, what is `pinned` and its windows are one button, as in Windows 7. If `windows` have the
   same `row`, `gap`, height and place from the top, they begin right where what is pinned ends.
 - `tray` has the icons of running programs, in cells of the size `row`, in as many rows as fit.
+- With `dark_icons = true` in a `tray`, white icons are painted dark, for one on something light.
 - With `snug = true`, a `tray` or what is `pinned` is only as wide as its icons. What is between it and the windows
   moves with it, and windows get the room.
 - `over = 4` in `[panel]` lets the upper 4 of its height be over the windows, for a start button that stands out.
@@ -136,6 +137,19 @@ only that part goes with it, what is beside it moves up, and windows get the roo
 their own, the panel gets narrower instead. A picture that is behind several parts keeps them where they are,
 as it may have holes for them. If it does not, `loose = true` below `[panel]` says so. `stays = true` is for
 decoration that does not move along with the parts beside it, like the bubbles of Ooze.
+
+### A bar for the top of the screen
+
+A bar is a file `bar.toml` in a folder of its own in `%APPDATA%\Turbo Walnut\bars`. It has `name`, `author`, `font`,
+`[colors]`, `[panel]` and `[panel.popup]` as above, but no `size` and no `[[element]]` of a menu. All that a panel
+can have works in it. The folders in [bars](bars) are good to start from.
+
+- With `middle = true`, the x of an element counts from the middle of the bar: `rect = [-85, 3, 170, 22]` is centered.
+- `{window}` in a text is the title of the active window, and `{app}` the name of its program.
+- Without `windows`, a `snug` tray keeps its right end where it is. What is right before it, and a shape around
+  it, go along with it.
+- Bars are made to fit on 1280. On a screen that is less wide, all of the bar is smaller.
+- Widgets need `windows`, so most bars do not show them.
 
 ### At the left and the right
 

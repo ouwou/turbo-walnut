@@ -93,6 +93,9 @@ pub struct View<'a> {
     pub place: Option<&'a str>,
     /// All programs are listed.
     pub all: bool,
+    /// The title of the active window, and the app it is of.
+    pub window: &'a str,
+    pub app: &'a str,
 }
 
 impl Default for View<'_> {
@@ -125,6 +128,8 @@ impl Default for View<'_> {
             media: None,
             place: None,
             all: false,
+            window: "",
+            app: "",
         }
     }
 }
@@ -187,20 +192,69 @@ pub struct Task {
     pub count: usize,
 }
 
+/// How wide a separator between pinned apps is.
+const SEPARATOR: f32 = 14.0;
+
 /// Where each of what is pinned, or each window, goes: side by side, unless it is a column.
-pub fn slots(e: &Element, count: usize) -> Vec<[f32; 4]> {
+pub fn slots(e: &Element, all: &[bool]) -> Vec<[f32; 4]> {
     let [x, y, w, h] = e.rect;
     if e.column {
         // Windows one below the other, and what is pinned in as many columns as fit.
-        let columns = if e.kind == Kind::Windows { 1 } else { (w / e.row).floor().max(1.0) as usize };
-        let high = e.row.min(h / count.div_ceil(columns).max(1) as f32);
+        let columns = if e.kind == Kind::Windows { 1 } else { columns(e, w) };
+        let high = e.row.min(h / down(e, columns, all).max(1.0));
         let wide = (w + e.gap) / columns as f32;
-        let place = |i| [x + (i % columns) as f32 * wide, y + (i / columns) as f32 * high];
-        let size = [(wide - e.gap).max(0.0), high - e.gap.min(high / 4.0)];
-        return (0..count).map(place).map(|[x, y]| [x, y, size[0], size[1]]).collect();
+        let gap = e.gap.min(high / 4.0);
+        let (mut at, mut column) = (0.0, 0);
+        let place = |&separator: &bool| {
+            if separator {
+                at += if column > 0 { 1.0 } else { 0.0 };
+                column = 0;
+                let rect = [x, y + at * high, w, (thin(e) * high - gap).max(1.0)];
+                at += thin(e);
+                return rect;
+            }
+            let rect = [x + column as f32 * wide, y + at * high, (wide - e.gap).max(0.0), high - gap];
+            column += 1;
+            if column == columns {
+                (at, column) = (at + 1.0, 0);
+            }
+            rect
+        };
+        return all.iter().map(place).collect();
     }
-    let wide = e.row.min(w / count.max(1) as f32);
-    (0..count).map(|i| [x + i as f32 * wide, y, (wide - e.gap).max(0.0), h]).collect()
+    let wide = e.row.min(w / across(e, all).max(1.0));
+    let mut at = x;
+    let place = |&separator: &bool| {
+        let own = wide * if separator { thin(e) } else { 1.0 };
+        at += own;
+        [at - own, y, (own - e.gap).max(0.0), h]
+    };
+    all.iter().map(place).collect()
+}
+
+/// How much of the room of a button a separator takes.
+fn thin(e: &Element) -> f32 {
+    (SEPARATOR / e.row.max(1.0)).min(0.4)
+}
+
+pub fn columns(e: &Element, wide: f32) -> usize {
+    (wide / e.row).floor().max(1.0) as usize
+}
+
+/// The room of all in a row, in buttons. Those that are true are separators.
+pub fn across(e: &Element, all: &[bool]) -> f32 {
+    all.iter().map(|&s| if s { thin(e) } else { 1.0 }).sum()
+}
+
+/// The same below each other. A separator goes from one side to the other.
+pub fn down(e: &Element, columns: usize, all: &[bool]) -> f32 {
+    all.split(|&s| s).map(|part| part.len().div_ceil(columns) as f32).sum::<f32>()
+        + all.iter().filter(|&&s| s).count() as f32 * thin(e)
+}
+
+/// Which of what is pinned are separators.
+pub fn separators(pinned: &[String]) -> Vec<bool> {
+    pinned.iter().map(|p| p == crate::pins::SEPARATOR).collect()
 }
 
 /// Where the icons of a tray go: in rows, as many as fit.
@@ -219,14 +273,14 @@ pub fn cells(e: &Element, count: usize) -> Vec<[f32; 4]> {
 pub fn under(
     elements: &[Element],
     mouse: Option<(f32, f32)>,
-    count: impl Fn(&Element) -> usize,
+    all: impl Fn(&Element) -> Vec<bool>,
 ) -> Vec<(usize, Option<usize>)> {
     let Some((x, y)) = mouse else { return vec![] };
     let inside = |[l, t, w, h]: &[f32; 4]| x >= *l && y >= *t && x < l + w && y < t + h;
     let part = |(n, e): (usize, &Element)| {
         let on = match e.kind {
-            Kind::Pinned | Kind::Windows => slots(e, count(e)).iter().position(inside),
-            Kind::Tray => cells(e, count(e)).iter().position(inside),
+            Kind::Pinned | Kind::Windows => slots(e, &all(e)).iter().position(inside),
+            Kind::Tray => cells(e, all(e).len()).iter().position(inside),
             Kind::List => Some(((y - e.rect[1]) / e.row.max(1.0)) as usize),
             _ => None,
         };
@@ -578,6 +632,8 @@ impl Painter {
                         .replace("{note}", view.note)
                         .replace("{all programs}", if view.all { "Back" } else { "All Programs" })
                         .replace("{count}", &view.items.len().to_string())
+                        .replace("{window}", view.window)
+                        .replace("{app}", view.app)
                         .replace("{play}", view.media.map_or("", Media::symbol))
                         .replace("{artist}", view.media.map_or("", |m| &m.artist))
                         .replace("{title}", view.media.map_or("", |m| &m.title));
@@ -758,9 +814,13 @@ impl Painter {
     unsafe fn tasks(&self, skin: &Skin, of: usize, e: &Element, view: &View) -> Result<()> {
         unsafe {
             let windows = e.kind == Kind::Windows;
-            let count = if windows { view.tasks.len() } else { view.pinned.len() };
-            for (n, rect) in slots(e, count).into_iter().enumerate() {
+            let all = if windows { vec![false; view.tasks.len()] } else { separators(view.pinned) };
+            for (n, rect) in slots(e, &all).into_iter().enumerate() {
                 let [x, y, w, h] = rect;
+                if all[n] {
+                    self.separator(rect, e.column)?;
+                    continue;
+                }
                 let task = if windows { view.tasks.get(n) } else { view.open.get(n).and_then(Option::as_ref) };
                 // Without titles, the icon is in the middle.
                 let titled = windows && e.align != Align::Center;
@@ -852,6 +912,24 @@ impl Painter {
                     };
                     self.text(&layout, from, y, self.color(skin, color, 1.0)?)?;
                 }
+            }
+            Ok(())
+        }
+    }
+
+    /// Dark beside light, which can be seen on anything.
+    unsafe fn separator(&self, [x, y, w, h]: [f32; 4], lies: bool) -> Result<()> {
+        unsafe {
+            for (n, (grey, alpha)) in [(0.0, 0.45), (1.0, 0.35)].into_iter().enumerate() {
+                let color = D2D1_COLOR_F { r: grey, g: grey, b: grey, a: alpha };
+                let brush = self.target.CreateSolidColorBrush(&color, None)?;
+                let n = n as f32;
+                let line = if lies {
+                    [x + w * 0.15, (y + h / 2.0).round() - 1.0 + n, w * 0.7, 1.0]
+                } else {
+                    [(x + w / 2.0).round() - 1.0 + n, y + h * 0.2, 1.0, h * 0.6]
+                };
+                self.target.FillRectangle(&area(line), &brush);
             }
             Ok(())
         }

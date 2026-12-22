@@ -347,7 +347,7 @@ mod tests {
             assert!((windows[2] + mine.len() as f32 * 110.0 - before[2]).abs() < 0.1, "{}", skin.name);
             assert!(mine.iter().all(|m| m.rect[0] >= windows[0] + windows[2]), "{}", skin.name);
             // At the side they are below.
-            let mut e = panel.arranged(Edge::Left, [panel.thick(Edge::Left), 1000.0], false, 6);
+            let mut e = panel.arranged(Edge::Left, [panel.thick(Edge::Left), 1000.0], false, &[false; 6]);
             place(&mut e, &all, &[]);
             let windows = e.iter().find(|e| e.kind == Kind::Windows).unwrap().rect;
             let mine: Vec<_> = e.iter().filter(|e| e.action.starts_with("widget:")).collect();

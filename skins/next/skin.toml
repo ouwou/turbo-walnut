@@ -339,6 +339,7 @@ bevel = ["$light", "$deep"]
 
 [[panel.element]]
 type = "tray"
+dark_icons = true
 rect = [-368, 6, 154, 44]
 row = 22
 icon = 16

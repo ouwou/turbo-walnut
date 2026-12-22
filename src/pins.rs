@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{apps, store};
 
+/// What is between two of them, and no app at all.
+pub const SEPARATOR: &str = "separator";
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Pins {
@@ -67,6 +70,19 @@ impl Pins {
     pub fn add(&mut self, item: &str) {
         if !has(&self.items, item) {
             self.items.push(item.into());
+            let _ = self.save();
+        }
+    }
+
+    /// There may be many, so they are only told apart by their place.
+    pub fn add_separator(&mut self) {
+        self.items.push(SEPARATOR.into());
+        let _ = self.save();
+    }
+
+    pub fn remove_separator(&mut self, at: usize) {
+        if self.items.get(at).is_some_and(|i| i == SEPARATOR) {
+            self.items.remove(at);
             let _ = self.save();
         }
     }

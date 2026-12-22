@@ -1,6 +1,19 @@
 # What is new
 
 ## 0.3.0
+- A bar at the top of the screen that is always there, with a look of its own that does not depend on the skin:
+  the title of the active window, the clock, icons of running programs, music and more. Six come with it, the
+  taskbar of any skin can be one too, and it also works with the taskbar of Windows. Off by default
+- Space around maximized windows, so that the desktop shows around them. Full-screen games and videos still
+  fill the screen. Off by default
+- The taskbar can hide only while a window overlaps it
+- Turn the wheel anywhere on the taskbar to change the volume
+- Middle-click a window button to close the window, if you turn it on
+- Separators between pinned apps
+- Back up all settings into one file, and restore them
+- The Windows key still opens the menu after the computer was locked or asleep
+- White icons beside the clock can be seen on light skins
+- Windows Vista has its dark glass on previews, and buttons that fade
 - Settings in the look of the skin: right-click the taskbar, or type "settings". Whatever you change is
   seen at once
 - Change every color of a skin, or all of them together, its corners, its font and how large its text is. Keep

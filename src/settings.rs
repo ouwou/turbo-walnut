@@ -20,7 +20,7 @@ use crate::apps::{self, Picture};
 use crate::form::{self, Look, Row, Spot};
 use crate::line::{Did, Line};
 use crate::paint::{Painter, View, under};
-use crate::panel::joined;
+use crate::panel::{Hides, joined};
 use crate::preview::{self, Wanted};
 use crate::shape::PARTS;
 use crate::side::Edge;
@@ -52,15 +52,17 @@ pub enum Page {
     Skins,
     Colors,
     Taskbar,
+    Bar,
     Menu,
     Widgets,
     General,
 }
 
-const PAGES: [(Page, &str, &str); 6] = [
+const PAGES: [(Page, &str, &str); 7] = [
     (Page::Skins, "\u{E790}", "Skins"),
     (Page::Colors, "\u{E771}", "Appearance"),
     (Page::Taskbar, "\u{E90E}", "Taskbar"),
+    (Page::Bar, "\u{E8A0}", "Top bar"),
     (Page::Menu, "\u{E700}", "Start menu"),
     (Page::Widgets, "\u{E74C}", "Clock and widgets"),
     (Page::General, "\u{E713}", "General"),
@@ -70,7 +72,8 @@ const PAGES: [(Page, &str, &str); 6] = [
 enum Flag {
     Panel,
     Locked,
-    Autohide,
+    WheelVolume,
+    MiddleCloses,
     Titles,
     Joined,
     Part(&'static str),
@@ -81,12 +84,15 @@ enum Flag {
     Seconds,
     Updates,
     Autostart,
+    TopBar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Slide {
     Scale,
     TaskbarScale,
+    BarScale,
+    Gap,
     Icons,
     Buttons,
     Hue,
@@ -117,6 +123,8 @@ enum Press {
     Reset,
     ResetColor,
     CloseColor,
+    ColorBar,
+    OpenBars,
     MakeOwn,
     Share,
     OpenFolder,
@@ -127,6 +135,8 @@ enum Press {
     ShowMenu,
     Forget,
     CheckUpdates,
+    BackUp,
+    Restore,
     OpenConfig,
     Website,
     Quit,
@@ -142,14 +152,20 @@ enum Knob {
     Field(Field),
     Press(Press),
     Edge(Edge),
+    Hides(Hides),
     Place(Place),
     Font(&'static str),
     Hours(Option<bool>),
     Skin(String),
+    Bar(String),
+    /// Whether the bar is customized, and not the skin.
+    OfBar(bool),
     Color(String),
     Every(usize, u64),
 }
 
+/// The bar somebody gets who only turns it on.
+const FIRST_BAR: &str = "glass";
 const FONTS: [&str; 8] = ["", "Segoe UI", "Tahoma", "Verdana", "Georgia", "Consolas", "Bahnschrift", "Comic Sans MS"];
 const TIMES: [(u64, &str); 7] = [
     (2, "2 sec"),
@@ -166,7 +182,8 @@ impl Slide {
     /// From where to where it goes, and in which steps.
     fn range(self) -> (f32, f32, f32) {
         match self {
-            Self::Scale | Self::TaskbarScale => (0.5, 2.0, 0.05),
+            Self::Scale | Self::TaskbarScale | Self::BarScale => (0.5, 2.0, 0.05),
+            Self::Gap => (0.0, 48.0, 1.0),
             Self::Icons => (0.5, 1.6, 0.05),
             Self::Buttons => (0.5, 2.5, 0.05),
             Self::Hue => (-180.0, 180.0, 1.0),
@@ -194,6 +211,8 @@ impl Slide {
     fn says(self, value: f32) -> String {
         match self {
             Self::Hue | Self::ColorHue => format!("{value:.0}\u{b0}"),
+            Self::Gap if value < 0.5 => "Off".into(),
+            Self::Gap => format!("{value:.0} px"),
             Self::Wide(_) => format!("{value:.0}"),
             Self::Light if value.abs() >= 0.005 => format!("{:+.0}%", value * 100.0),
             Self::Light => "0%".into(),
@@ -209,7 +228,8 @@ struct Now {
     tweak: Tweak,
     /// The skin that is seen, which may only be tried on, and how often one was put on.
     worn: (String, u32),
-    autohide: bool,
+    autohide: Hides,
+    of_bar: bool,
     autostart: bool,
 }
 
@@ -245,6 +265,7 @@ struct Settings {
     sure: Option<Press>,
     note: String,
     name: String,
+    bars: Vec<(String, String)>,
     skins: Vec<(String, String)>,
     wanted: Sender<Wanted>,
     done: Receiver<(String, Picture)>,
@@ -271,8 +292,14 @@ fn read_now() -> Option<(Now, Skin)> {
     let autostart = apps::starts_with_windows();
     window::with(|w| {
         let config = w.menu.config.clone();
-        let now =
-            Now { tweak: w.menu.tweak_of(&config.skin), worn: w.menu.worn(), autohide: w.hides(), config, autostart };
+        let now = Now {
+            tweak: w.menu.tweak_of(&w.menu.tweaked()),
+            worn: w.menu.worn(),
+            autohide: w.hides(),
+            of_bar: w.menu.of_bar,
+            config,
+            autostart,
+        };
         (now, w.menu.skin.clone())
     })
 }
@@ -390,7 +417,14 @@ fn made_up(
     let skin = skin::load(id)?;
     let widget = |show: &str| Widget { show: show.into(), ..Default::default() };
     let config = Config { skin: id.into(), widgets: vec![widget("network"), widget("")], ..Config::default() };
-    let now = Now { config, tweak: Tweak::default(), worn: (id.into(), 0), autohide: false, autostart: true };
+    let now = Now {
+        config,
+        tweak: Tweak::default(),
+        worn: (id.into(), 0),
+        autohide: Hides::Never,
+        of_bar: false,
+        autostart: true,
+    };
     let (wanted, for_painter) = channel();
     let mut s = Settings::new(HWND::default(), now, skin, Painter::alone()?, scale, page, wanted, done);
     s.drawn = Some([wide, SIZE[1]]);
@@ -435,6 +469,7 @@ impl Settings {
             note: String::new(),
             name,
             skins: skin::named(),
+            bars: skin::top_bars(),
             wanted,
             done,
             asked: vec![],
@@ -495,6 +530,14 @@ impl Settings {
                 out.push(note("To install a skin, open its .walnut file."));
             }
             Page::Colors => {
+                if !c.top_bar.is_empty() {
+                    let all = [(false, "Start menu and taskbar"), (true, "Top bar")];
+                    out.push(Row::Choice {
+                        text: "Customize".into(),
+                        about: String::new(),
+                        all: all.map(|(b, t)| (Knob::OfBar(b), t.to_string(), b == self.now.of_bar)).into(),
+                    });
+                }
                 out.push(Row::Picture("now:skin".into(), preview::HIGH));
                 out.push(title("Colors"));
                 let turned = |by: f32| {
@@ -526,6 +569,13 @@ impl Settings {
                 out.push(note("Select a color to edit it."));
                 out.extend(self.color_rows());
                 out.push(title("Save as new skin"));
+                if self.now.of_bar {
+                    out.push(note("Changes to this bar are saved automatically."));
+                    if !t.is_none() {
+                        out.push(Row::Buttons(vec![press(Press::Reset, "Reset to default")]));
+                    }
+                    return out;
+                }
                 out.push(note(
                     "Changes to this skin are saved automatically. Save them as a new skin to keep the original \
                      as it is, or to edit the skin file yourself.",
@@ -552,11 +602,28 @@ impl Settings {
                 let all = Edge::ALL.into_iter().map(edge).collect();
                 out.push(Row::Choice { text: "Taskbar location on screen".into(), about: String::new(), all });
                 out.push(switch(Flag::Locked, "Lock the taskbar", "Prevents it from being moved", c.locked));
+                let hides = [
+                    (Hides::Never, "Never"),
+                    (Hides::Overlapped, "When a window overlaps it"),
+                    (Hides::Always, "Always"),
+                ];
+                out.push(Row::Choice {
+                    text: "Automatically hide the taskbar".into(),
+                    about: "Move the mouse to the edge of the screen to show it".into(),
+                    all: hides.map(|(h, t)| (Knob::Hides(h), t.to_string(), h == self.now.autohide)).into(),
+                });
+                out.push(title("Mouse"));
                 out.push(switch(
-                    Flag::Autohide,
-                    "Automatically hide the taskbar",
-                    "Move the mouse to the edge of the screen to show it",
-                    self.now.autohide,
+                    Flag::WheelVolume,
+                    "Scroll over the taskbar to change the volume",
+                    "Turn off to only do this over the volume icon",
+                    c.wheel_volume,
+                ));
+                out.push(switch(
+                    Flag::MiddleCloses,
+                    "Middle-click a window button to close the window",
+                    "Turn off to open another window of the app",
+                    c.middle_click_closes,
                 ));
                 out.push(title("Size"));
                 out.push(slider(Slide::TaskbarScale, "Taskbar size", c.taskbar_scale));
@@ -582,6 +649,32 @@ impl Settings {
                     out.push(switch(Flag::Part(part), name, "", !c.hide.iter().any(|h| h == part)));
                 }
                 out.push(note("Drag items on the taskbar to reorder them. Drag an app onto the taskbar to pin it."));
+            }
+            Page::Bar => {
+                let there = !c.top_bar.is_empty();
+                out.push(switch(
+                    Flag::TopBar,
+                    "Show a bar at the top of the screen",
+                    "Works with any skin, and with the Windows taskbar",
+                    there,
+                ));
+                let picture = |(id, name): &(String, String)| {
+                    (Knob::Bar(id.clone()), name.clone(), format!("bar:{id}"), *id == c.top_bar)
+                };
+                out.push(Row::Gallery(self.bars.iter().map(picture).collect()));
+                if there {
+                    out.push(slider(Slide::BarScale, "Bar size", c.top_bar_scale));
+                }
+                let mut all = vec![press(Press::OpenBars, "Open bars folder")];
+                if there {
+                    all.insert(0, press(Press::ColorBar, "Customize colors"));
+                }
+                out.push(Row::Buttons(all));
+                out.push(title("Space around windows"));
+                out.push(slider(Slide::Gap, "Space around maximized windows", c.window_gap));
+                out.push(note(
+                    "The desktop background shows in this space. Full-screen games and videos still fill the screen.",
+                ));
             }
             Page::Menu => {
                 let place = |p, name: &str| (Knob::Place(p), name.to_string(), c.place == p);
@@ -648,6 +741,12 @@ impl Settings {
                     c.updates,
                 ));
                 out.push(Row::Buttons(vec![press(Press::CheckUpdates, "Check and install updates")]));
+                out.push(title("Backup"));
+                out.push(note("A backup has all your settings, pinned apps, skins and bars in one file."));
+                out.push(Row::Buttons(vec![
+                    press(Press::BackUp, "Back up settings"),
+                    press(Press::Restore, "Restore settings"),
+                ]));
                 out.push(title("About"));
                 out.push(note(&format!("Turbo Walnut version {}", update::CURRENT)));
                 out.push(Row::Buttons(vec![
@@ -696,7 +795,7 @@ impl Settings {
 
     /// What each color is now, by what it is known by.
     fn colors(&self) -> Vec<(String, [u8; 4])> {
-        let text = skin::text_of(&self.now.config.skin).unwrap_or_default();
+        let text = self.text();
         let now = |(key, color): (String, [u8; 4])| {
             let own = self.now.tweak.colors.get(&key).and_then(|c| rgba(c));
             (key, own.unwrap_or_else(|| self.now.tweak.tint(color)))
@@ -706,7 +805,7 @@ impl Settings {
 
     /// One that stands for the skin, as strong as any.
     fn key_color(&self) -> [u8; 4] {
-        let text = skin::text_of(&self.now.config.skin).unwrap_or_default();
+        let text = self.text();
         let strong = |c: &[u8; 4]| {
             let [_, s, v] = hsv(*c);
             (s * v * 1000.0) as i32
@@ -767,6 +866,12 @@ impl Settings {
     }
 
     /// In the folder of the user, not one that comes with Turbo Walnut.
+    /// Of the file that is customized.
+    fn text(&self) -> String {
+        let c = &self.now.config;
+        if self.now.of_bar { skin::bar_text(&c.top_bar) } else { skin::text_of(&c.skin) }.unwrap_or_default()
+    }
+
     fn is_own(&self) -> bool {
         home().join("skins").join(&self.now.config.skin).join("skin.toml").is_file()
     }
@@ -895,7 +1000,17 @@ impl Settings {
             }
             Page::Colors => {
                 let w = (self.content()[2] - PAD * 2.0).min(560.0);
-                vec![("now:skin".into(), self.now.config.skin.clone(), self.now.tweak.clone(), w)]
+                let c = &self.now.config;
+                let id = if self.now.of_bar { window::bar_key(&c.top_bar) } else { c.skin.clone() };
+                vec![("now:skin".into(), id, self.now.tweak.clone(), w)]
+            }
+            Page::Bar => {
+                let one = |(id, _): &(String, String)| {
+                    let key = window::bar_key(id);
+                    let tweak = window::with(|w| w.menu.tweak_of(&key)).unwrap_or_default();
+                    (key.clone(), key, tweak, 230.0)
+                };
+                self.bars.iter().map(one).collect()
             }
             _ => return,
         };
@@ -972,6 +1087,8 @@ impl Settings {
         match slide {
             Slide::Scale => c.scale,
             Slide::TaskbarScale => c.taskbar_scale,
+            Slide::BarScale => c.top_bar_scale,
+            Slide::Gap => c.window_gap,
             Slide::Icons => c.icons,
             Slide::Buttons => c.buttons,
             Slide::Hue => t.hue,
@@ -1120,16 +1237,18 @@ fn flip(flag: Flag) {
                 Flag::Learn => &mut c.learn,
                 Flag::Seconds => &mut c.seconds,
                 Flag::Updates => &mut c.updates,
-                Flag::Autohide => {
-                    c.autohide = Some(!now.autohide);
-                    return;
-                }
+                Flag::WheelVolume => &mut c.wheel_volume,
+                Flag::MiddleCloses => &mut c.middle_click_closes,
                 Flag::Part(part) => {
                     let before = c.hide.len();
                     c.hide.retain(|h| h != part);
                     if c.hide.len() == before {
                         c.hide.push(part.into());
                     }
+                    return;
+                }
+                Flag::TopBar => {
+                    c.top_bar = if c.top_bar.is_empty() { FIRST_BAR.into() } else { String::new() };
                     return;
                 }
                 Flag::Autostart => return,
@@ -1162,6 +1281,8 @@ fn slide(slide: Slide, value: f32, keep: bool) {
         let to = match slide {
             Slide::Scale => &mut c.scale,
             Slide::TaskbarScale => &mut c.taskbar_scale,
+            Slide::BarScale => &mut c.top_bar_scale,
+            Slide::Gap => &mut c.window_gap,
             Slide::Icons => &mut c.icons,
             Slide::Buttons => &mut c.buttons,
             Slide::Hue => &mut t.hue,
@@ -1269,6 +1390,15 @@ fn press(press: Press) {
             Err(e) => say(e),
         },
         Press::Share => window::share_skin(),
+        Press::ColorBar => {
+            customize_bar(true);
+            with(|s| s.turn_to(Page::Colors));
+        }
+        Press::OpenBars => {
+            let folder = home().join("bars");
+            let _ = std::fs::create_dir_all(&folder);
+            window::open(&folder.to_string_lossy());
+        }
         Press::OpenFolder => window::open(&home().join("skins").to_string_lossy()),
         Press::EditText => {
             let file = home().join("skins").join(&id).join("skin.toml");
@@ -1320,10 +1450,27 @@ fn press(press: Press) {
             say("Checking for updates\u{2026}");
             window::update_now_or_look();
         }
+        Press::BackUp => match window::back_up() {
+            Ok(file) => say(format!("Settings saved to {}.", file.display())),
+            Err(e) => say(e.to_string()),
+        },
+        Press::Restore => {
+            let Some(hwnd) = with(|s| s.hwnd) else { return };
+            if let Err(e) = window::restore(hwnd) {
+                say(e.to_string());
+            }
+        }
         Press::OpenConfig => window::open(&home().join("config.toml").to_string_lossy()),
         Press::Website => window::open("https://github.com/ouwou/turbo-walnut"),
         Press::Quit => unsafe { PostQuitMessage(0) },
     }
+}
+
+/// Whether the page about colors is about the bar.
+fn customize_bar(on: bool) {
+    with(|s| s.color = None);
+    window::with(|w| w.menu.of_bar = on && !w.menu.config.top_bar.is_empty());
+    follow();
 }
 
 fn open_color(key: String) {
@@ -1374,6 +1521,9 @@ fn act(knob: Knob) {
         }
         Knob::Press(p) => press(p),
         Knob::Edge(edge) => change(true, |c, _| c.edge = edge),
+        Knob::Bar(id) => change(true, |c, _| c.top_bar = id),
+        Knob::OfBar(on) => customize_bar(on),
+        Knob::Hides(hides) => change(true, |c, _| c.autohide = Some(hides)),
         Knob::Place(place) => change(true, |c, _| c.place = place),
         Knob::Hours(hours) => change(true, |c, _| c.twelve_hours = hours),
         Knob::Font(font) => change(true, |_, t| t.font = font.into()),
@@ -1629,7 +1779,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         WM_MOUSEMOVE => {
             let Some(at) = point() else { return LRESULT(0) };
             let held = with(|s| {
-                let on = |s: &Settings| under(&s.elements, s.mouse, |_| 0);
+                let on = |s: &Settings| under(&s.elements, s.mouse, |_| vec![]);
                 let before = on(s);
                 s.mouse = Some(at);
                 if !s.selecting && s.held.is_none() && on(s) != before {

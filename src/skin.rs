@@ -92,6 +92,9 @@ pub struct Element {
     /// x, y, width, height
     pub rect: [f32; 4],
     pub when: Option<When>,
+    /// Its x counts from the middle of a bar.
+    #[serde(default)]
+    pub middle: bool,
     pub fill: Option<Fill>,
     pub hover: Option<Fill>,
     /// Of gradients, in degrees. 90 is top to bottom.
@@ -162,6 +165,9 @@ pub struct Element {
     /// Both at other times.
     #[serde(skip)]
     pub own_rows: Option<[f32; 2]>,
+    /// White icons of the tray are painted dark, for one on something light.
+    #[serde(default)]
+    pub dark_icons: bool,
     /// What is pinned, or the tray, is as wide as its icons. See `side::pack`.
     #[serde(default)]
     pub snug: bool,
@@ -336,7 +342,9 @@ impl Panel {
         let mut out: Vec<Element> = self.elements.iter().filter(|e| e.when.is_none_or(|w| w == now)).cloned().collect();
         for e in &mut out {
             let [x, _, w, _] = &mut e.rect;
-            if *x < 0.0 {
+            if e.middle {
+                *x += width / 2.0;
+            } else if *x < 0.0 {
                 *x += width;
             }
             if *w <= 0.0 {
@@ -354,6 +362,8 @@ pub struct Skin {
     /// Only for whoever reads the file.
     #[serde(default, rename = "author")]
     pub _author: String,
+    /// Of the menu. A bar has none.
+    #[serde(default)]
     pub size: [f32; 2],
     /// Hard edges instead of smooth ones, for pixel art.
     #[serde(default)]
@@ -391,6 +401,25 @@ pub struct Skin {
 impl Skin {
     pub fn parse(text: &str) -> Result<Self, String> {
         let skin: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        for wanted in [Kind::Search, Kind::List] {
+            if !skin.elements.iter().any(|e| e.kind == wanted) {
+                return Err(format!("there is no element of type {wanted:?}").to_lowercase());
+            }
+        }
+        skin.check()
+    }
+
+    /// Only a panel, for the top of the screen.
+    pub fn parse_bar(text: &str) -> Result<Self, String> {
+        let skin: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        if skin.panel.is_none() || !skin.elements.is_empty() {
+            return Err("a bar needs a [panel], and has no elements beside it".into());
+        }
+        Self { size: [100.0; 2], ..skin }.check()
+    }
+
+    fn check(self) -> Result<Self, String> {
+        let skin = self;
         if !skin.size.iter().all(|s| (50.0..=4000.0).contains(s)) {
             return Err("size has to be between 50 and 4000".into());
         }
@@ -400,13 +429,8 @@ impl Skin {
         if !skin.fade.iter().all(|f| (0.0..=2.0).contains(f)) {
             return Err("fade has to be between 0 and 2 seconds".into());
         }
-        for wanted in [Kind::Search, Kind::List] {
-            if !skin.elements.iter().any(|e| e.kind == wanted) {
-                return Err(format!("there is no element of type {wanted:?}").to_lowercase());
-            }
-        }
-        if skin.panel.as_ref().is_some_and(|p| !(20.0..=400.0).contains(&p.size[1])) {
-            return Err("a panel has to be between 20 and 400 high".into());
+        if skin.panel.as_ref().is_some_and(|p| !(16.0..=400.0).contains(&p.size[1])) {
+            return Err("a panel has to be between 16 and 400 high".into());
         }
         if skin.panel.as_ref().is_some_and(|p| !(0.0..=FAR).contains(&p.size[0])) {
             return Err("this panel is too wide".into());
@@ -485,31 +509,113 @@ impl Skin {
         self.elements.iter().filter(move |_| shows).filter_map(|e| e.action.strip_prefix("open:"))
     }
 
+    /// Whether it is only for the top of the screen.
+    pub fn is_bar(&self) -> bool {
+        self.elements.is_empty()
+    }
+
     pub fn has_visualizer(&self) -> bool {
         self.elements.iter().any(|e| e.kind == Kind::Visualizer)
     }
 }
 
-/// Where skins are looked for; the first folder with a name wins.
-fn folders() -> Vec<PathBuf> {
-    let mut out = vec![crate::home().join("skins")];
-    if let Ok(exe) = std::env::current_exe() {
-        out.extend(exe.ancestors().skip(1).take(3).map(|a| a.join("skins")));
+/// Where skins or bars are, and what is in the program.
+struct Shelf {
+    folder: &'static str,
+    file: &'static str,
+    built_in: &'static [(&'static str, &'static str, &'static [File])],
+}
+
+const SKINS: Shelf = Shelf { folder: "skins", file: "skin.toml", built_in: BUILT_IN };
+const BARS: Shelf = Shelf { folder: "bars", file: "bar.toml", built_in: BUILT_IN_BARS };
+
+type Source = (Cow<'static, str>, Option<PathBuf>, &'static [File]);
+
+impl Shelf {
+    /// The first folder with a name wins.
+    fn folders(&self) -> Vec<PathBuf> {
+        let mut out = vec![crate::home().join(self.folder)];
+        if let Ok(exe) = std::env::current_exe() {
+            out.extend(exe.ancestors().skip(1).take(3).map(|a| a.join(self.folder)));
+        }
+        out
     }
-    out
+
+    /// The ids of all, in order.
+    fn all(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.built_in.iter().map(|b| b.0.to_string()).collect();
+        for entry in self.folders().iter().filter_map(|f| f.read_dir().ok()).flatten().flatten() {
+            if entry.path().join(self.file).is_file() {
+                out.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The ids of all with their names.
+    fn named(&self) -> Vec<(String, String)> {
+        let name = |id: &str| {
+            let text = self.source(id).ok()?.0;
+            let line = text.lines().find(|l| l.split_once('=').is_some_and(|l| l.0.trim() == "name"))?;
+            toml::from_str::<toml::Table>(line).ok()?.get("name")?.as_str().map(str::to_string)
+        };
+        let all = self.all().into_iter();
+        all.map(|id| (name(&id).unwrap_or_else(|| id.clone()), id)).map(|(name, id)| (id, name)).collect()
+    }
+
+    fn source(&self, id: &str) -> Result<Source, String> {
+        // An id is the name of a folder and nothing more.
+        if id.contains(['/', '\\', ':']) || id.contains("..") {
+            return Err(format!("{id:?} is not a skin"));
+        }
+        if let Some(folder) = self.folders().iter().map(|f| f.join(id)).find(|f| f.join(self.file).is_file()) {
+            let text = std::fs::read_to_string(folder.join(self.file)).map_err(|e| e.to_string())?;
+            return Ok((text.into(), Some(folder), &[]));
+        }
+        let built_in = self.built_in.iter().find(|b| b.0 == id).ok_or_else(|| format!("there is no skin {id:?}"))?;
+        Ok((built_in.1.into(), None, built_in.2))
+    }
+
+    fn version(&self, id: &str) -> Option<(PathBuf, SystemTime)> {
+        let folder = self.folders().into_iter().map(|f| f.join(id)).find(|f| f.join(self.file).is_file())?;
+        let time = changed(&folder)?;
+        Some((folder, time))
+    }
 }
 
 /// The ids of all skins, in order.
 pub fn all() -> Vec<String> {
-    let mut out: Vec<String> = BUILT_IN.iter().map(|b| b.0.to_string()).collect();
-    for entry in folders().iter().filter_map(|f| f.read_dir().ok()).flatten().flatten() {
-        if entry.path().join("skin.toml").is_file() {
-            out.push(entry.file_name().to_string_lossy().into_owned());
+    SKINS.all()
+}
+
+/// All bars for the top of the screen, with their names.
+pub fn top_bars() -> Vec<(String, String)> {
+    BARS.named()
+}
+
+/// A bar, or the taskbar of a skin in its place.
+pub fn load_bar(id: &str, tweak: &Tweak) -> Result<Skin, String> {
+    let (skin, (_, folder, files)) = match BARS.source(id) {
+        Ok(source) => (Skin::parse_bar(&tweak.write_into(&source.0))?, source),
+        Err(e) => {
+            let source = SKINS.source(id)?;
+            let skin = Skin::parse(&tweak.write_into(&source.0))?;
+            (Some(skin).filter(|s| s.panel.is_some()).ok_or(e)?, source)
         }
-    }
-    out.sort();
-    out.dedup();
-    out
+    };
+    Ok(Skin { folder, files, tweak: tweak.clone(), ..skin })
+}
+
+/// What is in the file of a bar.
+pub fn bar_text(id: &str) -> Result<String, String> {
+    BARS.source(id).or_else(|_| SKINS.source(id)).map(|s| s.0.into_owned())
+}
+
+/// See `version`.
+pub fn bar_version(id: &str) -> Option<(PathBuf, SystemTime)> {
+    BARS.version(id).or_else(|| SKINS.version(id))
 }
 
 pub fn load(id: &str) -> Result<Skin, String> {
@@ -518,7 +624,7 @@ pub fn load(id: &str) -> Result<Skin, String> {
 
 /// With what somebody changed about it, and the taskbar as they want it.
 pub fn load_as(id: &str, tweak: &Tweak, shape: &Shape) -> Result<Skin, String> {
-    let (text, folder, files) = source(id)?;
+    let (text, folder, files) = SKINS.source(id)?;
     let mut skin = Skin::parse(&tweak.write_into(&text))?;
     (skin.folder, skin.files, skin.tweak) = (folder, files, tweak.clone());
     if let Some(panel) = &mut skin.panel {
@@ -529,32 +635,12 @@ pub fn load_as(id: &str, tweak: &Tweak, shape: &Shape) -> Result<Skin, String> {
 
 /// The ids of all skins with their names.
 pub fn named() -> Vec<(String, String)> {
-    let name = |id: &str| {
-        let text = text_of(id).ok()?;
-        let line = text.lines().find(|l| l.split_once('=').is_some_and(|l| l.0.trim() == "name"))?;
-        toml::from_str::<toml::Table>(line).ok()?.get("name")?.as_str().map(str::to_string)
-    };
-    all().into_iter().map(|id| (name(&id).unwrap_or_else(|| id.clone()), id)).map(|(name, id)| (id, name)).collect()
+    SKINS.named()
 }
 
 /// What is in the file of a skin.
 pub fn text_of(id: &str) -> Result<String, String> {
-    source(id).map(|s| s.0.into_owned())
-}
-
-type Source = (Cow<'static, str>, Option<PathBuf>, &'static [File]);
-
-fn source(id: &str) -> Result<Source, String> {
-    // An id is the name of a folder and nothing more.
-    if id.contains(['/', '\\', ':']) || id.contains("..") {
-        return Err(format!("{id:?} is not a skin"));
-    }
-    if let Some(folder) = folders().iter().map(|f| f.join(id)).find(|f| f.join("skin.toml").is_file()) {
-        let text = std::fs::read_to_string(folder.join("skin.toml")).map_err(|e| e.to_string())?;
-        return Ok((text.into(), Some(folder), &[]));
-    }
-    let built_in = BUILT_IN.iter().find(|b| b.0 == id).ok_or_else(|| format!("there is no skin {id:?}"))?;
-    Ok((built_in.1.into(), None, built_in.2))
+    SKINS.source(id).map(|s| s.0.into_owned())
 }
 
 pub fn load_from(folder: &Path) -> Result<Skin, String> {
@@ -604,9 +690,7 @@ pub fn built_in() -> Vec<Skin> {
 /// The folder a skin is read from, and when anything in it was changed last. `None` for a
 /// built-in one that nobody made their own version of.
 pub fn version(id: &str) -> Option<(PathBuf, SystemTime)> {
-    let folder = folders().into_iter().map(|f| f.join(id)).find(|f| f.join("skin.toml").is_file())?;
-    let time = changed(&folder)?;
-    Some((folder, time))
+    SKINS.version(id)
 }
 
 fn changed(folder: &Path) -> Option<SystemTime> {
@@ -625,6 +709,31 @@ mod tests {
                 panic!("{id}: {e}");
             }
         }
+    }
+
+    #[test]
+    fn built_in_bars_are_fine() {
+        for (id, text, _) in BUILT_IN_BARS {
+            let bar = Skin::parse_bar(text).unwrap_or_else(|e| panic!("{id}: {e}"));
+            let panel = bar.panel.as_ref().unwrap();
+            assert!(bar.is_bar() && Skin::parse(text).is_err(), "{id}");
+            for (wide, media) in [(1280.0, false), (1280.0, true), (3840.0, true)] {
+                let all = panel.laid_out(wide, media);
+                for a in ["menu", "drawer", "calendar", "tray"] {
+                    assert!(all.iter().any(|e| e.action == a || a == "tray" && e.kind == Kind::Tray), "{id}: {a}");
+                }
+                // What can be clicked is inside, and not over something else.
+                let live: Vec<_> = all.iter().filter(|e| !e.action.is_empty() || e.kind == Kind::Tray).collect();
+                for (i, e) in live.iter().enumerate() {
+                    let [x, y, w, h] = e.rect;
+                    assert!(x >= 0.0 && x + w <= wide && y >= 0.0 && y + h <= panel.size[1], "{id}: {:?}", e.rect);
+                    let meets = |o: &&&Element| x < o.rect[0] + o.rect[2] - 0.5 && x + w > o.rect[0] + 0.5;
+                    assert!(!live[i + 1..].iter().any(|o| meets(&o)), "{id} at {wide}: {}", e.action);
+                }
+            }
+        }
+        assert!(load_bar("win7", &Tweak::default()).is_ok_and(|s| !s.is_bar()));
+        assert!(load_bar("nothing", &Tweak::default()).is_err() && load_bar("../x", &Tweak::default()).is_err());
     }
 
     #[test]
@@ -681,7 +790,7 @@ mod tests {
             for media in [true, false] {
                 for edge in Edge::ALL {
                     let size = if edge.is_side() { [panel.thick(edge), 1000.0] } else { [1600.0, panel.size[1]] };
-                    has_all(&panel.arranged(edge, size, media, 6), media, &skin.name);
+                    has_all(&panel.arranged(edge, size, media, &[false; 6]), media, &skin.name);
                 }
             }
         }
@@ -704,12 +813,12 @@ mod tests {
         let mut text = BUILT_IN.iter().find(|b| b.0 == "cde").unwrap().1.to_string();
         text.truncate(text.find("[panel.side]").unwrap());
         let panel = Skin::parse(&text).unwrap().panel.unwrap();
-        let side = panel.arranged(Edge::Left, [panel.thick(Edge::Left), 1000.0], false, 6);
+        let side = panel.arranged(Edge::Left, [panel.thick(Edge::Left), 1000.0], false, &[false; 6]);
         assert_eq!(side[0].rect, [0.0, 0.0, panel.thick(Edge::Left), 1000.0]);
         // At the right, what is at the edge of the screen is there as well.
         text += "[panel.side]\nwidth = 100\n[[panel.side.element]]\ntype = 'shape'\nrect = [0, -20, 5, 20]";
         let panel = Skin::parse(&text).unwrap().panel.unwrap();
-        let first = |edge| panel.arranged(edge, [100.0, 1000.0], false, 6)[0].rect;
+        let first = |edge| panel.arranged(edge, [100.0, 1000.0], false, &[false; 6])[0].rect;
         assert_eq!(first(Edge::Left), [0.0, 980.0, 5.0, 20.0]);
         assert_eq!(first(Edge::Right), [95.0, 980.0, 5.0, 20.0]);
         assert!(Skin::parse(&text.replace("width = 100", "width = 9")).is_err());

@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::paint::{across, columns, down};
 use crate::skin::{Element, Fill, Kind, Panel, When};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -295,7 +296,7 @@ impl Parts {
     }
 
     /// The parts for a width, and how many of them are above the windows.
-    fn blocks(&self, edge: Edge, wide: f32, pins: usize) -> Vec<(Group, Block)> {
+    fn blocks(&self, edge: Edge, wide: f32, pins: &[bool]) -> Vec<(Group, Block)> {
         use Group::*;
         let mut out = Vec::new();
         for group in [Menu, Pinned, Windows, Media, Desktops, Tray, Drawer, Tasks, Other, Clock, Calendar] {
@@ -308,10 +309,9 @@ impl Parts {
             let e = &self.flat[first];
             match group {
                 Menu | Tasks => block.rows.push(vec![self.tile(&all)]),
-                Pinned if pins == 0 => continue,
+                Pinned if pins.is_empty() => continue,
                 Pinned => {
-                    let columns = (room / e.row).floor().max(1.0) as usize;
-                    block.list = Some((e.clone(), pins.div_ceil(columns) as f32 * e.row));
+                    block.list = Some((e.clone(), down(e, columns(e, room), pins) * e.row));
                 }
                 Windows => {
                     let mut e = e.clone();
@@ -380,16 +380,33 @@ impl Parts {
     }
 }
 
+/// How far from the tray of a bar something may be to go with it.
+const BESIDE: f32 = 30.0;
+
 /// Leaves no gaps in a panel at the bottom or the top, and gives windows the room. What is pinned and the
 /// tray are as wide as their icons where they are to be `snug`. What is between them and the windows moves
 /// with that, and what is behind them gets as much shorter. Windows that are joined with what is pinned
 /// begin where that ends.
-pub fn pack(all: &mut [Element], edge: Edge, pins: usize, icons: usize) {
+pub fn pack(all: &mut [Element], edge: Edge, pins: &[bool], icons: usize) {
     if edge.is_side() {
         return;
     }
     let find = |all: &[Element], kind| all.iter().position(|e| e.kind == kind);
-    let Some(windows) = find(all, Kind::Windows) else { return };
+    let Some(windows) = find(all, Kind::Windows) else {
+        // In a bar. The tray stays at its right end, and so does what is around it or right before it.
+        let Some(tray) = find(all, Kind::Tray).filter(|&t| all[t].snug) else { return };
+        let [x, _, w, _] = all[tray].rect;
+        let free = (w - icons as f32 * all[tray].row).max(0.0);
+        for (n, e) in all.iter_mut().enumerate() {
+            let [l, _, wide, _] = e.rect;
+            if n == tray || l <= x && l + wide >= x + w && wide <= w + BESIDE * 2.0 {
+                (e.rect[0], e.rect[2]) = (l + free, wide - free);
+            } else if l + wide <= x + 0.5 && l + wide > x - BESIDE && wide <= BESIDE {
+                e.rect[0] += free;
+            }
+        }
+        return;
+    };
     if let Some(tray) = find(all, Kind::Tray).filter(|&t| all[t].snug) {
         let [x, _, w, _] = all[tray].rect;
         let end = all[windows].rect[0] + all[windows].rect[2];
@@ -407,9 +424,9 @@ pub fn pack(all: &mut [Element], edge: Edge, pins: usize, icons: usize) {
     let (from, before, start) = (p.rect[0], p.rect[0] + p.rect[2], w.rect[0]);
     let end = start + w.rect[2];
     // There is always a place to drop something on.
-    let wanted = pins.max(1) as f32 * p.row;
+    let wanted = across(p, pins).max(1.0) * p.row;
     if p.joined && (p.rect[1], p.rect[3], p.row, p.gap) == (w.rect[1], w.rect[3], w.row, w.gap) {
-        let wide = (pins as f32 * p.row).min(end - from - WINDOWS).max(0.0);
+        let wide = (across(p, pins) * p.row).min(end - from - WINDOWS).max(0.0);
         all[pinned].rect[2] = wide;
         (all[windows].rect[0], all[windows].rect[2]) = (from + wide, end - from - wide);
     } else if p.snug && before <= start {
@@ -444,8 +461,8 @@ impl Panel {
     }
 
     /// The least height it needs at the left or the right.
-    pub fn needs(&self, pins: usize) -> f32 {
-        let pins = pins.min(PINS);
+    pub fn needs(&self, pins: &[bool]) -> f32 {
+        let pins = &pins[..pins.len().min(PINS)];
         let side = self.side();
         let [outer, top, inner, bottom] = side.margin;
         let blocks = Parts::new(self, true).blocks(Edge::Left, side.width - outer - inner, pins);
@@ -453,7 +470,7 @@ impl Panel {
     }
 
     /// The elements for a panel of a size at an edge, with so much pinned to it.
-    pub fn arranged(&self, edge: Edge, [w, h]: [f32; 2], media: bool, pins: usize) -> Vec<Element> {
+    pub fn arranged(&self, edge: Edge, [w, h]: [f32; 2], media: bool, pins: &[bool]) -> Vec<Element> {
         match edge {
             Edge::Bottom => self.laid_out(w, media),
             Edge::Top => {
@@ -477,7 +494,7 @@ impl Panel {
         }
     }
 
-    fn upright(&self, edge: Edge, [w, h]: [f32; 2], media: bool, pins: usize) -> Vec<Element> {
+    fn upright(&self, edge: Edge, [w, h]: [f32; 2], media: bool, pins: &[bool]) -> Vec<Element> {
         let side = self.side();
         let mut out = side.elements;
         out.retain(|e| e.when.is_none_or(|w| (w == When::Media) == media));

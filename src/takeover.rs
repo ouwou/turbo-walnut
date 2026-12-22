@@ -6,10 +6,13 @@ use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
+
+use crate::side::Edge;
 
 /// Windows of a class that are not our own.
 fn others(class: PCWSTR) -> Vec<HWND> {
@@ -77,6 +80,35 @@ pub fn set_hides_itself(on: bool) {
 
 pub fn is_bar(hwnd: HWND) -> bool {
     bars().contains(&hwnd)
+}
+
+/// How much of a screen the taskbar of Windows keeps for itself at an edge.
+pub fn thick(monitor: isize, edge: Edge) -> i32 {
+    if hides_itself() {
+        return 0;
+    }
+    let of = |h: &HWND| {
+        let (mut r, mut info) =
+            (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
+        unsafe {
+            if MonitorFromWindow(*h, MONITOR_DEFAULTTONEAREST).0 as isize != monitor
+                || !IsWindowVisible(*h).as_bool()
+                || GetWindowRect(*h, &mut r).is_err()
+                || !GetMonitorInfoW(HMONITOR(monitor as _), &mut info).as_bool()
+            {
+                return None;
+            }
+        }
+        let (all, wide) = (info.rcMonitor, r.right - r.left > r.bottom - r.top);
+        match edge {
+            Edge::Bottom if wide && r.top > all.top => Some(all.bottom - r.top),
+            Edge::Top if wide && r.top <= all.top => Some(r.bottom - all.top),
+            Edge::Left if !wide && r.left <= all.left => Some(r.right - all.left),
+            Edge::Right if !wide && r.left > all.left => Some(all.right - r.left),
+            _ => None,
+        }
+    };
+    bars().iter().find_map(of).unwrap_or(0)
 }
 
 /// Explorer shows them again now and then, so this is called again and again.

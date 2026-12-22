@@ -460,6 +460,7 @@ fill = "$g2"
 
 [[panel.element]]
 type = "tray"
+dark_icons = true
 rect = [835, 14, 110, 44]
 row = 22
 icon = 16

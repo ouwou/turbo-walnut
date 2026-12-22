@@ -5,6 +5,7 @@ size = [406, 568]
 font = "Segoe UI"
 gap = [0, 0]
 blur = true
+fade = [0.15, 0.35]
 
 [colors]
 glass = "#07131eb3"
@@ -569,6 +570,31 @@ color = "#1c2a3c"
 hover = "#cfe4fe"
 row = 28
 icon = 16
+
+[panel.previews]
+type = "shape"
+rect = [0, 0, 0, 0]
+image = "preview@2x.png"
+hover_image = "preview-hover@2x.png"
+mark_image = "close@2x.png"
+selected_image = "close-hover@2x.png"
+slice = [16, 16, 16, 16]
+blur = true
+radius = 6
+inset = [9, 0]
+size = 12
+color = "$white"
+row = 28
+icon = 16
+
+[panel.tip]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = ["#ffffff", "#e4e5f0"]
+stroke = "#767676"
+radius = 3
+size = 12
+color = "#575757"
 
 [panel.side]
 width = 72

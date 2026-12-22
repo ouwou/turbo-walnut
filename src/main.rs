@@ -4,6 +4,7 @@
 
 mod apps;
 mod audio;
+mod backup;
 mod bluetooth;
 mod calendar;
 mod desktops;
@@ -81,7 +82,11 @@ struct Config {
     /// Whether the panel of the skin takes the place of the taskbar.
     panel: bool,
     /// Whether it hides while it is not used. As the taskbar did, unless it is set.
-    autohide: Option<bool>,
+    autohide: Option<panel::Hides>,
+    /// Whether the wheel turns the volume wherever it is on the taskbar, not only over its icon.
+    wheel_volume: bool,
+    /// Whether the middle button closes a window, instead of opening another one of its app.
+    middle_click_closes: bool,
     /// The edge of the screen it is at.
     edge: Edge,
     /// Whether it stays there when somebody drags it.
@@ -109,6 +114,11 @@ struct Config {
     windows_key: bool,
     /// Whether to look for a newer Turbo Walnut once a day.
     updates: bool,
+    /// The bar at the top of the screen, by its folder in `bars`, or that of a skin with a taskbar. None if it is empty.
+    top_bar: String,
+    top_bar_scale: f32,
+    /// How far maximized windows stay away from the edges of the screen, in pixels at 100 %.
+    window_gap: f32,
     /// Commands whose output is on the panel.
     #[serde(rename = "widget")]
     widgets: Vec<widget::Widget>,
@@ -131,6 +141,8 @@ impl Default for Config {
             scale: 1.0,
             panel: true,
             autohide: None,
+            wheel_volume: true,
+            middle_click_closes: false,
             edge: Edge::Bottom,
             locked: false,
             taskbar_scale: 1.0,
@@ -146,6 +158,9 @@ impl Default for Config {
             learn: true,
             windows_key: true,
             updates: true,
+            top_bar: String::new(),
+            top_bar_scale: 1.0,
+            window_gap: 0.0,
             widgets: vec![],
             mistake: None,
             saved: toml::Table::new(),
@@ -168,10 +183,12 @@ impl Config {
 
     /// Whatever is written there, everything can still be used.
     fn keep_in_bounds(&mut self) {
-        let all = [&mut self.scale, &mut self.taskbar_scale, &mut self.icons, &mut self.buttons];
-        for (v, most) in all.into_iter().zip([4.0, 3.0, 2.0, 3.0]) {
+        let all =
+            [&mut self.scale, &mut self.taskbar_scale, &mut self.icons, &mut self.buttons, &mut self.top_bar_scale];
+        for (v, most) in all.into_iter().zip([4.0, 3.0, 2.0, 3.0, 3.0]) {
             *v = if v.is_finite() { v.clamp(0.5, most) } else { 1.0 };
         }
+        self.window_gap = if self.window_gap.is_finite() { self.window_gap.clamp(0.0, 64.0).round() } else { 0.0 };
     }
 
     fn shape(&self) -> shape::Shape {
@@ -388,10 +405,13 @@ mod tests {
         assert!(same.starts_with("# mine\nskin = \"cde\" # the best\nscale = 1.5\n"), "{same}");
         assert!(same.ends_with("\n\n# Weather\n[[widget]]\nrun = 'echo \"a\"'\nskin = 1\n"), "{same}");
         assert_eq!(c.written_into(&same).unwrap(), same);
-        (c.skin, c.panel, c.autohide) = ("hi\"fi".into(), false, Some(true));
+        (c.skin, c.panel, c.autohide) = ("hi\"fi".into(), false, Some(panel::Hides::Overlapped));
         let new = c.written_into(&same).unwrap();
         let mut again = loaded(&new);
-        assert_eq!((&*again.skin, again.panel, again.autohide, again.scale), ("hi\"fi", false, Some(true), 1.5));
+        assert_eq!(
+            (&*again.skin, again.panel, again.autohide, again.scale),
+            ("hi\"fi", false, Some(panel::Hides::Overlapped), 1.5)
+        );
         assert!(again.widgets == c.widgets && new.starts_with("# mine\n") && new.contains("# Weather"));
         again.autohide = None;
         assert_eq!(Config::read(&again.written_into(&new).unwrap()).autohide, None);

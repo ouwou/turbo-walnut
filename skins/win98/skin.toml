@@ -770,6 +770,7 @@ image = "chevron.png"
 
 [[panel.element]]
 type = "tray"
+dark_icons = true
 snug = true
 rect = [-193, 6, 108, 18]
 row = 18

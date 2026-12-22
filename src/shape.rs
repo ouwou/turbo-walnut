@@ -387,9 +387,9 @@ mod tests {
             let panel = new.panel.unwrap();
             for edge in Edge::ALL {
                 let size = if edge.is_side() { [panel.thick(edge), 900.0] } else { [1500.0, panel.size[1]] };
-                let out = panel.arranged(edge, size, true, 5);
+                let out = panel.arranged(edge, size, true, &[false; 5]);
                 assert_eq!(out.iter().filter(|e| e.kind == Kind::Windows).count(), 1, "{} {edge:?}", new.name);
-                assert!(panel.needs(5) > 0.0);
+                assert!(panel.needs(&[false; 5]) > 0.0);
             }
         }
     }

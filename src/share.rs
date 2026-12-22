@@ -14,7 +14,7 @@ const TEXT: &str = "skin.toml";
 /// What Windows does not let a folder be called.
 const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
 
-type Files = Vec<(String, Vec<u8>)>;
+pub type Files = Vec<(String, Vec<u8>)>;
 
 /// Writes a skin to a folder, never over anything, and says where.
 pub fn pack(id: &str, tweak: &Tweak, folder: &Path) -> Result<PathBuf, String> {
@@ -29,7 +29,7 @@ pub fn pack(id: &str, tweak: &Tweak, folder: &Path) -> Result<PathBuf, String> {
         return Err(format!("\"{lost}\" cannot be shared. Pictures have to be beside skin.toml, with a plain name."));
     }
     let packed = zip(&files);
-    if packed.len() > MOST_BYTES || unzip(&packed).is_none() {
+    if packed.len() > MOST_BYTES || unzip(&packed, MOST_FILES, MOST_BYTES).is_none() {
         return Err("This skin is too large to be shared.".into());
     }
     std::fs::write(&path, packed).map_err(|e| e.to_string())?;
@@ -42,8 +42,8 @@ pub fn unpack(file: &Path, skins: &Path, try_it: impl Fn(Skin) -> Result<(), Str
     if std::fs::metadata(file).map_err(|e| e.to_string())?.len() as usize > MOST_BYTES {
         return Err("This file is too large to be a skin.".into());
     }
-    let all =
-        unzip(&std::fs::read(file).map_err(|e| e.to_string())?).ok_or("This file is not a skin, or it is damaged.")?;
+    let all = unzip(&std::fs::read(file).map_err(|e| e.to_string())?, MOST_FILES, MOST_BYTES)
+        .ok_or("This file is not a skin, or it is damaged.")?;
     let files = check(all)?;
     let text = files.iter().find(|f| f.0 == TEXT).map(|f| String::from_utf8_lossy(&f.1).into_owned());
     let name =
@@ -127,21 +127,30 @@ fn id_of(name: &str) -> String {
     }
 }
 
+/// Whether a file or a folder can be called that everywhere, and is where it says.
+pub fn is_plain(name: &str) -> bool {
+    let odd = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
+    let ends = name.is_empty() || name.starts_with('.') || name.ends_with(['.', ' ']);
+    !ends && !name.contains(odd) && !is_reserved(name.split('.').next().unwrap_or(name))
+}
+
 /// The text and the pictures beside it, whatever folder they are in.
-fn check(all: Files) -> Result<Files, String> {
+pub fn check(all: Files) -> Result<Files, String> {
+    check_as(TEXT, all)
+}
+
+/// The same for a bar, where the file with the text has another name.
+pub fn check_as(what: &str, all: Files) -> Result<Files, String> {
     let at = |name: &str| name.replace('\\', "/");
-    let of_text = all.iter().map(|f| at(&f.0)).filter(|n| n == TEXT || n.ends_with(&format!("/{TEXT}")));
+    let of_text = all.iter().map(|f| at(&f.0)).filter(|n| n == what || n.ends_with(&format!("/{what}")));
     let text = of_text.min_by_key(String::len).ok_or("There is no skin in this file.")?;
-    let folder = &text[..text.len() - TEXT.len()];
+    let folder = &text[..text.len() - what.len()];
     let (mut out, mut room) = (Files::new(), MOST_PIXELS);
     for (name, bytes) in &all {
         let name = at(name);
         let Some(name) = name.strip_prefix(folder) else { continue };
-        let odd = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
-        let plain =
-            !name.contains(odd) && !name.starts_with('.') && !is_reserved(name.split('.').next().unwrap_or(name));
         let picture = name.to_lowercase().ends_with(".png");
-        if !plain || name != TEXT && !picture || out.iter().any(|o| o.0.eq_ignore_ascii_case(name)) {
+        if !is_plain(name) || name != what && !picture || out.iter().any(|o| o.0.eq_ignore_ascii_case(name)) {
             continue;
         }
         if picture {
@@ -163,7 +172,7 @@ fn sum(bytes: &[u8]) -> u32 {
 }
 
 /// Pictures are small already, so everything is stored as it is.
-fn zip(files: &Files) -> Vec<u8> {
+pub fn zip(files: &Files) -> Vec<u8> {
     let (mut out, mut list) = (Vec::new(), Vec::new());
     let (two, four) = (|n: usize| (n as u16).to_le_bytes(), |n: usize| (n as u32).to_le_bytes());
     for (name, bytes) in files {
@@ -186,7 +195,7 @@ fn zip(files: &Files) -> Vec<u8> {
 }
 
 /// `None` if anything about it is odd.
-fn unzip(all: &[u8]) -> Option<Files> {
+pub fn unzip(all: &[u8], most_files: usize, most_bytes: usize) -> Option<Files> {
     let two = |at: usize| Some(u16::from_le_bytes(all.get(at..at.checked_add(2)?)?.try_into().ok()?) as usize);
     let four = |at: usize| Some(u32::from_le_bytes(all.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize);
     let part = |at: usize, len: usize| all.get(at..at.checked_add(len)?);
@@ -194,9 +203,9 @@ fn unzip(all: &[u8]) -> Option<Files> {
     let end = (all.len().saturating_sub(65_557)..=all.len().checked_sub(22)?).rev();
     let end = end.into_iter().find(|&i| all[i..].starts_with(b"PK\x05\x06"))?;
     let (count, mut at) = (two(end + 10)?, four(end + 16)?);
-    let (mut out, mut room) = (Files::new(), MOST_BYTES);
+    let (mut out, mut room) = (Files::new(), most_bytes);
     for _ in 0..count {
-        if part(at, 4)? != b"PK\x01\x02" || out.len() >= MOST_FILES {
+        if part(at, 4)? != b"PK\x01\x02" || out.len() >= most_files {
             return None;
         }
         let (how, crc, packed, size) = (two(at + 10)?, four(at + 16)?, four(at + 20)?, four(at + 24)?);
@@ -305,14 +314,14 @@ mod tests {
     fn damaged_files_are_refused() {
         let files = vec![("skin.toml".to_string(), b"some text, some text".to_vec()), ("a".into(), vec![])];
         let whole = zip(&files);
-        assert_eq!(unzip(&whole), Some(files));
+        assert_eq!(unzip(&whole, MOST_FILES, MOST_BYTES), Some(files));
         // Whatever is cut off or changed, it never does more than say no.
         for n in 0..whole.len() {
-            assert_eq!(unzip(&whole[..n]), None);
+            assert_eq!(unzip(&whole[..n], MOST_FILES, MOST_BYTES), None);
             for bit in [1, 0x80] {
                 let mut odd = whole.clone();
                 odd[n] ^= bit;
-                let _ = unzip(&odd);
+                let _ = unzip(&odd, MOST_FILES, MOST_BYTES);
             }
         }
         // Packed by something else.
@@ -324,7 +333,7 @@ mod tests {
         odd[list + 10] = 8;
         odd[list + 16..list + 20].copy_from_slice(&sum(text).to_le_bytes());
         odd[list + 24] = text.len() as u8;
-        assert_eq!(unzip(&odd), Some(vec![("a".into(), text.to_vec())]));
+        assert_eq!(unzip(&odd, MOST_FILES, MOST_BYTES), Some(vec![("a".into(), text.to_vec())]));
     }
 
     #[test]

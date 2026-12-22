@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -33,13 +34,27 @@ fn text_of(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// All of it or nothing, also if the power goes in between.
+/// Set once other settings took the place of those that are used, until it starts again.
+static CLOSED: AtomicBool = AtomicBool::new(false);
+
+pub fn close() {
+    CLOSED.store(true, Ordering::Relaxed);
+}
+
 pub fn write(path: &Path, text: &str) -> Result<()> {
+    if CLOSED.load(Ordering::Relaxed) {
+        return Err(Error::other("Turbo Walnut starts again"));
+    }
+    write_bytes(path, text.as_bytes())
+}
+
+/// All of it or nothing, also if the power goes in between.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     // It may be a link to where someone keeps their settings.
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.into());
     let new = path.with_extension("new");
     let mut file = File::create(&new)?;
-    file.write_all(text.as_bytes())?;
+    file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
     fs::rename(new, path)

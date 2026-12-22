@@ -152,9 +152,10 @@ pub fn mute(of: Option<&str>, on: bool) -> Result<()> {
 }
 
 /// A bit louder or quieter, as the wheel over the icon does.
-pub fn change(by: f32) -> Result<()> {
+pub fn change(by: f32) -> Result<f32> {
     let now = unsafe { volume()?.GetMasterVolumeLevelScalar()? };
-    set_level(None, now + by)
+    set_level(None, now + by)?;
+    Ok((now + by).clamp(0.0, 1.0))
 }
 
 pub fn use_device(id: &str) -> Result<()> {

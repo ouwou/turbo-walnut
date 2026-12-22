@@ -280,6 +280,7 @@ radius = 4
 
 [[panel.element]]
 type = "tray"
+dark_icons = true
 rect = [-368, 13, 154, 22]
 row = 22
 icon = 16

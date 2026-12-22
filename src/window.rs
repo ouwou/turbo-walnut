@@ -5,7 +5,8 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -17,13 +18,16 @@ use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::{CF_UNICODETEXT, OleInitialize};
+use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW, SHFileOperationW,
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOLDERID_Downloads, FileOpenDialog,
+    IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SHFILEOPSTRUCTW, SHFileOperationW, SIGDN_FILESYSPATH,
     ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -37,8 +41,8 @@ use crate::folder::{self, Folder};
 use crate::light::{self, Light};
 use crate::line::{Did, Line};
 use crate::media::{Button, Media, Player};
-use crate::paint::{Now, Painter, Task, View, under};
-use crate::panel::{self, Panels};
+use crate::paint::{Now, Painter, Task, View, separators, under};
+use crate::panel::{self, Hides, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
 use crate::shape::Shape;
 use crate::side::{Edge, pack};
@@ -64,6 +68,8 @@ const NUMBERS: i32 = 3;
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER: usize = 1;
 const PANEL_TIMER: usize = 2;
+/// Whether it starts again once it has ended.
+static AGAIN: AtomicBool = AtomicBool::new(false);
 const WATCH_TIMER: usize = 3;
 const SLIDE_TIMER: usize = 4;
 const SKIN_TIMER: usize = 5;
@@ -127,6 +133,7 @@ pub struct Menu {
     /// What was changed about skins.
     pub tweaks: Tweaks,
     pub skin: Skin,
+    pub of_bar: bool,
     skin_version: Option<(PathBuf, SystemTime)>,
     /// The one that is shown, which is another one than in the settings while it is only tried on.
     worn: String,
@@ -170,6 +177,7 @@ impl Menu {
             skin_version: skin::version(&config.skin),
             worn: config.skin.clone(),
             skin_changed: false,
+            of_bar: false,
             changes: 0,
             config,
             skin,
@@ -326,6 +334,11 @@ impl Menu {
         (self.worn.clone(), self.changes)
     }
 
+    /// What changes to colors are for: the skin, or the bar while that is customized.
+    pub fn tweaked(&self) -> String {
+        if self.of_bar { bar_key(&self.config.top_bar) } else { self.config.skin.clone() }
+    }
+
     pub fn tweak_of(&self, id: &str) -> Tweak {
         self.tweaks.get(id).cloned().unwrap_or_default()
     }
@@ -466,6 +479,8 @@ pub struct Window {
     /// The month the calendar shows, from the current one.
     month: i32,
     hid_itself: Option<bool>,
+    /// What the bar at the top was made of.
+    bar_of: Option<BarOf>,
     /// Icons changed since they were compared with Explorer's.
     tray_changed: bool,
     /// Explorer's taskbar, and for how many seconds more its icons are looked at. When it starts,
@@ -495,6 +510,9 @@ pub struct Window {
     newer: Option<update::Installer>,
     news: Option<Vec<String>>,
 }
+
+/// Its id, the version of its file, and what was changed about it.
+type BarOf = (String, Option<(PathBuf, SystemTime)>, Tweak);
 
 thread_local! {
     static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
@@ -592,6 +610,7 @@ fn run_with(show: bool, with_settings: bool) -> Outcome<()> {
             player: None,
             month: 0,
             hid_itself: None,
+            bar_of: None,
             tray_changed: false,
             bar: None,
             last_bar: None,
@@ -624,6 +643,7 @@ fn run_with(show: bool, with_settings: bool) -> Outcome<()> {
         look_for_updates(window.post.clone());
         WINDOW.with(|w| *w.borrow_mut() = Some(window));
         let _ = RegisterShellHookWindow(hwnd);
+        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         SetTimer(Some(hwnd), PANEL_TIMER, 1000, None);
         with(Window::build_panels);
         if show {
@@ -638,6 +658,11 @@ fn run_with(show: bool, with_settings: bool) -> Outcome<()> {
             DispatchMessageW(&msg);
         }
         with(Window::give_back);
+        let _ = DestroyWindow(hwnd);
+        if AGAIN.load(Ordering::Relaxed) {
+            // It waits until this one is gone.
+            std::process::Command::new(std::env::current_exe()?).spawn()?;
+        }
         Ok(())
     }
 }
@@ -677,10 +702,14 @@ pub fn shot_panel(skin: &str, file: &Path, edge: Edge) -> Outcome<()> {
         titles: has("names").then_some(true).or(has("icons").then_some(false)),
         ..Shape::default()
     };
-    let skin = skin::load_as(skin, &Tweak::default(), &shape)?;
+    let bar = skin.strip_prefix("bar:").map(|id| skin::load_bar(id, &Tweak::default())).transpose()?;
+    let skin = bar.map_or_else(|| skin::load_as(skin, &Tweak::default(), &shape), Ok)?;
     let panel = skin.panel.as_ref().ok_or("this skin has no panel")?;
     let mut painter = Painter::new()?;
-    let pinned: Vec<String> = apps::pinned_files().iter().map(|f| f.to_string_lossy().into_owned()).collect();
+    let mut pinned: Vec<String> = apps::pinned_files().iter().map(|f| f.to_string_lossy().into_owned()).collect();
+    if has("apart") {
+        pinned.insert(pinned.len().min(2), crate::pins::SEPARATOR.into());
+    }
     for of in &pinned {
         painter.add_icon(of.clone(), apps::icon(of, ICON));
     }
@@ -709,23 +738,30 @@ pub fn shot_panel(skin: &str, file: &Path, edge: Edge) -> Outcome<()> {
         busy: &busy,
         memory: 0.55,
         media: Some(&media),
+        window: "Letter to Santa - Notes",
+        app: "Notes",
         ..Default::default()
     };
     let scale = 2.0;
     let long = if panel.size[0] > 0.0 { panel.size[0] } else { 1280.0 };
     let size = if edge.is_side() { [panel.thick(edge), 1000.0] } else { [long, panel.size[1]] };
     painter.resize((size[0] * scale) as i32, (size[1] * scale) as i32)?;
-    let mut elements = panel.arranged(edge, size, true, pinned.len());
+    let pins = separators(&pinned);
+    let mut elements =
+        if skin.is_bar() { panel.laid_out(size[0], true) } else { panel.arranged(edge, size, true, &pins) };
     let joined = panel::joined(&elements);
     let (open, tasks) = if joined { (tasks.map(Some).to_vec(), &[][..]) } else { (vec![], &tasks[..]) };
-    pack(&mut elements, edge, pinned.len(), tray.len());
+    pack(&mut elements, edge, &pins, tray.len());
     painter.paint(&skin, &elements, &View { open: &open, tasks, ..view }, scale)?;
     write_png(&painter, file)
 }
 
 /// The calendar and the volume, as they open over the panel.
 pub fn shot_popups(skin: &str, file: &Path) -> Outcome<()> {
-    let skin = skin::load(skin)?;
+    let skin = match skin.strip_prefix("bar:") {
+        Some(id) => skin::load_bar(id, &Tweak::default())?,
+        None => skin::load(skin)?,
+    };
     let style = &skin.panel.as_ref().ok_or("this skin has no panel")?.popup;
     let program = |file: &str, level, muted| sound::Program { file: file.into(), level, muted };
     let device = |name: &str, used| sound::Device { id: name.into(), name: name.into(), used };
@@ -940,38 +976,67 @@ impl Window {
     }
 
     fn build_panels(&mut self) {
-        if !self.menu.config.panel || self.menu.skin.panel.is_none() {
+        self.load_bar();
+        let config = &self.menu.config;
+        let taskbar = config.panel && self.menu.skin.panel.is_some();
+        (self.panels.taskbar, self.panels.gap, self.panels.bar_size) =
+            (taskbar, config.window_gap, config.top_bar_scale);
+        if !taskbar && self.panels.bar.is_none() && self.panels.gap == 0.0 {
             return self.give_back();
         }
-        let hid_itself = match self.hid_itself {
-            Some(h) => h,
-            None => {
-                let hid_itself = takeover::hid_itself();
-                // Before anything changes, so that there is always a way back.
-                if takeover::start_guard().is_err() {
-                    return;
-                }
-                let post = self.post.clone();
-                self.host = tray::Host::start(move || post.send(Event::Tray));
-                self.compare_trays();
-                let post = self.post.clone();
-                self.player = Some(Player::start(move |all| post.send(Event::Media(all))));
-                let (post, all) = (self.post.clone(), &self.menu.config.widgets);
-                self.panels.set_widgets(all, false);
-                self.widgets = Some(Runner::start(all, move |n, says| post.send(Event::Widget(n, says))));
-                if !hid_itself {
-                    takeover::set_hides_itself(true);
-                }
-                self.hid_itself = Some(hid_itself);
-                hid_itself
+        if !taskbar {
+            self.bring_back();
+        } else if self.hid_itself.is_none() {
+            let hid_itself = takeover::hid_itself();
+            // Before anything changes, so that there is always a way back.
+            if takeover::start_guard().is_err() {
+                return;
             }
-        };
-        takeover::put_away();
-        self.panels.build(&self.menu.skin, self.menu.config.autohide.unwrap_or(hid_itself), self.menu.config.edge);
+            if !hid_itself {
+                takeover::set_hides_itself(true);
+            }
+            self.hid_itself = Some(hid_itself);
+        }
+        if self.host.is_none() {
+            let post = self.post.clone();
+            self.host = tray::Host::start(move || post.send(Event::Tray));
+            self.compare_trays();
+            let post = self.post.clone();
+            self.player = Some(Player::start(move |all| post.send(Event::Media(all))));
+            let (post, all) = (self.post.clone(), &self.menu.config.widgets);
+            self.panels.set_widgets(all, false);
+            self.widgets = Some(Runner::start(all, move |n, says| post.send(Event::Widget(n, says))));
+        }
+        if taskbar {
+            takeover::put_away();
+        }
+        let hides = self.hides();
+        self.panels.build(&self.menu.skin, hides, self.menu.config.edge);
         self.panels.set_programs(&self.menu.apps);
-        winkey::set_numbers(true);
+        winkey::set_numbers(taskbar);
         self.run_panels();
         self.refresh_panels();
+    }
+
+    /// Reads the bar again if it is another one now, or its file was changed. True if it did.
+    fn load_bar(&mut self) -> bool {
+        let id = self.menu.config.top_bar.clone();
+        let of = (id.clone(), skin::bar_version(&id), self.menu.tweak_of(&bar_key(&id)));
+        if id.is_empty() {
+            self.bar_of = None;
+            return self.panels.bar.take().is_some();
+        }
+        if self.bar_of.as_ref() == Some(&of) {
+            return false;
+        }
+        let new = skin::load_bar(&id, &of.2);
+        self.bar_of = Some(of);
+        match new {
+            Ok(bar) => self.panels.bar = Some(Rc::new(bar)),
+            // Someone is in the middle of editing it. The one before stays.
+            Err(e) => self.menu.note = e.lines().next().unwrap_or_default().into(),
+        }
+        true
     }
 
     fn next_skin(&mut self) {
@@ -991,7 +1056,8 @@ impl Window {
         if !std::mem::take(&mut self.menu.skin_changed) {
             return;
         }
-        if self.menu.skin.panel.is_some() && self.hid_itself.is_some() && self.menu.config.panel {
+        // Only the menu is another one, if the taskbar is not in its look.
+        if self.panels.taskbar == (self.menu.skin.panel.is_some() && self.menu.config.panel) && self.host.is_some() {
             self.panels.wear(&self.menu.skin);
             // Windows do not have to move for one that is only tried on.
             if settle && self.menu.worn == self.menu.config.skin {
@@ -1020,8 +1086,23 @@ impl Window {
     }
 
     /// Whether the panels hide while nobody uses them.
-    pub fn hides(&self) -> bool {
-        self.menu.config.autohide.or(self.hid_itself).unwrap_or(false)
+    pub fn hides(&self) -> Hides {
+        let before = if self.hid_itself == Some(true) { Hides::Always } else { Hides::Never };
+        self.menu.config.autohide.unwrap_or(before)
+    }
+
+    pub fn turns_volume(&self) -> bool {
+        self.menu.config.wheel_volume
+    }
+
+    pub fn closes_on_middle_click(&self) -> bool {
+        self.menu.config.middle_click_closes
+    }
+
+    /// Something else is pinned, or in another order.
+    pub fn pins_changed(&mut self) {
+        self.panels.set_programs(&self.menu.apps);
+        self.refresh_panels();
     }
 
     /// Whether the panels stay at their edge.
@@ -1042,6 +1123,10 @@ impl Window {
         winkey::set_numbers(false);
         self.panels.clear();
         (self.host, self.player, self.widgets) = (None, None, None);
+        self.bring_back();
+    }
+
+    fn bring_back(&mut self) {
         if let Some(hid_itself) = self.hid_itself.take() {
             takeover::bring_back(hid_itself);
         }
@@ -1060,10 +1145,8 @@ impl Window {
     pub fn refresh_panels(&mut self) {
         self.panels.refresh(&self.menu.skin);
         self.ask_for_icons();
-        // Such as one that was away because of a film.
-        if self.panels.moves() {
-            self.run_panels();
-        }
+        // Such as one that was away because of a film, or one that is in the way now.
+        self.run_panels();
     }
 
     pub fn reveal_panel(&mut self, monitor: isize) {
@@ -1105,9 +1188,14 @@ impl Window {
         self.announce_update();
         self.menu.reload_skin();
         // For a moment there may be no screen at all, such as while they wake up.
-        if self.hid_itself.is_some() && self.panels.outdated() {
+        let other_bar = self.load_bar();
+        if self.host.is_some() && self.panels.outdated() {
             self.menu.skin_changed = false;
             return self.build_panels();
+        }
+        if other_bar {
+            self.panels.dress_bars(&self.menu.skin);
+            self.panels.settle();
         }
         self.dress(true);
         // Not while somebody still goes through skins.
@@ -1117,8 +1205,10 @@ impl Window {
         if self.panels.look_at_pins() {
             self.panels.set_programs(&self.menu.apps);
         }
-        if self.hid_itself.is_some() {
-            takeover::put_away();
+        if self.host.is_some() {
+            if self.hid_itself.is_some() {
+                takeover::put_away();
+            }
             if let Some(h) = &self.host {
                 h.stay_first();
             }
@@ -1206,9 +1296,13 @@ impl Window {
             self.scale = dpi as f32 / 96.0 * self.menu.config.scale;
             let [w, h] = self.menu.skin.size.map(|s| (s * self.scale).round() as i32);
             let mut area = info.rcWork;
+            // It is not one of the windows that stay away from the edges.
+            let (gap, all) = ((self.panels.gap * dpi as f32 / 96.0).round() as i32, info.rcMonitor);
+            (area.left, area.top) = ((area.left - gap).max(all.left), (area.top - gap).max(all.top));
+            (area.right, area.bottom) = ((area.right + gap).min(all.right), (area.bottom + gap).min(all.bottom));
             // Out of the panel, where there is one.
-            let panel = self.panels.place_on(monitor.0 as isize);
-            let edge = if panel.is_some() { self.panels.edge } else { Edge::Bottom };
+            let (panel, edge) = self.panels.place_on(monitor.0 as isize).unzip();
+            let edge = edge.unwrap_or(Edge::Bottom);
             // Right above the start of a panel, unless the skin says something else.
             let along = if panel.is_some() && !edge.is_side() { 0.0 } else { 8.0 };
             let [along, away] = self.menu.skin.gap.unwrap_or([along, 8.0]).map(|g| (g * self.scale) as i32);
@@ -1666,7 +1760,7 @@ fn try_skin(skin: Skin) -> std::result::Result<(), String> {
             let wide = if p.size[0] > 0.0 { p.size[0] } else { 1920.0 };
             let side = [p.thick(Edge::Left), 1080.0];
             paint(&p.laid_out(wide, true), [wide, p.size[1]])?;
-            paint(&p.arranged(Edge::Left, side, true, 8), side)
+            paint(&p.arranged(Edge::Left, side, true, &[false; 8]), side)
         });
         let _ = done.send(menu.and(panel).map_err(|e| e.message()));
     });
@@ -1857,11 +1951,7 @@ fn perform(action: Action, how: How) -> Outcome<()> {
             Command::Share => {
                 let (id, tweak) =
                     with(|w| (w.menu.config.skin.clone(), w.menu.tweak_of(&w.menu.config.skin))).unwrap_or_default();
-                let file = crate::share::pack(
-                    &id,
-                    &tweak,
-                    &crate::setup::known(&windows::Win32::UI::Shell::FOLDERID_Downloads)?,
-                )?;
+                let file = crate::share::pack(&id, &tweak, &crate::setup::known(&FOLDERID_Downloads)?)?;
                 open(w!("open"), "explorer.exe", Some(&format!("/select,\"{}\"", file.display())))
             }
             Command::Panel => {
@@ -1936,6 +2026,77 @@ pub fn update_now_or_look() {
     }
 }
 
+/// What was changed about a bar is kept beside that of skins, which may have the same name.
+pub fn bar_key(id: &str) -> String {
+    format!("bar:{id}")
+}
+
+/// All settings as a file beside other downloads, and says where.
+pub fn back_up() -> Outcome<PathBuf> {
+    // What was learned since is only written now and then.
+    with(|w| w.menu.memory.save());
+    let folder = crate::setup::known(&FOLDERID_Downloads)?;
+    Ok(crate::backup::make(&home(), &folder, &today())?)
+}
+
+fn today() -> String {
+    let now = unsafe { GetLocalTime() };
+    format!("{}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay)
+}
+
+/// Asks for a backup, and starts again with what is in it.
+pub fn restore(owner: HWND) -> Outcome<()> {
+    let Some(file) = ask_for_backup(owner)? else { return Ok(()) };
+    let files = crate::backup::read(&file)?;
+    let mut text = "This replaces your current settings and restarts Turbo Walnut. Your current settings are backed \
+                    up first, to the \"backups\" folder beside config.toml."
+        .to_string();
+    let commands = crate::backup::commands(&files);
+    if !commands.is_empty() {
+        text += "\n\nThe widgets in this backup run commands on your computer. Only continue if you trust it:\n";
+        for c in commands.iter().take(8) {
+            text += &format!("\n{}", c.chars().take(120).collect::<String>());
+        }
+        if commands.len() > 8 {
+            text += &format!("\n(and {} more)", commands.len() - 8);
+        }
+    }
+    let look = MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2;
+    if unsafe { MessageBoxW(Some(owner), &HSTRING::from(text), w!("Restore settings"), look) } != IDOK {
+        return Ok(());
+    }
+    crate::backup::make(&home(), &home().join("backups"), &today())?;
+    let done = crate::backup::restore(&files, &home());
+    // Also if only some of it is there now: what is in memory is not to be written over it.
+    crate::store::close();
+    AGAIN.store(true, Ordering::Relaxed);
+    if let Err(e) = done {
+        complain(&e);
+    }
+    unsafe { PostQuitMessage(0) };
+    Ok(())
+}
+
+fn ask_for_backup(owner: HWND) -> Outcome<Option<PathBuf>> {
+    unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Settings backup"), pszSpec: w!("*.zip") }])?;
+        dialog.SetTitle(w!("Restore settings"))?;
+        // Where backups are saved.
+        let folder = crate::setup::known(&FOLDERID_Downloads)?;
+        if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(&*folder), None) {
+            let _ = dialog.SetDefaultFolder(&folder);
+        }
+        if dialog.Show(Some(owner)).is_err() {
+            return Ok(None);
+        }
+        let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = PathBuf::from(name.to_string()?);
+        CoTaskMemFree(Some(name.0 as *const _));
+        Ok(Some(path))
+    }
+}
+
 pub fn share_skin() {
     if let Err(e) = perform(Action::Command(Command::Share), How::Open) {
         complain(&e.to_string());
@@ -1999,25 +2160,26 @@ pub fn open_settings() -> Outcome<()> {
 pub fn change(keep: bool, f: impl FnOnce(&mut Config, &mut Tweak)) {
     with(|w| {
         let before = w.menu.config.clone();
-        let old = w.menu.tweak_of(&before.skin);
+        let key = w.menu.tweaked();
+        let old = w.menu.tweak_of(&key);
         let mut tweak = old.clone();
         f(&mut w.menu.config, &mut tweak);
         w.menu.config.keep_in_bounds();
         if tweak != old {
-            w.menu.tweaks.insert(before.skin.clone(), tweak.clone());
+            w.menu.tweaks.insert(key.clone(), tweak.clone());
         }
         let now = w.menu.config.clone();
         if now.skin != before.skin {
             // Unless it cannot be read.
             w.menu.config.skin = before.skin.clone();
             w.menu.set_skin(&now.skin);
-        } else if tweak != old || now.shape() != before.shape() {
+        } else if tweak != old && key == before.skin || now.shape() != before.shape() {
             w.menu.wear(&now.skin);
         }
         set_clock(&now);
         winkey::set(now.windows_key);
         w.panels.size = now.taskbar_scale;
-        if now.widgets != before.widgets && w.hid_itself.is_some() {
+        if now.widgets != before.widgets && w.host.is_some() {
             // Only their size is another one while somebody drags it.
             let same = |a: &Widget, b: &Widget| Widget { wide: b.wide, ..a.clone() } == *b;
             let runs = now.widgets.len() == before.widgets.len()
@@ -2029,7 +2191,16 @@ pub fn change(keep: bool, f: impl FnOnce(&mut Config, &mut Tweak)) {
             }
             w.menu.skin_changed = true;
         }
-        if now.panel != before.panel || now.autohide != before.autohide {
+        let had_bar = w.panels.bar.is_some();
+        if w.load_bar() | (now.top_bar_scale != w.panels.bar_size) && had_bar && w.panels.bar.is_some() {
+            w.panels.bar_size = now.top_bar_scale;
+            w.panels.dress_bars(&w.menu.skin);
+        }
+        if now.panel != before.panel
+            || now.autohide != before.autohide
+            || w.panels.bar.is_some() != had_bar
+            || keep && now.window_gap != w.panels.gap
+        {
             w.menu.skin_changed = false;
             w.build_panels();
         } else if now.edge != before.edge && w.hid_itself.is_some() {
@@ -2333,7 +2504,7 @@ pub fn hide_menu() {
 
 pub fn toggle_autohide() {
     with(|w| {
-        w.menu.config.autohide = Some(!w.hides());
+        w.menu.config.autohide = Some(if w.hides() == Hides::Never { Hides::Always } else { Hides::Never });
         let _ = w.menu.config.save();
         w.build_panels();
     });
@@ -2523,6 +2694,15 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                 w.run_panels();
             });
         }
+        WM_WTSSESSION_CHANGE
+            if [WTS_SESSION_UNLOCK, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT].contains(&(wparam.0 as u32)) =>
+        {
+            winkey::listen_again();
+        }
+        WM_POWERBROADCAST if wparam.0 as u32 == PBT_APMRESUMEAUTOMATIC => {
+            winkey::listen_again();
+            return LRESULT(1);
+        }
         // Windows shuts down, and keeps the settings of the taskbar as they are now.
         WM_ENDSESSION if wparam.0 != 0 => {
             with(Window::give_back);
@@ -2548,7 +2728,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             // Hovering lights things up, and never changes what Enter opens.
             let at = point();
             with(|w| {
-                let on = |menu: &Menu| under(&menu.skin.elements, menu.mouse, |_| 0);
+                let on = |menu: &Menu| under(&menu.skin.elements, menu.mouse, |_| vec![]);
                 let before = on(&w.menu);
                 w.menu.mouse = at;
                 if let Some((x, _)) = at.filter(|_| w.menu.selecting) {
@@ -2569,7 +2749,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         WM_MOUSELEAVE if panel::NO_MOUSE.get() && wparam.0 == 0 => {}
         WM_MOUSELEAVE => {
             with(|w| {
-                if under(&w.menu.skin.elements, w.menu.mouse, |_| 0).is_empty() {
+                if under(&w.menu.skin.elements, w.menu.mouse, |_| vec![]).is_empty() {
                     return w.menu.mouse = None;
                 }
                 w.menu.mouse = None;

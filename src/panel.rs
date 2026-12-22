@@ -4,9 +4,11 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME};
 use windows::Win32::Graphics::Dwm::*;
@@ -29,8 +31,8 @@ use crate::jumplist::{Does, JumpList, Row, entry};
 use crate::jumps::{Jump, Lists};
 use crate::media::Media;
 use crate::meter::Meter;
-use crate::paint::{Painter, Task, View, busy_part, cells, slots, under};
-use crate::pins::Pins;
+use crate::paint::{Painter, Task, View, busy_part, cells, separators, slots, under};
+use crate::pins::{Pins, SEPARATOR};
 use crate::results::Item;
 use crate::side::{Edge, pack};
 use crate::skin::{Align, Element, Fill, Kind, Skin};
@@ -43,6 +45,9 @@ use crate::{desktops, drop, glass, issai, takeover};
 const CLASS: PCWSTR = w!("TurboWalnut-panel");
 /// One line at the edge of the screen that brings a hidden panel back.
 const EDGE: PCWSTR = w!("TurboWalnut-edge");
+/// Bars are made to have all in its place on a screen this wide.
+const BAR_LONG: f32 = 1280.0;
+const SPACE: PCWSTR = w!("TurboWalnut-space");
 const POPUP: PCWSTR = w!("TurboWalnut-popup");
 /// Between two looks at where the mouse is, and between two steps of sliding.
 pub const WATCH: u32 = 100;
@@ -60,6 +65,8 @@ const GRACE: Duration = Duration::from_millis(400);
 /// How long the mouse has to be on a preview until the window is shown in its place.
 const PEEK: Duration = Duration::from_millis(200);
 const PEEK_AT_DESKTOP: Duration = Duration::from_millis(500);
+/// How long the volume is shown after the wheel.
+const TOLD: Duration = Duration::from_millis(1200);
 /// How long one that hides comes out for when a window wants attention.
 const CALL: Duration = Duration::from_secs(4);
 /// How old what is known of the volume of programs may be.
@@ -90,6 +97,8 @@ struct Screen {
 
 struct Panel {
     hwnd: HWND,
+    /// Of a bar, which looks like something else than the taskbar.
+    skin: Option<Rc<Skin>>,
     edge: HWND,
     screen: Screen,
     at: Edge,
@@ -108,6 +117,8 @@ struct Panel {
     wanted: bool,
     /// Something fills the screen.
     covered: bool,
+    /// Another window reaches into its place.
+    crowded: bool,
     mouse: Option<(f32, f32)>,
     pressed: bool,
     left_at: Option<Instant>,
@@ -176,6 +187,8 @@ struct Popup {
     peeking: Option<isize>,
     /// The slider that is being moved.
     grabbed: Option<usize>,
+    /// Its painter has pictures of a bar.
+    of_bar: bool,
     /// Where what is below the previews is.
     strip: [f32; 4],
     /// The first row of a folder, and how high the screen is in units of the skin.
@@ -189,9 +202,72 @@ struct Popup {
     pictures: HashMap<String, u64>,
 }
 
+/// Room that windows leave free along an edge of a screen, with nothing in it.
+struct Space {
+    hwnd: HWND,
+    edge: Edge,
+    room: RECT,
+}
+
+impl Space {
+    fn new(edge: Edge, room: RECT) -> Result<Self> {
+        let space = Self { hwnd: make(SPACE, WINDOW_EX_STYLE(0))?, edge, room };
+        let mut data = space.data();
+        unsafe {
+            SHAppBarMessage(ABM_NEW, &mut data);
+            SHAppBarMessage(ABM_SETPOS, &mut data);
+        }
+        Ok(space)
+    }
+
+    fn data(&self) -> APPBARDATA {
+        let size = size_of::<APPBARDATA>() as u32;
+        APPBARDATA { cbSize: size, hWnd: self.hwnd, uEdge: side_of(self.edge), rc: self.room, ..Default::default() }
+    }
+}
+
+impl Drop for Space {
+    fn drop(&mut self) {
+        unsafe {
+            SHAppBarMessage(ABM_REMOVE, &mut self.data());
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+fn side_of(edge: Edge) -> u32 {
+    match edge {
+        Edge::Bottom => ABE_BOTTOM,
+        Edge::Top => ABE_TOP,
+        Edge::Left => ABE_LEFT,
+        Edge::Right => ABE_RIGHT,
+    }
+}
+
+/// The part of a screen along an edge.
+fn strip(all: RECT, edge: Edge, thick: i32) -> RECT {
+    match edge {
+        Edge::Bottom => RECT { top: all.bottom - thick, ..all },
+        Edge::Top => RECT { bottom: all.top + thick, ..all },
+        Edge::Left => RECT { right: all.left + thick, ..all },
+        Edge::Right => RECT { left: all.right - thick, ..all },
+    }
+}
+
 #[derive(Default)]
 pub struct Panels {
+    /// Those in place of the taskbar first, and then bars.
     list: Vec<Panel>,
+    /// How the bar at the top looks, if there is one, and how large somebody wants it.
+    pub bar: Option<Rc<Skin>>,
+    pub bar_size: f32,
+    /// Whether the taskbar is replaced too.
+    pub taskbar: bool,
+    /// How far windows stay away from the edges, in pixels at 100 %, and what does that.
+    pub gap: f32,
+    /// The menu was opened with the button of a bar, and is there.
+    pub menu_of_bar: bool,
+    spaces: Vec<Space>,
     popup: Option<Popup>,
     /// Where all of them are.
     pub edge: Edge,
@@ -205,12 +281,16 @@ pub struct Panels {
     arranged: bool,
     pins: Pins,
     /// For how many of them, and icons of the tray, there is room.
-    laid_out: (usize, usize),
+    laid_out: (Vec<bool>, usize),
+    /// When the volume was shown.
+    told: Option<Instant>,
     /// The names of what is pinned, and which app each is, or empty.
     names: Vec<String>,
     targets: Vec<String>,
     /// The app of each window, by its key.
     programs: HashMap<String, String>,
+    /// What programs are called, for those that were asked about, and apps of the Store.
+    called: HashMap<String, String>,
     flashing: HashSet<isize>,
     icons: Vec<Icon>,
     marks: HashMap<isize, tray::Mark>,
@@ -223,7 +303,7 @@ pub struct Panels {
     menu_on: Option<isize>,
     /// A menu of a panel is open, so the mouse may be elsewhere.
     pub busy: bool,
-    hides: bool,
+    hides: Hides,
     resting: Option<(usize, Hit, Instant)>,
     /// It was clicked, so there is nothing more to tell about it.
     quiet: bool,
@@ -283,7 +363,8 @@ struct Seen {
 
 pub fn register() -> Result<()> {
     type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
-    let all: [(PCWSTR, Procedure); 3] = [(CLASS, procedure), (EDGE, edge_procedure), (POPUP, popup_procedure)];
+    let all: [(PCWSTR, Procedure); 4] =
+        [(CLASS, procedure), (EDGE, edge_procedure), (POPUP, popup_procedure), (SPACE, space_procedure)];
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         for (name, procedure) in all {
@@ -313,31 +394,34 @@ fn make(class: PCWSTR, style: WINDOW_EX_STYLE) -> Result<HWND> {
 
 impl Panels {
     pub fn of_size(size: f32) -> Self {
-        Self { size, ..Self::default() }
+        Self { size, bar_size: 1.0, ..Self::default() }
     }
 
-    /// Makes one for each screen. With `hides`, they are only there when they are needed.
-    pub fn build(&mut self, skin: &Skin, hides: bool, edge: Edge) {
+    /// Makes one for each screen.
+    pub fn build(&mut self, skin: &Skin, hides: Hides, edge: Edge) {
         self.clear();
         self.edge = edge;
-        let Some(panel) = &skin.panel else { return };
         self.hides = hides;
         if self.pins.items.is_empty() {
             self.pins = Pins::load();
         }
         self.pins.look();
-        for screen in screens() {
-            if let Ok(mut p) = Panel::new(screen) {
-                p.arrange(panel, edge, self.pins.items.len(), self.size);
-                if !hides {
-                    p.keep_room();
-                }
-                self.list.push(p);
+        let taskbars = screens().into_iter().filter(|_| self.taskbar && skin.panel.is_some()).map(|s| (s, None));
+        let bars = screens().into_iter().filter_map(|s| Some((s, Some(self.bar.clone()?))));
+        for (screen, own) in taskbars.chain(bars) {
+            if let Ok(p) = Panel::new(screen) {
+                self.list.push(Panel { skin: own, ..p });
             }
         }
-        self.lay_out(panel);
+        self.fit(skin);
+        self.settle();
+        self.lay_out(skin);
         self.popup = Popup::new().ok();
-        for event_id in [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW] {
+        let mut events = vec![EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW];
+        if hides == Hides::Overlapped {
+            events.extend([EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND]);
+        }
+        for event_id in events {
             let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
             self.hooks.push(unsafe { SetWinEventHook(event_id, event_id, None, Some(event), 0, 0, flags) });
         }
@@ -364,6 +448,7 @@ impl Panels {
         if let Some(p) = self.popup.take() {
             let _ = unsafe { DestroyWindow(p.hwnd) };
         }
+        self.spaces.clear();
         (self.resting, self.dragged, self.busy, self.painted) = (None, None, false, None);
         (self.pulled, self.carried, self.wants, self.gripped) = (None, None, None, None);
     }
@@ -384,27 +469,97 @@ impl Panels {
     }
 
     fn arrange(&mut self, skin: &Skin) {
-        let Some(panel) = &skin.panel else { return };
         self.close_popup();
-        let edge = self.edge;
         (self.painted, self.resting) = (None, None);
+        self.fit(skin);
         for p in &mut self.list {
-            p.arrange(panel, edge, self.pins.items.len(), self.size);
             (p.mouse, p.pressed) = (None, false);
             if p.there > 0.0 {
                 p.there = 1.0;
             }
             p.put_edge();
         }
-        self.lay_out(panel);
+        self.lay_out(skin);
         self.paint(skin);
     }
 
-    /// They stay where they are now.
-    pub fn settle(&self) {
-        for p in &self.list {
-            if self.hides { p.give_room_back() } else { p.keep_room() }
+    /// Gives each its place. A bar is at the top, or at the bottom if the taskbar is there. One at the side
+    /// begins below it.
+    fn fit(&mut self, skin: &Skin) {
+        let pins = separators(&self.pins.items);
+        let bar_edge = if self.taskbar && self.edge == Edge::Top { Edge::Bottom } else { Edge::Top };
+        let mut taken: Vec<(isize, i32)> = Vec::new();
+        for p in self.list.iter_mut().rev() {
+            let own = p.skin.clone();
+            let Some(panel) = &own.as_deref().unwrap_or(skin).panel else { continue };
+            let mut room = p.screen.rect;
+            if own.is_some() {
+                p.arrange(panel, bar_edge, &pins, self.bar_size, room);
+                let r = p.bar();
+                taken.push((p.screen.monitor, r.bottom - r.top));
+                continue;
+            }
+            if self.edge.is_side() {
+                room.top += taken.iter().find(|t| t.0 == p.screen.monitor).map_or(0, |t| t.1);
+            }
+            p.arrange(panel, self.edge, &pins, self.size, room);
         }
+    }
+
+    /// Bars look like something else now.
+    pub fn dress_bars(&mut self, skin: &Skin) {
+        for p in self.list.iter_mut().filter(|p| p.skin.is_some()) {
+            p.skin = self.bar.clone();
+            p.painter.skin_changed();
+        }
+        if let Some(p) = self.popup.as_mut().filter(|p| p.of_bar) {
+            p.painter.skin_changed();
+        }
+        self.arrange(skin);
+    }
+
+    /// The skin of a panel, which is that of the taskbar if it has none of its own.
+    fn skin_of(&self, n: usize) -> Option<Rc<Skin>> {
+        self.list.get(n)?.skin.clone()
+    }
+
+    fn is_bar(&self, n: usize) -> bool {
+        self.list.get(n).is_some_and(|p| p.skin.is_some())
+    }
+
+    /// Whether it is on the main screen, or the first one of its kind.
+    fn is_main(&self, n: usize) -> bool {
+        n == 0 || self.is_bar(n) && !self.is_bar(n - 1)
+    }
+
+    /// Windows stay away from the edges of the screen, and from what is there.
+    pub fn space_out(&mut self) {
+        let mut wanted: Vec<(Edge, RECT)> = Vec::new();
+        for screen in screens().into_iter().filter(|_| self.gap > 0.0) {
+            let gap = (self.gap * screen.dpi as f32 / 96.0).round() as i32;
+            for edge in Edge::ALL {
+                let there = |p: &&Panel| p.screen.monitor == screen.monitor && p.at == edge && p.room.get().is_some();
+                let mine = self.list.iter().filter(there).map(|p| {
+                    let r = p.bar();
+                    if edge.is_side() { r.right - r.left } else { r.bottom - r.top }
+                });
+                let theirs = if self.taskbar { 0 } else { takeover::thick(screen.monitor, edge) };
+                wanted.push((edge, strip(screen.rect, edge, mine.fold(theirs, i32::max) + gap)));
+            }
+        }
+        // All windows are told about it, which takes a while.
+        if self.spaces.iter().map(|s| (s.edge, s.room)).ne(wanted.iter().copied()) {
+            self.spaces.clear();
+            self.spaces = wanted.into_iter().filter_map(|(edge, room)| Space::new(edge, room).ok()).collect();
+        }
+    }
+
+    /// They stay where they are now.
+    pub fn settle(&mut self) {
+        for p in &self.list {
+            if self.hides == Hides::Never || p.skin.is_some() { p.keep_room() } else { p.give_room_back() }
+        }
+        self.space_out();
     }
 
     /// The edge somebody drags them to, if it is another one.
@@ -418,23 +573,32 @@ impl Panels {
 
     /// A screen came, went or changed.
     pub fn outdated(&self) -> bool {
-        self.list.iter().map(|p| p.screen).ne(screens())
+        let there = |bar: bool| self.list.iter().filter(move |p| p.skin.is_some() == bar).map(|p| p.screen);
+        let all = screens();
+        self.taskbar && there(false).ne(all.iter().copied()) || self.bar.is_some() && there(true).ne(all)
     }
 
     /// Something plays, or no longer does.
     pub fn set_media(&mut self, skin: &Skin, media: Vec<Media>) {
         let other = self.media.is_empty() != media.is_empty();
         self.media = media;
-        let Some(panel) = skin.panel.as_ref().filter(|_| other) else { return };
-        self.lay_out(panel);
+        if other {
+            self.lay_out(skin);
+        }
     }
 
-    fn lay_out(&mut self, panel: &crate::skin::Panel) {
-        self.laid_out = (self.pins.items.len(), self.keys(true).len());
+    fn lay_out(&mut self, skin: &Skin) {
+        self.laid_out = (separators(&self.pins.items), self.keys(true).len());
         for p in &mut self.list {
+            let own = p.skin.clone();
+            let Some(panel) = &own.as_deref().unwrap_or(skin).panel else { continue };
             let size = p.size().map(|v| v as f32 / p.scale);
-            p.elements = panel.arranged(p.at, size, !self.media.is_empty(), self.laid_out.0);
-            pack(&mut p.elements, p.at, self.laid_out.0, self.laid_out.1);
+            // Those that are only bars are made for the top already.
+            p.elements = match own.as_deref().filter(|s| s.is_bar()) {
+                Some(_) => panel.laid_out(size[0], !self.media.is_empty()),
+                None => panel.arranged(p.at, size, !self.media.is_empty(), &self.laid_out.0),
+            };
+            pack(&mut p.elements, p.at, &self.laid_out.0, self.laid_out.1);
             widget::place(&mut p.elements, &self.widgets, &self.says);
         }
     }
@@ -451,9 +615,7 @@ impl Panels {
     pub fn set_says(&mut self, skin: &Skin, n: usize, text: String) -> bool {
         let Some(says) = self.says.get_mut(n).filter(|s| **s != text) else { return false };
         *says = text;
-        if let Some(panel) = &skin.panel {
-            self.lay_out(panel);
-        }
+        self.lay_out(skin);
         true
     }
 
@@ -509,35 +671,44 @@ impl Panels {
 
     pub fn set_menu_on(&mut self, monitor: Option<isize>) {
         self.menu_on = monitor;
+        self.menu_of_bar &= monitor.is_some();
     }
 
     /// A window wants attention. One that hides comes out for it, but only the first time.
     pub fn flash(&mut self, window: isize) {
         let hwnd = HWND(window as _);
-        if unsafe { GetForegroundWindow() } == hwnd || !self.flashing.insert(window) || !self.hides || !is_task(hwnd) {
+        if unsafe { GetForegroundWindow() } == hwnd || !self.flashing.insert(window) || !is_task(hwnd) {
             return;
         }
         let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }.0 as isize;
         let mode = tasks_on();
+        let mains: Vec<bool> = (0..self.list.len()).map(|n| self.is_main(n)).collect();
         for (n, p) in self.list.iter_mut().enumerate() {
-            if !p.covered && shows_all(mode, n == 0) | (p.screen.monitor == monitor) {
+            if p.hides(self.hides) && !p.covered && shows_all(mode, mains[n]) | (p.screen.monitor == monitor) {
                 (p.wanted, p.called, p.there) = (true, Some(Instant::now() + CALL), p.there.max(STEP / 2.0));
             }
         }
     }
 
     /// Where the panel of a screen is once it is there, without what is over the windows.
-    pub fn place_on(&self, monitor: isize) -> Option<RECT> {
-        self.list.iter().find(|p| p.screen.monitor == monitor).map(Panel::bar)
+    pub fn place_on(&self, monitor: isize) -> Option<(RECT, Edge)> {
+        let right = |p: &&Panel| p.screen.monitor == monitor && p.skin.is_some() == self.menu_of_bar;
+        self.list.iter().find(right).map(|p| (p.bar(), p.at))
     }
 
     /// Finds the program of what is pinned.
     pub fn set_programs(&mut self, apps: &[App]) {
         let store = |item: &String| item.strip_prefix(r"shell:AppsFolder\").map(str::to_string);
         let name = |item: &String| match store(item) {
+            _ if item == SEPARATOR => None,
             Some(id) => apps.iter().find(|a| a.id == id).map(|a| a.title.clone()),
             None => Path::new(item).file_stem().map(|n| n.to_string_lossy().into_owned()),
         };
+        self.called = apps
+            .iter()
+            .filter(|a| !a.program().contains('\\'))
+            .map(|a| (a.program().to_lowercase(), a.title.clone()))
+            .collect();
         self.names = self.pins.items.iter().map(|p| name(p).unwrap_or_default()).collect();
         let target = |file: &String| {
             if let Some(id) = store(file) {
@@ -575,10 +746,8 @@ impl Panels {
         self.desktop = desktops::current().unwrap_or_else(desktops_by_registry).0;
         self.language = language();
         // Some take as much room as they need.
-        if self.laid_out != (self.pins.items.len(), self.keys(true).len())
-            && let Some(panel) = &skin.panel
-        {
-            self.lay_out(panel);
+        if self.laid_out != (separators(&self.pins.items), self.keys(true).len()) {
+            self.lay_out(skin);
         }
         self.paint(skin);
         self.paint_popup(skin);
@@ -598,8 +767,12 @@ impl Panels {
             if covered != p.covered || !unsafe { IsWindowVisible(p.edge) }.as_bool() && !covered {
                 p.covered = covered;
                 // Nothing else brings back one that is always there.
-                p.wanted |= !covered && !hides;
+                p.wanted |= !covered && !p.hides(hides);
                 p.put_edge();
+            }
+            if hides == Hides::Overlapped {
+                let bar = p.bar();
+                p.crowded = open.iter().any(|&h| reaches_into(h, &bar));
             }
         }
     }
@@ -676,6 +849,15 @@ impl Panels {
     }
 
     fn paint(&mut self, skin: &Skin) {
+        let shows_app = self.list.iter().any(|p| p.elements.iter().any(|e| e.text.contains("{app}")));
+        let program = self
+            .tasks
+            .iter()
+            .map(|t| &t.0)
+            .find(|t| t.active && shows_app)
+            .and_then(|t| self.programs.get(&t.icon))
+            .cloned();
+        let app = program.map_or(String::new(), |p| self.called.entry(p).or_insert_with_key(|p| name_of(p)).clone());
         let mode = tasks_on();
         let running: Vec<bool> = (0..self.pins.items.len()).map(|i| self.windows_of(i).next().is_some()).collect();
         let (tray, drawer) = (self.keys(true), self.drawer_open());
@@ -684,10 +866,13 @@ impl Panels {
         let mut badges: Vec<u64> = self.marks.values().map(|m| m.serial).collect();
         badges.sort();
         let count = |n: usize, e: &Element| match e.kind {
-            Kind::Pinned => self.pins.items.len(),
-            Kind::Tray => tray.len(),
-            _ => self.buttons_on(n).len(),
+            Kind::Pinned => separators(&self.pins.items),
+            Kind::Tray => vec![false; tray.len()],
+            _ => vec![false; self.buttons_on(n).len()],
         };
+        let mains: Vec<bool> = (0..self.list.len()).map(|n| self.is_main(n)).collect();
+        let active = self.tasks.iter().map(|t| &t.0).find(|t| t.active);
+        let window = active.map_or("", |t| &t.title);
         let panels = (self.list.iter().enumerate())
             .map(|(n, p)| {
                 let on = under(&p.elements, p.mouse, |e| count(n, e));
@@ -724,10 +909,13 @@ impl Panels {
         let on_popup = self.popup.as_ref().map_or(usize::MAX, |p| p.panel);
         let mut places = Vec::new();
         for (n, p) in self.list.iter_mut().enumerate().filter(|(_, p)| p.there > 0.0) {
-            let shown = shown_on(&self.tasks, mode, n == 0, p.screen.monitor);
+            let own = p.skin.clone();
+            let skin = own.as_deref().unwrap_or(skin);
+            let shown = shown_on(&self.tasks, mode, mains[n], p.screen.monitor);
             let (open, rest) = share_out(shown, &self.programs, &self.targets, &p.elements);
             let tasks = buttons(rest, &self.programs, &p.elements);
-            add_pictures(&mut p.painter, &mut p.pictures, &self.icons);
+            let dark = p.elements.iter().any(|e| e.kind == Kind::Tray && e.dark_icons);
+            add_pictures(&mut p.painter, &mut p.pictures, &self.icons, dark);
             for (w, m) in self.marks.iter().filter(|(_, m)| m.badge.is_some()) {
                 add_picture(&mut p.painter, &mut p.pictures, format!("badge:{w}"), m.serial, &m.badge);
             }
@@ -735,7 +923,7 @@ impl Panels {
                 mouse: p.mouse,
                 now: clock(),
                 pressed: p.pressed,
-                menu_open: self.menu_on == Some(p.screen.monitor),
+                menu_open: self.menu_on == Some(p.screen.monitor) && p.skin.is_some() == self.menu_of_bar,
                 desktop: self.desktop,
                 pinned: &self.pins.items,
                 running: &running,
@@ -748,6 +936,8 @@ impl Panels {
                 busy: &busy,
                 memory: self.meter.memory,
                 media: self.media.first(),
+                window,
+                app: &app,
                 ..Default::default()
             };
             let part = busy_part(&p.elements);
@@ -759,7 +949,7 @@ impl Panels {
             if p.painter.resize(w, h).is_ok() && p.painter.paint_part(skin, &p.elements, &view, p.scale, part).is_ok() {
                 part.map_or_else(|| p.put(), |part| p.put_part(part));
             }
-            if let Some(e) = p.elements.iter().find(|e| e.kind == Kind::Tray).filter(|_| n == 0) {
+            if let Some(e) = p.elements.iter().find(|e| e.kind == Kind::Tray).filter(|_| places.is_empty()) {
                 places = tray.iter().cloned().zip(cells(e, tray.len()).iter().map(|c| p.on_screen(c))).collect();
             }
         }
@@ -771,7 +961,7 @@ impl Panels {
 
     /// Icons that no panel has yet.
     pub fn missing(&self) -> Vec<String> {
-        let wanted = self.pins.items.iter().chain(self.tasks.iter().map(|t| &t.0.icon));
+        let wanted = self.pins.items.iter().filter(|i| *i != SEPARATOR).chain(self.tasks.iter().map(|t| &t.0.icon));
         let new = |of: &&String| self.list.iter().any(|p| p.there > 0.0 && !p.painter.has_icon(of));
         let mut out: Vec<String> = wanted.filter(new).cloned().collect();
         if let Some(p) = &self.popup
@@ -842,8 +1032,12 @@ impl Panels {
             let on_popup = popup.is_some_and(|(of, rect, on)| of == n && (on.is_some() || inside(&rect, mouse)));
             let near = inside(&p.rect, mouse) && p.wanted || on_popup;
             p.called = p.called.filter(|until| *until > Instant::now());
-            let needed = near || self.busy || pulls || p.called.is_some() || self.menu_on == Some(p.screen.monitor);
-            p.wanted = stays(p.wanted, self.hides, p.covered, needed, &mut p.left_at, Instant::now());
+            let needed = near
+                || self.busy
+                || pulls
+                || p.called.is_some()
+                || self.menu_on == Some(p.screen.monitor) && !self.menu_of_bar;
+            p.wanted = stays(p.wanted, p.hides(self.hides), p.covered, needed, &mut p.left_at, Instant::now());
         }
     }
 
@@ -886,7 +1080,7 @@ impl Panels {
     /// Whether the mouse has to be watched. Not for one that is always there while the mouse is elsewhere.
     pub fn watches(&self) -> bool {
         let open = self.popup.as_ref().is_some_and(|p| p.what.is_some());
-        open || self.resting.is_some() || self.hides && self.is_there()
+        open || self.resting.is_some() || self.list.iter().any(|p| p.hides(self.hides) && (p.wanted || p.there > 0.0))
     }
 
     pub fn watch(&mut self, skin: &Skin) {
@@ -988,6 +1182,8 @@ impl Panels {
 
     /// The wheel over what is open: further down in a folder, or another month.
     fn roll(&mut self, skin: &Skin, by: f32) -> Option<Act> {
+        let own = self.skin_of(self.popup.as_ref()?.panel);
+        let skin = own.as_deref().unwrap_or(skin);
         let popup = self.popup.as_mut()?;
         let style = &skin.panel.as_ref()?.popup;
         match &mut popup.what {
@@ -1027,6 +1223,8 @@ impl Panels {
 
     /// Moves the slider that was taken to where the mouse is.
     fn slide_level(&mut self, skin: &Skin) -> Option<Act> {
+        let own = self.skin_of(self.popup.as_ref()?.panel);
+        let skin = own.as_deref().unwrap_or(skin);
         let popup = self.popup.as_mut()?;
         let (row, x) = (popup.grabbed?, popup.mouse?.0);
         let rect = popup.strip;
@@ -1062,6 +1260,8 @@ impl Panels {
 
     /// The wheel over previews is for the volume of their app.
     fn turn(&mut self, skin: &Skin, by: f32) -> Option<Act> {
+        let own = self.skin_of(self.popup.as_ref()?.panel);
+        let skin = own.as_deref().unwrap_or(skin);
         let Some(What::Previews(_, strip)) = &mut self.popup.as_mut()?.what else { return None };
         let act = strip.change(by)?;
         self.heard(&skin.panel.as_ref()?.popup);
@@ -1127,8 +1327,40 @@ impl Panels {
     }
 
     /// Tips and previews go where the mouse goes.
+    /// How loud it is now, where the mouse is. Not over something that is open.
+    fn say_volume(&mut self, skin: &Skin, hwnd: HWND, level: f32) {
+        let Some(n) = self.list.iter().position(|p| p.hwnd == hwnd) else { return };
+        let open = self.popup.as_ref().and_then(|p| p.what.as_ref());
+        if open.is_some_and(|w| !matches!(w, What::Tip(_))) {
+            return;
+        }
+        let tip = What::Tip(format!("Volume: {} %", (level * 100.0).round()));
+        let hit = self.hit(n);
+        self.open_popup(skin, n, tip, &hit);
+        self.told = Some(Instant::now());
+    }
+
+    /// The windows a button stands for: those of its app, if it has them.
+    fn windows_on(&self, n: usize, hit: &Hit) -> Vec<isize> {
+        match hit {
+            Hit::Window(window, _) => self.windows_at(n, *window),
+            Hit::Pinned(i) if self.list.get(n).is_some_and(|p| joined(&p.elements)) => {
+                self.windows_of(*i).map(|t| t.window).collect()
+            }
+            _ => vec![],
+        }
+    }
+
     fn follow(&mut self, skin: &Skin) {
         self.peek_at_desktop();
+        // The volume stays there for a moment.
+        if let Some(told) = self.told {
+            if told.elapsed() < TOLD {
+                return;
+            }
+            self.told = None;
+            return self.close_popup();
+        }
         if self.stays_open() || self.busy || self.pulls() || self.menu_on.is_some() {
             return;
         }
@@ -1217,21 +1449,29 @@ impl Panels {
                 let all = || p.elements.iter().filter(|e| e.action == *a);
                 all().find(on).or_else(|| all().next()).map(|e| e.rect)
             }
-            Hit::Pinned(i) => slots(find(Kind::Pinned)?, self.pins.items.len()).get(*i).copied(),
+            Hit::Pinned(i) => slots(find(Kind::Pinned)?, &separators(&self.pins.items)).get(*i).copied(),
             Hit::Window(w, _) => {
                 let tasks = self.buttons_on(panel);
                 let at = tasks.iter().position(|t| t.window == *w)?;
-                slots(find(Kind::Windows)?, tasks.len()).get(at).copied()
+                slots(find(Kind::Windows)?, &vec![false; tasks.len()]).get(at).copied()
             }
             Hit::Tray(key) => {
                 let keys = self.keys(true);
                 cells(find(Kind::Tray)?, keys.len()).get(keys.iter().position(|k| k == key)?).copied()
             }
-            Hit::Nothing => None,
+            // Where the mouse is.
+            Hit::Nothing => p.mouse.map(|(x, y)| if p.at.is_side() { [0.0, y, 1.0, 1.0] } else { [x, 0.0, 1.0, 1.0] }),
         }
     }
 
     fn open_popup(&mut self, skin: &Skin, panel: usize, mut what: What, over: &Hit) {
+        let own = self.skin_of(panel);
+        let skin = own.as_deref().unwrap_or(skin);
+        // Pictures of two skins may have the same names.
+        if let Some(p) = self.popup.as_mut().filter(|p| p.of_bar != own.is_some()) {
+            p.of_bar = own.is_some();
+            p.painter.skin_changed();
+        }
         let of = |p: &crate::skin::Panel| {
             let own = match what {
                 What::Tip(_) => &p.tip,
@@ -1372,10 +1612,15 @@ impl Panels {
     }
 
     fn paint_popup(&mut self, skin: &Skin) {
+        let own = self.popup.as_ref().and_then(|p| self.skin_of(p.panel));
+        let skin = own.as_deref().unwrap_or(skin);
         let keys = self.keys(false);
         let Some(popup) = self.popup.as_mut().filter(|p| p.what.is_some()) else { return };
         let Some(scale) = self.list.get(popup.panel).map(|p| p.scale) else { return };
-        add_pictures(&mut popup.painter, &mut popup.pictures, &self.icons);
+        // With dark letters, what is behind them is light.
+        let color = popup.style.as_ref().and_then(|s| s.color.as_deref()).and_then(crate::tweak::rgba);
+        let dark = color.is_some_and(|[r, g, b, _]| r as u32 + g as u32 + b as u32 <= 3 * 110);
+        add_pictures(&mut popup.painter, &mut popup.pictures, &self.icons, dark);
         let tasks = match &popup.what {
             // Only so many fit.
             Some(What::Previews(t, _)) => &t[..t.len().min(popup.fitting)],
@@ -1467,10 +1712,10 @@ impl Panels {
         let on =
             |rects: Vec<[f32; 4]>| rects.iter().position(|[l, t, w, h]| x >= *l && x < l + w && y >= *t && y < t + h);
         let hit = match e.kind {
-            Kind::Pinned => on(slots(e, self.pins.items.len())).map(Hit::Pinned),
+            Kind::Pinned => on(slots(e, &separators(&self.pins.items))).map(Hit::Pinned),
             Kind::Windows => {
                 let tasks = self.buttons_on(n);
-                on(slots(e, tasks.len())).map(|i| Hit::Window(tasks[i].window, tasks[i].active))
+                on(slots(e, &vec![false; tasks.len()])).map(|i| Hit::Window(tasks[i].window, tasks[i].active))
             }
             Kind::Tray => {
                 let keys = self.keys(true);
@@ -1489,7 +1734,7 @@ impl Panels {
 
     /// The windows on a panel that are not of what is pinned, if those are one button.
     fn apart(&self, n: usize, p: &Panel) -> Vec<Task> {
-        let shown = shown_on(&self.tasks, tasks_on(), n == 0, p.screen.monitor);
+        let shown = shown_on(&self.tasks, tasks_on(), self.is_main(n), p.screen.monitor);
         share_out(shown, &self.programs, &self.targets, &p.elements).1
     }
 
@@ -1559,13 +1804,18 @@ impl Panels {
         if on { self.pins.add(item) } else { self.pins.remove(item) }
     }
 
+    fn is_separator(&self, i: usize) -> bool {
+        self.pins.items.get(i).is_some_and(|i| i == SEPARATOR)
+    }
+
     pub fn pinned(&self, i: usize) -> Option<String> {
         self.pins.items.get(i).cloned()
     }
 
     /// What is pinned at a place, and the window a click goes to if it has one already.
     fn pinned_at(&self, i: usize) -> Option<(String, Option<(isize, bool)>)> {
-        Some((self.pins.items.get(i)?.clone(), next_of(self.windows_of(i))))
+        let item = self.pins.items.get(i).filter(|i| *i != SEPARATOR)?;
+        Some((item.clone(), next_of(self.windows_of(i))))
     }
 
     /// What the Windows key and a number are for: first what is pinned, then the other apps in
@@ -1576,9 +1826,11 @@ impl Panels {
     }
 
     fn of_number(&self, i: usize) -> (Option<String>, Option<(isize, bool)>) {
-        let Some(i) = i.checked_sub(self.pins.items.len()) else {
-            return self.pinned_at(i).map_or((None, None), |(item, window)| (Some(item), window));
-        };
+        let mut pinned = (0..self.pins.items.len()).filter_map(|i| self.pinned_at(i));
+        if let Some((item, window)) = pinned.nth(i) {
+            return (Some(item), window);
+        }
+        let i = i - (0..self.pins.items.len()).filter(|&i| self.pins.items[i] != SEPARATOR).count();
         let program = |t: &Task| self.programs.get(&t.icon).filter(|p| !p.is_empty());
         let mut others: Vec<Vec<&Task>> = Vec::new();
         for t in self.tasks.iter().map(|t| &t.0) {
@@ -1809,9 +2061,52 @@ fn stays(is: bool, hides: bool, covered: bool, needed: bool, left_at: &mut Optio
     is && now.duration_since(*left_at.get_or_insert(now)) < PATIENCE
 }
 
-fn add_pictures(painter: &mut Painter, had: &mut HashMap<String, u64>, icons: &[Icon]) {
+fn add_pictures(painter: &mut Painter, had: &mut HashMap<String, u64>, icons: &[Icon], dark: bool) {
     for i in icons {
-        add_picture(painter, had, i.key(), i.serial, &i.picture);
+        // The same one in the other color is another one.
+        let serial = i.serial * 2 + dark as u64;
+        let key = i.key();
+        if had.get(&key) != Some(&serial) || !painter.has_icon(&key) {
+            had.insert(key.clone(), serial);
+            let mut picture = i.picture.as_deref().cloned();
+            if let Some(p) = picture.as_mut().filter(|_| dark) {
+                darken(p);
+            }
+            painter.add_icon(key, picture);
+        }
+    }
+}
+
+/// White icons are made for the dark taskbar of Windows, and can't be seen on something light. What is white in
+/// the middle of another color stays, as in a logo or a small mark.
+fn darken(picture: &mut Picture) {
+    let (w, h) = (picture.width as i32, picture.height as i32);
+    let at = |x: i32, y: i32| (y * w + x) as usize;
+    let around = |n: usize| {
+        let (x, y) = (n as i32 % w, n as i32 / w);
+        (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| (x + dx, y + dy))).filter(move |p| *p != (x, y))
+    };
+    let inside = |&(x, y): &(i32, i32)| x >= 0 && y >= 0 && x < w && y < h;
+    let pixels: Vec<[u8; 4]> = picture.pixels.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect();
+    let white = |p: [u8; 4]| p[3] > 0 && p[0].min(p[1]).min(p[2]) as u32 * 10 >= p[3] as u32 * 8;
+    let clear = |n: usize| pixels[n][3] < 32;
+    let border = |&n: &usize| !clear(n) && around(n).any(|p| !inside(&p) || clear(at(p.0, p.1)));
+    let borders: Vec<usize> = (0..pixels.len()).filter(border).collect();
+    let mut next: Vec<usize> = borders.iter().copied().filter(|&n| white(pixels[n])).collect();
+    if next.len() * 10 < borders.len() * 4 {
+        return;
+    }
+    // Thin edges of it are nearly clear.
+    next.extend((0..pixels.len()).filter(|&n| clear(n) && white(pixels[n])));
+    let mut dark = vec![false; pixels.len()];
+    while let Some(n) = next.pop() {
+        if !std::mem::replace(&mut dark[n], true) {
+            next.extend(around(n).filter(inside).map(|p| at(p.0, p.1)).filter(|&o| !dark[o] && white(pixels[o])));
+        }
+    }
+    for (p, _) in picture.pixels.chunks_exact_mut(4).zip(dark).filter(|p| p.1) {
+        let v = (p[3] as u32 * 30 / 255) as u8;
+        p[..3].fill(v);
     }
 }
 
@@ -1886,13 +2181,74 @@ fn beside(edge: Edge, of: RECT, bar: RECT, screen: RECT, [w, h]: [i32; 2], gap: 
     }
 }
 
+/// When the taskbar goes away by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(try_from = "Written", into = "Written")]
+pub enum Hides {
+    #[default]
+    Never,
+    Overlapped,
+    Always,
+}
+
+/// As it is in config.toml.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Written {
+    Flag(bool),
+    Word(String),
+}
+
+const OVERLAPPED: &str = "overlapped";
+
+impl TryFrom<Written> for Hides {
+    type Error = String;
+
+    fn try_from(of: Written) -> std::result::Result<Self, String> {
+        match of {
+            Written::Flag(on) => Ok(if on { Self::Always } else { Self::Never }),
+            Written::Word(w) if w == OVERLAPPED => Ok(Self::Overlapped),
+            Written::Word(w) => Err(format!("autohide can be true, false or \"{OVERLAPPED}\", not \"{w}\"")),
+        }
+    }
+}
+
+impl From<Hides> for Written {
+    fn from(of: Hides) -> Self {
+        match of {
+            Hides::Overlapped => Self::Word(OVERLAPPED.into()),
+            of => Self::Flag(of == Hides::Always),
+        }
+    }
+}
+
+/// Whether a window is over a part of the screen, without the frame around it that is not seen.
+fn reaches_into(hwnd: HWND, place: &RECT) -> bool {
+    let meets = |r: &RECT| r.left < place.right && r.right > place.left && r.top < place.bottom && r.bottom > place.top;
+    let mut r = RECT::default();
+    unsafe {
+        if GetWindowRect(hwnd, &mut r).is_err() || !meets(&r) || IsIconic(hwnd).as_bool() || !is_task(hwnd) {
+            return false;
+        }
+        let to = &mut r as *mut _ as *mut c_void;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, to, size_of::<RECT>() as u32);
+    }
+    meets(&r)
+}
+
 impl Panel {
+    /// Whether it goes away while nobody needs it, as things are now.
+    fn hides(&self, how: Hides) -> bool {
+        self.skin.is_none() && (how == Hides::Always || how == Hides::Overlapped && self.crowded)
+    }
+
     fn new(screen: Screen) -> Result<Self> {
         let (hwnd, edge) = (make(CLASS, WS_EX_LAYERED)?, make(EDGE, WS_EX_LAYERED)?);
         drop::accept(hwnd, false);
         drop::accept(edge, true);
         Ok(Self {
             hwnd,
+            skin: None,
             edge,
             screen,
             at: Edge::Bottom,
@@ -1906,6 +2262,7 @@ impl Panel {
             there: 0.0,
             wanted: false,
             covered: false,
+            crowded: false,
             mouse: None,
             pressed: false,
             left_at: None,
@@ -1915,16 +2272,15 @@ impl Panel {
     }
 
     /// Where it is, and how large all of it is.
-    fn arrange(&mut self, panel: &crate::skin::Panel, edge: Edge, pins: usize, size: f32) {
-        let r = self.screen.rect;
+    fn arrange(&mut self, panel: &crate::skin::Panel, edge: Edge, pins: &[bool], size: f32, r: RECT) {
         let (across, down) = (r.right - r.left, r.bottom - r.top);
         let mut scale = self.screen.dpi as f32 / 96.0 * size;
         let long = panel.size[0];
         // On a small screen, all of it is smaller rather than cut off.
         if edge.is_side() {
             scale = scale.min(down as f32 / panel.needs(pins));
-        } else if long > 0.0 {
-            scale = scale.min(across as f32 / long);
+        } else if long > 0.0 || self.skin.as_ref().is_some_and(|s| s.is_bar()) {
+            scale = scale.min(across as f32 / if long > 0.0 { long } else { BAR_LONG });
         }
         let thick = (panel.thick(edge) * scale).round() as i32;
         let [w, h] = match edge {
@@ -2036,14 +2392,10 @@ impl Panel {
     }
 
     fn bar_data(&self) -> APPBARDATA {
-        let (edge, all) = (self.bar(), self.screen.rect);
-        let (side, rc) = match self.at {
-            Edge::Bottom => (ABE_BOTTOM, RECT { top: edge.top, ..all }),
-            Edge::Top => (ABE_TOP, RECT { bottom: edge.bottom, ..all }),
-            Edge::Left => (ABE_LEFT, RECT { right: edge.right, ..all }),
-            Edge::Right => (ABE_RIGHT, RECT { left: edge.left, ..all }),
-        };
-        APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.hwnd, uEdge: side, rc, ..Default::default() }
+        let r = self.bar();
+        let thick = if self.at.is_side() { r.right - r.left } else { r.bottom - r.top };
+        let (size, rc) = (size_of::<APPBARDATA>() as u32, strip(self.screen.rect, self.at, thick));
+        APPBARDATA { cbSize: size, hWnd: self.hwnd, uEdge: side_of(self.at), rc, ..Default::default() }
     }
 
     /// So that windows filling the screen end where it begins.
@@ -2089,6 +2441,7 @@ impl Popup {
             on: None,
             peeking: None,
             grabbed: None,
+            of_bar: false,
             strip: [0.0; 4],
             scroll: 0,
             room: 0.0,
@@ -2283,6 +2636,16 @@ pub fn is_taskbar(hwnd: HWND) -> bool {
     matches!(&*class(hwnd), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
+/// What an app is called by its program: as it says itself, or else by its file.
+fn name_of(program: &str) -> String {
+    if let Some(name) = crate::apps::description(program) {
+        return name;
+    }
+    let name = Path::new(program).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut letters = name.chars();
+    letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
 /// Handles are used again, so its process is part of it.
 fn window_key(hwnd: HWND) -> String {
     let mut process = 0;
@@ -2437,9 +2800,27 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
     let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
     match hit {
         Hit::Window(window, _) if shift => window_menu(hwnd, window),
+        Hit::Pinned(i) if with(|w| w.panels.is_separator(i)) == Some(true) => {
+            if choose(hwnd, &[(1, w!("Remove separator"))]).is_some() {
+                with(|w| {
+                    w.panels.pins.remove_separator(i);
+                    w.pins_changed();
+                });
+            }
+        }
         Hit::Window(..) | Hit::Pinned(_) => open_jumps(n, &hit),
         Hit::Tray(key) => tell(&key, WM_RBUTTONUP),
         _ => {
+            if with(|w| w.panels.is_bar(n)) == Some(true) {
+                let entries =
+                    [(1, w!("Task Manager")), (2, w!("Hide the top bar")), (0, w!("")), (3, w!("Top bar settings"))];
+                return match choose(hwnd, &entries) {
+                    Some(1) => window::task_manager(),
+                    Some(2) => window::change(true, |c, _| c.top_bar.clear()),
+                    Some(3) => crate::settings::open(Some(crate::settings::Page::Bar)),
+                    _ => {}
+                };
+            }
             let Some((locked, now)) = with(|w| (w.locked(), w.panels.edge)) else { return };
             let mut entries = vec![(1, w!("Task Manager"))];
             // Locked, there is only the way out of it.
@@ -2454,6 +2835,7 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
                 entries.extend(edges.iter().filter(|e| e.0 != now).map(|(e, text)| (10 + *e as usize, *text)));
             }
             entries.extend([
+                (7, w!("Add separator")),
                 (5, if locked { w!("Unlock the taskbar") } else { w!("Lock the taskbar") }),
                 (0, w!("")),
                 (2, w!("Auto-hide the taskbar")),
@@ -2469,6 +2851,12 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
                 Some(4) => window::toggle_panel(),
                 Some(5) => window::toggle_lock(),
                 Some(6) => crate::settings::open(Some(crate::settings::Page::Taskbar)),
+                Some(7) => {
+                    with(|w| {
+                        w.panels.pins.add_separator();
+                        w.pins_changed();
+                    });
+                }
                 Some(n) => {
                     if let Some(edge) = Edge::ALL.into_iter().find(|e| 10 + *e as usize == n) {
                         with(|w| {
@@ -2608,7 +2996,12 @@ fn click(n: usize, hit: Hit) {
         Hit::Action(a) if a == "drawer" => {
             with(|w| w.panels.toggle_drawer(&w.menu.skin, n));
         }
-        Hit::Action(a) => window::panel_action(&a),
+        Hit::Action(a) => {
+            if a == "menu" {
+                with(|w| w.panels.menu_of_bar = w.panels.is_bar(n));
+            }
+            window::panel_action(&a)
+        }
         Hit::Pinned(_) if with(|w| w.panels.folder_open_on(&hit)) == Some(true) => {
             with(|w| w.panels.close_popup());
         }
@@ -2671,6 +3064,10 @@ fn wheel(wparam: WPARAM) -> f32 {
 
 fn position(lparam: LPARAM) -> (i32, i32) {
     (lparam.0 as i16 as i32, (lparam.0 >> 16) as i16 as i32)
+}
+
+extern "system" fn space_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
 extern "system" fn edge_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -2753,7 +3150,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                     with(|w| (w.panels.pulled, w.panels.moved) = (Some(i), false));
                     unsafe { SetCapture(hwnd) };
                 }
-                Some((_, Hit::Nothing)) if with(|w| w.locked()) == Some(false) => {
+                Some((n, Hit::Nothing)) if with(|w| w.locked() || w.panels.is_bar(n)) == Some(false) => {
                     with(|w| w.panels.gripped = Some(w.panels.edge));
                     unsafe { SetCapture(hwnd) };
                 }
@@ -2833,17 +3230,37 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                 let n = w.panels.list.iter().position(|p| p.hwnd == hwnd)?;
                 w.panels.flyout_of(&w.panels.hit(n))
             });
-            if on.flatten() == Some(flyout::About::Sound) {
-                let _ = crate::sound::change(wheel(wparam));
-                with(|w| w.read_flyout());
+            let anywhere = with(|w| w.turns_volume()) == Some(true);
+            if (on.flatten() == Some(flyout::About::Sound) || anywhere)
+                && let Ok(level) = crate::sound::change(wheel(wparam))
+            {
+                with(|w| {
+                    w.panels.say_volume(&w.menu.skin, hwnd, level);
+                    w.read_flyout();
+                    w.run_panels();
+                });
             }
         }
-        // Another window of the same.
+        // Another window of the same, or an end to this one.
         WM_MBUTTONUP => {
-            if let Some((_, Hit::Pinned(i))) = point(at, false)
-                && let Some(Some((file, _))) = with(|w| w.panels.pinned_at(i))
-            {
-                window::open(&file);
+            let Some((n, hit)) = point(at, false) else { return LRESULT(0) };
+            let windows = with(|w| w.closes_on_middle_click().then(|| w.panels.windows_on(n, &hit))).flatten();
+            if let Some(last) = windows.unwrap_or_default().last() {
+                close_all(vec![*last]);
+                return LRESULT(0);
+            }
+            match hit {
+                Hit::Pinned(i) => {
+                    if let Some(Some((file, _))) = with(|w| w.panels.pinned_at(i)) {
+                        window::open(&file);
+                    }
+                }
+                Hit::Window(window, _) => {
+                    if let Some(item) = window::app_of_window(window).and_then(|a| a.item) {
+                        window::open(&item);
+                    }
+                }
+                _ => {}
             }
         }
         WM_RBUTTONDOWN => {
@@ -2868,7 +3285,7 @@ extern "system" fn popup_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let scale = w.panels.list.get(w.panels.popup.as_ref()?.panel)?.scale;
             let drawer = w.panels.keys(false).len();
             let p = w.panels.popup.as_mut()?;
-            let count = |e: &Element| if e.kind == Kind::Tray { drawer } else { p.fitting };
+            let count = |e: &Element| vec![false; if e.kind == Kind::Tray { drawer } else { p.fitting }];
             let on = |p: &Popup| (under(&p.elements, p.mouse, count), p.pressed);
             let before = on(p);
             p.mouse = at.map(|(x, y)| (x as f32 / scale, y as f32 / scale));
@@ -3026,6 +3443,34 @@ mod tests {
     }
 
     #[test]
+    fn white_icons_get_dark() {
+        const W: [u8; 4] = [255; 4];
+        const R: [u8; 4] = [30, 30, 220, 255];
+        // A frame of 0, and in it 8 by 8 of these.
+        let made = |of: &dyn Fn(usize, usize) -> [u8; 4]| {
+            let one = |n: usize| {
+                let (x, y) = (n % 10, n / 10);
+                if (1..9).contains(&x) && (1..9).contains(&y) { of(x - 1, y - 1) } else { [0; 4] }
+            };
+            let mut p = Picture { width: 10, height: 10, pixels: (0..100).flat_map(one).collect() };
+            darken(&mut p);
+            move |x: usize, y: usize| p.pixels[((y + 1) * 10 + x + 1) * 4]
+        };
+        let all_white = made(&|_, _| W);
+        assert!(all_white(0, 0) < 60 && all_white(4, 4) < 60);
+        // White letters on a red one stay.
+        assert_eq!(made(&|x, y| if (3..5).contains(&x) && (3..5).contains(&y) { W } else { R })(3, 3), 255);
+        // A red mark with a white cross on a white icon.
+        let marked = made(&|x, y| match (x, y) {
+            (6, 6) => W,
+            (5..8, 5..8) => R,
+            _ => W,
+        });
+        assert_eq!((marked(6, 6), marked(5, 5)), (255, 30));
+        assert!(marked(0, 0) < 60);
+    }
+
+    #[test]
     fn previews_fit_on_the_screen() {
         for (count, shown) in [(1, 1), (3, 3), (9, 9), (90, 18)] {
             let ([w, h], cells) = preview_cells(count, 2000.0, 24.0, MARGIN);
@@ -3058,6 +3503,40 @@ mod tests {
         assert_eq!((of(2).1, of(3).1, of(4).1, of(5).1), (Some((2, false)), Some((4, false)), Some((6, false)), None));
         p.tasks.iter_mut().for_each(|t| t.0.active = t.0.window == 1);
         assert_eq!(p.of_number(0).1, Some((3, false)));
+        // Separators have none.
+        p.pins.items.insert(1, SEPARATOR.into());
+        p.targets.insert(1, String::new());
+        let of = |i| p.of_number(i);
+        assert_eq!((of(1).0, of(2).1, p.pinned_at(1)), (Some("y.lnk".into()), Some((2, false)), None));
+        assert!(p.is_separator(1) && !p.is_separator(2) && !p.is_separator(9));
+    }
+
+    #[test]
+    fn separators_are_narrow() {
+        let list = crate::skin::load(crate::skin::DEFAULT).unwrap().panel.unwrap().laid_out(1210.0, false);
+        let own = list.into_iter().find(|e| e.kind == Kind::Pinned).unwrap();
+        let row = Element { rect: [10.0, 0.0, 500.0, 40.0], row: 50.0, gap: 2.0, column: false, ..own };
+        let all = slots(&row, &[false, true, false]);
+        assert_eq!([all[0][0], all[1][0], all[2][0]], [10.0, 60.0, 74.0]);
+        assert_eq!([all[0][2], all[1][2]], [48.0, 12.0]);
+        // Two beside each other, a line, and one more.
+        let column = Element { rect: [0.0, 0.0, 100.0, 500.0], row: 40.0, column: true, kind: Kind::Pinned, ..row };
+        let all = slots(&column, &[false, false, true, false]);
+        assert_eq!([all[0][1], all[1][1], all[2][1], all[3][1]], [0.0, 0.0, 40.0, 54.0]);
+        assert_eq!((all[2][0], all[2][2], all[3][0]), (0.0, 100.0, 0.0));
+    }
+
+    #[test]
+    fn hides_as_it_is_written() {
+        #[derive(Deserialize, Serialize, PartialEq, Debug)]
+        struct One {
+            a: Hides,
+        }
+        for (text, a) in [("true", Hides::Always), ("false", Hides::Never), ("\"overlapped\"", Hides::Overlapped)] {
+            assert_eq!(toml::from_str::<One>(&format!("a = {text}")).unwrap(), One { a });
+            assert_eq!(toml::to_string(&One { a }).unwrap().trim(), format!("a = {text}"));
+        }
+        assert!(toml::from_str::<One>("a = \"never\"").unwrap_err().to_string().contains("overlapped"));
     }
 
     #[test]
@@ -3103,7 +3582,7 @@ mod tests {
         let get = |all: &[Element], kind| all.iter().find(|e| e.kind == kind).unwrap().rect;
         let drawer = |all: &[Element]| all.iter().find(|e| e.action == "drawer").unwrap().rect;
         let mut packed = all.clone();
-        pack(&mut packed, Edge::Bottom, 3, 2);
+        pack(&mut packed, Edge::Bottom, &[false; 3], 2);
         let [pinned, windows, tray] = [Kind::Pinned, Kind::Windows, Kind::Tray].map(|k| get(&packed, k));
         assert_eq!(pinned[0] + pinned[2], windows[0]);
         assert_eq!((pinned[2], tray[2]), (3.0 * 62.0, 2.0 * 24.0));
@@ -3112,10 +3591,10 @@ mod tests {
         assert_eq!(tray[0] + tray[2], before[0] + before[2]);
         assert_eq!(drawer(&packed)[0] - drawer(&all)[0], tray[0] - before[0]);
         // However much is pinned, there is room for windows.
-        pack(&mut packed, Edge::Bottom, 90, 2);
+        pack(&mut packed, Edge::Bottom, &[false; 90], 2);
         assert!(get(&packed, Kind::Windows)[2] >= 100.0);
         let mut side = all.clone();
-        pack(&mut side, Edge::Left, 3, 2);
+        pack(&mut side, Edge::Left, &[false; 3], 2);
         assert_eq!(get(&side, Kind::Tray), before);
     }
 
@@ -3125,7 +3604,7 @@ mod tests {
         let get = |all: &[Element], kind| all.iter().find(|e| e.kind == kind).unwrap().rect;
         let after = |pins| {
             let mut packed = all.clone();
-            pack(&mut packed, Edge::Bottom, pins, 3);
+            pack(&mut packed, Edge::Bottom, &vec![false; pins], 3);
             [Kind::Pinned, Kind::Windows].map(|k| get(&packed, k))
         };
         let gap = get(&all, Kind::Windows)[0] - get(&all, Kind::Pinned)[0] - get(&all, Kind::Pinned)[2];
@@ -3189,6 +3668,9 @@ mod tests {
                 stays_inside(&e, [wide, panel.size[1]], &skin.name);
             }
             for (edge, pins) in [(Edge::Left, 0), (Edge::Right, 8), (Edge::Left, 40)] {
+                let mut pins = vec![false; pins];
+                pins.iter_mut().skip(2).step_by(5).for_each(|p| *p = true);
+                let pins = &pins[..];
                 for high in [panel.needs(pins), 1080.0] {
                     let size = [panel.thick(edge), high.max(panel.needs(pins))];
                     let all = [true, false].map(|media| panel.arranged(edge, size, media, pins));
@@ -3204,7 +3686,7 @@ mod tests {
             assert!(x >= 0.0 && x + w <= wide + 0.01 && y >= 0.0 && y + h <= high + 0.01, "{skin}: {:?}", e.rect);
             for count in [0, 1, 6, 80] {
                 let rects = match e.kind {
-                    Kind::Pinned | Kind::Windows => slots(e, count),
+                    Kind::Pinned | Kind::Windows => slots(e, &vec![false; count]),
                     Kind::Tray => cells(e, count),
                     _ => return,
                 };

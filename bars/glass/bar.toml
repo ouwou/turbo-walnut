@@ -1,0 +1,142 @@
+# A thin strip of dark glass: the window at the left, the clock in the middle, the rest at the right.
+name = "Glass"
+author = "Turbo Walnut"
+font = "Segoe UI"
+fade = [0.1, 0.25]
+
+[colors]
+glass = "#0e131b9c"
+text = "#f2f5fa"
+dim = "#b9c3d2"
+lit = "#ffffff24"
+
+[panel]
+size = [0, 28]
+blur = true
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 28]
+fill = "$glass"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 27, 0, 1]
+fill = "#ffffff20"
+
+[[panel.element]]
+type = "button"
+rect = [6, 3, 32, 22]
+radius = 5
+hover = "$lit"
+selected = "#ffffff38"
+action = "menu"
+text = "\uE700"
+font = "Segoe MDL2 Assets"
+size = 12
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "text"
+rect = [48, 0, 360, 27]
+text = "{window}"
+size = 12
+weight = 600
+color = "$text"
+
+[[panel.element]]
+type = "button"
+middle = true
+rect = [-85, 3, 170, 22]
+radius = 5
+hover = "$lit"
+action = "calendar"
+text = "{weekday} {day} {month}   {local time}"
+size = 12
+weight = 600
+align = "center"
+color = "$text"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-552, 3, 26, 22]
+radius = 5
+hover = "$lit"
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+size = 10
+align = "center"
+color = "$text"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-524, 3, 150, 22]
+radius = 5
+hover = "$lit"
+action = "media:open"
+text = "{title}"
+inset = [4, 4]
+size = 12
+color = "$dim"
+
+[[panel.element]]
+type = "button"
+rect = [-362, 4, 20, 20]
+radius = 5
+hover = "$lit"
+selected = "#ffffff38"
+action = "drawer"
+text = "\uE70D"
+font = "Segoe MDL2 Assets"
+size = 8
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "tray"
+snug = true
+rect = [-340, 3, 176, 22]
+row = 22
+icon = 16
+hover = "$lit"
+
+[[panel.element]]
+type = "button"
+rect = [-158, 3, 118, 22]
+radius = 5
+hover = "$lit"
+action = "tasks"
+text = "CPU {cpu}%   RAM {memory}%"
+size = 11
+align = "center"
+color = "$dim"
+
+[[panel.element]]
+type = "button"
+rect = [-36, 3, 30, 22]
+radius = 5
+hover = "$lit"
+action = "notifications"
+text = "\uE91C"
+font = "Segoe MDL2 Assets"
+size = 13
+align = "center"
+color = "$text"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#1a212ce6"
+blur = true
+stroke = "#ffffff30"
+radius = 8
+color = "#f2f5fa"
+dim = "#9aa6b8"
+hover = "#ffffff20"
+size = 12
+row = 28
+icon = 16

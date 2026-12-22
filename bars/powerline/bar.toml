@@ -1,0 +1,187 @@
+# As in a terminal: segments with pointed ends.
+name = "Powerline"
+author = "Turbo Walnut"
+font = "Consolas"
+
+[colors]
+night = "#1b1d1e"
+green = "#a6cc4a"
+grey = "#33383a"
+mid = "#4a5254"
+text = "#dfe6d8"
+ink = "#14170c"
+blue = "#5fb3ce"
+
+[panel]
+size = [0, 24]
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 0, 24]
+fill = "$night"
+
+[[panel.element]]
+type = "shape"
+rect = [0, 0, 74, 24]
+points = [[0, 0], [62, 0], [74, 12], [62, 24], [0, 24]]
+fill = "$green"
+
+[[panel.element]]
+type = "button"
+rect = [0, 0, 62, 24]
+hover = "#ffffff30"
+selected = "#ffffff50"
+action = "menu"
+text = "start"
+weight = 700
+size = 13
+align = "center"
+color = "$ink"
+
+[[panel.element]]
+type = "button"
+rect = [82, 2, 22, 20]
+hover = "$mid"
+selected = "$blue"
+selected_color = "$ink"
+action = "desktop:1"
+text = "1"
+size = 13
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "button"
+rect = [106, 2, 22, 20]
+hover = "$mid"
+selected = "$blue"
+selected_color = "$ink"
+action = "desktop:2"
+text = "2"
+size = 13
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "button"
+rect = [130, 2, 22, 20]
+hover = "$mid"
+selected = "$blue"
+selected_color = "$ink"
+action = "desktop:3"
+text = "3"
+size = 13
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "button"
+rect = [154, 2, 22, 20]
+hover = "$mid"
+selected = "$blue"
+selected_color = "$ink"
+action = "desktop:4"
+text = "4"
+size = 13
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "text"
+rect = [190, 0, 325, 24]
+text = "> {window}"
+size = 13
+color = "$green"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-760, 0, 200, 24]
+hover = "$grey"
+action = "media:toggle"
+text = "~ {title}"
+size = 13
+align = "right"
+inset = [4, 8]
+color = "$blue"
+
+[[panel.element]]
+type = "button"
+rect = [-540, 2, 20, 20]
+hover = "$mid"
+selected = "$mid"
+action = "drawer"
+text = "\uE70D"
+font = "Segoe MDL2 Assets"
+size = 8
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "tray"
+snug = true
+rect = [-518, 1, 154, 22]
+row = 22
+icon = 16
+hover = "$mid"
+
+[[panel.element]]
+type = "shape"
+rect = [-360, 0, 180, 24]
+points = [[12, 0], [180, 0], [180, 24], [12, 24], [0, 12]]
+fill = "$grey"
+
+[[panel.element]]
+type = "button"
+rect = [-348, 0, 156, 24]
+hover = "#ffffff18"
+action = "tasks"
+text = "cpu {cpu}%  mem {memory}%"
+size = 13
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "shape"
+rect = [-192, 0, 116, 24]
+points = [[12, 0], [116, 0], [116, 24], [12, 24], [0, 12]]
+fill = "$mid"
+
+[[panel.element]]
+type = "button"
+rect = [-180, 0, 92, 24]
+hover = "#ffffff18"
+action = "calendar"
+text = "{weekday} {day} {month}"
+size = 13
+align = "center"
+color = "$text"
+
+[[panel.element]]
+type = "shape"
+rect = [-88, 0, 88, 24]
+points = [[12, 0], [88, 0], [88, 24], [12, 24], [0, 12]]
+fill = "$green"
+
+[[panel.element]]
+type = "button"
+rect = [-76, 0, 76, 24]
+hover = "#ffffff30"
+action = "notifications"
+text = "{local time}"
+weight = 700
+size = 13
+align = "center"
+color = "$ink"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#1b1d1e"
+stroke = "#a6cc4a"
+color = "#dfe6d8"
+dim = "#8c958a"
+hover = "#4a5254"
+size = 12
+row = 28
+icon = 16

@@ -75,7 +75,6 @@ enum Flag {
     Files,
     Pages,
     Learn,
-    Twelve,
     Seconds,
     Updates,
     Autostart,
@@ -142,6 +141,7 @@ enum Knob {
     Edge(Edge),
     Place(Place),
     Font(&'static str),
+    Hours(Option<bool>),
     Skin(String),
     Color(String),
     Every(usize, u64),
@@ -573,7 +573,9 @@ impl Settings {
             }
             Page::Widgets => {
                 out.push(title("Clock"));
-                out.push(switch(Flag::Twelve, "Twelve hours", "5:30 PM, not 17:30", c.twelve_hours));
+                let hours = [(None, "As in the skin"), (Some(false), "17:30"), (Some(true), "5:30 PM")];
+                let all = hours.iter().map(|h| (Knob::Hours(h.0), h.1.to_string(), h.0 == c.twelve_hours)).collect();
+                out.push(Row::Choice { text: "Time".into(), about: String::new(), all });
                 out.push(switch(Flag::Seconds, "Seconds", "Takes a little more work every second", c.seconds));
                 out.push(title("Widgets"));
                 out.push(note("They are at the end of the windows on the taskbar, in the look of the skin."));
@@ -748,7 +750,14 @@ impl Settings {
         for (i, (knob, symbol)) in [(Knob::Close, "\u{E8BB}"), (Knob::Minimize, "\u{E921}")].into_iter().enumerate() {
             let rect = [w - 42.0 * (i + 1) as f32, 5.0, 36.0, 28.0];
             let button = look.button(rect, symbol, false);
-            all.push(Element { size: 10.0, font: look.symbol(rect, "", 1.0).font, fill: None, bevel: None, ..button });
+            all.push(Element {
+                size: 10.0,
+                font: look.symbol(rect, "", 1.0).font,
+                fill: None,
+                bevel: None,
+                inner_bevel: None,
+                ..button
+            });
             spots.push(spot(knob, rect));
         }
         let narrow = self.is_narrow();
@@ -761,7 +770,7 @@ impl Settings {
                 [10.0, TOP + 8.0 + i as f32 * 38.0, SIDE - 24.0, 34.0]
             };
             let plate = look.button(rect, "", on);
-            all.push(if on { plate } else { Element { fill: None, bevel: None, ..plate } });
+            all.push(if on { plate } else { Element { fill: None, bevel: None, inner_bevel: None, ..plate } });
             let color = if on { &look.on_accent } else { &look.text };
             let mut sign = look.symbol([rect[0] + 4.0, rect[1], 30.0, 34.0], symbol, 14.0);
             if narrow {
@@ -955,7 +964,10 @@ fn uses(skin: &Skin) -> Vec<(String, String)> {
         }
     };
     let parts = [("Menu", &skin.elements[..]), ("Taskbar", skin.panel.as_ref().map_or(&[], |p| &p.elements[..]))];
-    let popup = skin.panel.iter().map(|p| ("Pop-up", std::slice::from_ref(&p.popup)));
+    let popup = skin.panel.iter().flat_map(|p| {
+        let side = p.side.as_ref().map_or(&[][..], |s| &s.elements[..]);
+        [("Pop-up", std::slice::from_ref(&p.popup)), ("Tip", p.tip.as_slice()), ("Taskbar at the side", side)]
+    });
     for (place, elements) in parts.into_iter().chain(popup) {
         for e in elements {
             let of = match (e.kind, &*e.action) {
@@ -982,11 +994,13 @@ fn uses(skin: &Skin) -> Vec<(String, String)> {
             }
             add(e.color.as_ref(), name(if e.kind == Kind::Text { "" } else { "text" }));
             add(e.selected_color.as_ref(), name("selected text"));
+            add(e.hover_color.as_ref(), name("hover text"));
+            add(e.mark_color.as_ref(), name("mark text"));
             add(e.dim.as_ref(), name("faint"));
             add(e.mark.as_ref(), name("mark"));
             add(e.peak.as_ref(), name("peak"));
             add(e.stroke.as_ref(), name("line"));
-            for c in e.bevel.iter().flatten() {
+            for c in e.bevel.iter().chain(&e.inner_bevel).flatten() {
                 add(Some(c), name("edge"));
             }
         }
@@ -1033,7 +1047,6 @@ fn flip(flag: Flag) {
                 Flag::Files => &mut c.files,
                 Flag::Pages => &mut c.pages,
                 Flag::Learn => &mut c.learn,
-                Flag::Twelve => &mut c.twelve_hours,
                 Flag::Seconds => &mut c.seconds,
                 Flag::Updates => &mut c.updates,
                 Flag::Autohide => {
@@ -1291,6 +1304,7 @@ fn act(knob: Knob) {
         Knob::Press(p) => press(p),
         Knob::Edge(edge) => change(true, |c, _| c.edge = edge),
         Knob::Place(place) => change(true, |c, _| c.place = place),
+        Knob::Hours(hours) => change(true, |c, _| c.twelve_hours = hours),
         Knob::Font(font) => change(true, |_, t| t.font = font.into()),
         Knob::Skin(id) => {
             with(|s| s.note.clear());
@@ -1660,6 +1674,7 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             OPEN.store(0, Ordering::Relaxed);
             // Not from inside of it: then it is dropped by the next one.
             SETTINGS.with(|s| s.try_borrow_mut().map(|mut s| s.take())).ok();
+            preview::give_back();
         }
         _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }

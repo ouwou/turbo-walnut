@@ -95,8 +95,21 @@ fn without(all: &mut Vec<Element>, wide: f32, part: &str, shrinks: bool, loose: 
             inside && w <= o[2] * 1.3 + FRAME && h <= o[3] * 1.3 + FRAME
         };
         let frame = |o: &Rect| holds([x, y, w, h], *o, 0.5) && w <= o[2] + FRAME * 4.0;
+        // A line that leads to it, and to nothing else.
+        let leads = !all[i].points.is_empty()
+            && x >= around[0] - FRAME * 4.0
+            && x + w >= around[0]
+            && x + w <= around[0] + around[2] + FRAME
+            && !(0..all.len()).any(|j| {
+                let there = main[j] && !gone[j] && all[j].kind != Kind::Windows;
+                there && rects[j][0] < x + w && rects[j][0] + rects[j][2] > x
+            });
         let others = (0..all.len()).any(|j| main[j] && !gone[j] && holds([x, y, w, h], rects[j], 0.5));
-        if !main[i] && !others && (own.iter().any(on) || own.iter().any(frame) || frame(&around)) {
+        if !main[i]
+            && !all[i].stays
+            && !others
+            && (own.iter().any(on) || own.iter().any(frame) || frame(&around) || leads)
+        {
             gone[i] = true;
         }
     }
@@ -114,7 +127,13 @@ fn without(all: &mut Vec<Element>, wide: f32, part: &str, shrinks: bool, loose: 
         rects.iter_mut().for_each(turn);
         turn(&mut hole);
     }
-    let (left, right) = (hole[0], hole[0] + hole[2]);
+    let left = hole[0];
+    // The end of it may be below something else, such as a round start button.
+    let above = |i: &usize| {
+        let [x, _, w, _] = rects[*i];
+        main[*i] && !gone[*i] && *i != windows && x > left + hole[2] / 2.0 && x + w > left + hole[2]
+    };
+    let right = (0..all.len()).filter(above).map(|i| rects[i][0]).fold(left + hole[2], f32::min);
     let end = if own_row { rects[windows][0] } else { rects[windows][0] + rects[windows][2] };
     let there = |i: &usize| main[*i] && !gone[*i] && (!own_row || *i != windows);
     let overlap = |r: Rect| r[0] < right - 1.0 && r[0] + r[2] > left + 1.0;
@@ -150,7 +169,8 @@ fn without(all: &mut Vec<Element>, wide: f32, part: &str, shrinks: bool, loose: 
             !gone[i] && (own_row || x >= end - 2.0) && x < left - 2.0 && x + w > right - 2.0
         };
         let painted = !loose
-            && (0..all.len()).any(|i| all[i].image.is_some() && all[i].slice.is_none() && rects[i][2] > wide * 0.5);
+            && (0..all.len())
+                .any(|i| !main[i] && all[i].image.is_some() && all[i].slice.is_none() && rects[i][2] > wide * 0.5);
         if !painted && !(0..all.len()).any(|i| across(i) && fixed[i]) {
             if own_row {
                 narrower = by;
@@ -165,17 +185,28 @@ fn without(all: &mut Vec<Element>, wide: f32, part: &str, shrinks: bool, loose: 
                 }
             }
             let start = rects[windows][0];
-            for (i, [x, _, w, _]) in rects.iter_mut().enumerate().filter(|_| !own_row) {
-                if *x >= end - 2.0 && *x + *w <= left + FRAME && i != windows {
+            let holds_main = |i: usize| (0..all.len()).any(|j| main[j] && j != i && holds(rects[i], rects[j], 0.5));
+            let around_more: Vec<bool> = (0..all.len()).map(holds_main).collect();
+            let pointed: Vec<bool> = all.iter().map(|e| !e.points.is_empty()).collect();
+            for (i, [x, _, w, _]) in rects.iter_mut().enumerate().filter(|r| !own_row && !all[r.0].stays) {
+                // Slanted ends go over what is beside them.
+                let reach = if pointed[i] { FRAME * 3.0 } else { FRAME };
+                if *x >= end - 2.0 && *x + *w <= left + reach && i != windows {
                     *x += by;
-                } else if *x >= end - 2.0 && *x < if main[i] { left } else { right } - 2.0 && *x + *w > right - 2.0 {
+                } else if *x >= end - 2.0
+                    && *x < if main[i] || pointed[i] { left } else { right } - 2.0
+                    && (*x + *w > right - 2.0 || around_more[i] && *x + *w > left + reach)
+                {
+                    // It may have ended behind what is gone.
+                    *w = ((*x + *w).max(right) - *x - by).max(1.0);
                     *x += by;
-                    *w = (*w - by).max(1.0);
+                    // A shine or a drop that would only be a scrap.
+                    gone[i] |= !main[i] && !around_more[i] && *w < before[i][2] * if pointed[i] { 0.99 } else { 0.5 };
                 } else if i == windows
                     // What is around windows, or a shine on them.
                     || *x < end
                         && *x + *w > if *x <= start + FRAME { end - FRAME } else { end - 2.0 }
-                        && *x + *w <= left + FRAME
+                        && *x + *w <= left + reach
                         && !fixed[i]
                 {
                     *w += by;

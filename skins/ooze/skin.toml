@@ -144,6 +144,7 @@ stroke_width = 2.5
 [[panel.element]]
 type = "shape"
 rect = [588, 8, 110, 11]
+stays = true
 smooth = true
 points = [[0, 11], [13.2, 2.75], [55, 0], [110, 5.5], [77, 5.5], [27.5, 7.15]]
 fill = ["#ffffffe0", "#ffffff20"]
@@ -151,6 +152,7 @@ fill = ["#ffffffe0", "#ffffff20"]
 [[panel.element]]
 type = "shape"
 rect = [1136, 7, 84, 11]
+stays = true
 smooth = true
 points = [[0, 11], [10.08, 2.75], [42, 0], [84, 5.5], [58.8, 5.5], [21, 7.15]]
 fill = ["#ffffffe0", "#ffffff20"]
@@ -158,6 +160,7 @@ fill = ["#ffffffe0", "#ffffff20"]
 [[panel.element]]
 type = "shape"
 rect = [186, 17, 50, 7]
+stays = true
 smooth = true
 points = [[0, 7], [6, 1.75], [25, 0], [50, 3.5], [35, 3.5], [12.5, 4.55]]
 fill = ["#ffffffe0", "#ffffff20"]
@@ -165,6 +168,7 @@ fill = ["#ffffffe0", "#ffffff20"]
 [[panel.element]]
 type = "shape"
 rect = [828, 19, 44, 7]
+stays = true
 smooth = true
 points = [[0, 7], [5.279999999999999, 1.75], [22, 0], [44, 3.5], [30.799999999999997, 3.5], [11, 4.55]]
 fill = ["#ffffffe0", "#ffffff20"]
@@ -172,6 +176,7 @@ fill = ["#ffffffe0", "#ffffff20"]
 [[panel.element]]
 type = "shape"
 rect = [135, 5, 11, 11]
+stays = true
 radius = 5.5
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"
@@ -180,12 +185,14 @@ stroke_width = 1.5
 [[panel.element]]
 type = "shape"
 rect = [137.75, 7.42, 3.3, 3.3]
+stays = true
 radius = 1.65
 fill = "#ffffff"
 
 [[panel.element]]
 type = "shape"
 rect = [152, 13, 6, 6]
+stays = true
 radius = 3
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"
@@ -194,6 +201,7 @@ stroke_width = 1.5
 [[panel.element]]
 type = "shape"
 rect = [476, 6, 10, 10]
+stays = true
 radius = 5
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"
@@ -202,12 +210,14 @@ stroke_width = 1.5
 [[panel.element]]
 type = "shape"
 rect = [478.5, 8.2, 3, 3]
+stays = true
 radius = 1.5
 fill = "#ffffff"
 
 [[panel.element]]
 type = "shape"
 rect = [462, 14, 5, 5]
+stays = true
 radius = 2.5
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"
@@ -216,6 +226,7 @@ stroke_width = 1.5
 [[panel.element]]
 type = "shape"
 rect = [780, 7, 12, 12]
+stays = true
 radius = 6
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"
@@ -224,12 +235,14 @@ stroke_width = 1.5
 [[panel.element]]
 type = "shape"
 rect = [783, 9.64, 3.5999999999999996, 3.5999999999999996]
+stays = true
 radius = 1.7999999999999998
 fill = "#ffffff"
 
 [[panel.element]]
 type = "shape"
 rect = [925, 9, 7, 7]
+stays = true
 radius = 3.5
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"
@@ -238,6 +251,7 @@ stroke_width = 1.5
 [[panel.element]]
 type = "shape"
 rect = [1084, 6, 11, 11]
+stays = true
 radius = 5.5
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"
@@ -246,12 +260,14 @@ stroke_width = 1.5
 [[panel.element]]
 type = "shape"
 rect = [1086.75, 8.42, 3.3, 3.3]
+stays = true
 radius = 1.65
 fill = "#ffffff"
 
 [[panel.element]]
 type = "shape"
 rect = [1072, 14, 5, 5]
+stays = true
 radius = 2.5
 fill = ["#eaff80", "#7ed321"]
 stroke = "#0a2404"

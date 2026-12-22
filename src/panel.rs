@@ -1138,7 +1138,9 @@ impl Panels {
     }
 
     fn open_popup(&mut self, skin: &Skin, panel: usize, what: What, over: &Hit) {
-        let Some(style) = skin.panel.as_ref().map(|p| p.popup.clone()) else { return };
+        let of =
+            |p: &crate::skin::Panel| p.tip.clone().filter(|_| matches!(what, What::Tip(_))).unwrap_or(p.popup.clone());
+        let Some(style) = skin.panel.as_ref().map(of) else { return };
         let Some(anchor) = self.rect_of(panel, over) else { return self.close_popup() };
         let drawer = self.keys(false).len();
         let Some(p) = self.list.get(panel) else { return };
@@ -1158,7 +1160,7 @@ impl Panels {
         popup.clear();
         let high = style.size * 1.9;
         let mut frame = Element { kind: Kind::Shape, text: String::new(), hover: None, ..style.clone() };
-        let mut inner = Element { fill: None, bevel: None, stroke: None, ..style.clone() };
+        let mut inner = Element { fill: None, bevel: None, inner_bevel: None, stroke: None, ..style.clone() };
         let mut previews = vec![];
         let mut more = vec![];
         let size = match &what {

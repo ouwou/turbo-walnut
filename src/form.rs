@@ -135,8 +135,10 @@ impl Look {
             kind: Kind::Shape,
             fill: None,
             bevel: None,
+            inner_bevel: None,
             stroke: None,
             image: None,
+            inset: None,
             points: vec![],
             radius: 0.0,
             text: String::new(),
@@ -182,6 +184,7 @@ impl Look {
             fill: Some(Fill::One(fill.clone())),
             hover: (!on).then(|| Fill::One(self.lit.clone())),
             bevel: self.frame.bevel.clone(),
+            inner_bevel: self.frame.inner_bevel.clone(),
             radius: self.round.min(6.0),
             align: Align::Center,
             ..self.label(rect, text, 12.5, 400, color)
@@ -262,7 +265,8 @@ pub fn lay_out<K: Clone + PartialEq>(
                 let [x, top] = [wide - 40.0, y + (high - 20.0) / 2.0];
                 let round = if look.round > 0.0 { 10.0 } else { 0.0 };
                 let track = look.shape([x, top, 40.0, 20.0], if *on { &look.accent } else { &look.lit }, round);
-                out.elements.push(Element { bevel: look.frame.bevel.clone(), ..track });
+                let (bevel, inner_bevel) = (look.frame.bevel.clone(), look.frame.inner_bevel.clone());
+                out.elements.push(Element { bevel, inner_bevel, ..track });
                 let knob_at = [if *on { x + 23.0 } else { x + 3.0 }, top + 3.0, 14.0, 14.0];
                 let color = if *on { &look.on_accent } else { &look.text };
                 out.elements.push(look.shape(knob_at, color, if round > 0.0 { 7.0 } else { 0.0 }));

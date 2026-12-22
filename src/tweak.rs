@@ -216,6 +216,9 @@ impl Tweak {
             });
             if of_font && !self.font.is_empty() && !SYMBOLS.iter().any(|s| value.to_lowercase().contains(s)) {
                 out.push_str(&toml::Value::from(&*self.font).to_string());
+            } else if let Some(both) = value.split('/').map(rgba).collect::<Option<Vec<_>>>().filter(|b| b.len() == 2) {
+                let new = |c: [u8; 4]| self.colors.get(&hex(c)).cloned().unwrap_or_else(|| hex(self.tint(c)));
+                out.push_str(&format!("\"{}/{}\"", new(both[0]), new(both[1])));
             } else if let Some(color) = rgba(value) {
                 let own = named.map_or_else(|| self.colors.get(&hex(color)), |n| self.colors.get(n));
                 out.push_str(&format!("\"{}\"", own.cloned().unwrap_or_else(|| hex(self.tint(color)))));
@@ -252,7 +255,8 @@ pub fn colors_of(text: &str) -> Vec<(String, [u8; 4])> {
             let found = &rest[at..];
             let first = found.as_bytes()[0] as char;
             let Some(end) = found[1..].find(first).filter(|_| first != '#').map(|e| e + 1) else { break };
-            if let Some(color) = rgba(&found[1..end]) {
+            // Two of them are a checkerboard.
+            for color in found[1..end].split('/').filter_map(rgba) {
                 match key_of(line).filter(|_| table.starts_with("[colors]")) {
                     Some(name) => named.push((format!("${name}"), color)),
                     None => match others.iter_mut().find(|o| o.1 == color) {
@@ -301,6 +305,9 @@ mod tests {
         assert_eq!(Tweak::default().write_into(text), text);
         let all: Vec<String> = colors_of(text).into_iter().map(|c| c.0).collect();
         assert_eq!(all, ["$red", "#00ff00"]);
+        // Two of them are a checkerboard.
+        assert_eq!(t.write_into("fill = \"#0f0/#fff\"\n"), "font = \"Arial\"\nfill = \"#123456/#ffffff\"\n");
+        assert_eq!(colors_of("fill = \"#0f0/#fff\"").len(), 2);
     }
 
     #[test]

@@ -40,6 +40,16 @@ pub fn paint_all(wanted: Receiver<Wanted>, done: Sender<(String, Picture)>, tell
     if there.is_ok() {
         unsafe { CoUninitialize() };
     }
+    give_back();
+}
+
+/// Heaps keep what was in use, in case it is needed again. This much is not.
+pub fn give_back() {
+    use windows::Win32::System::Memory::*;
+    // A HEAP_OPTIMIZE_RESOURCES_INFORMATION: its version, and no flags.
+    let all = [1u32, 0];
+    let size = size_of_val(&all);
+    let _ = unsafe { HeapSetInformation(None, HeapOptimizeResources, Some((&raw const all).cast()), size) };
 }
 
 /// With the made-up apps.

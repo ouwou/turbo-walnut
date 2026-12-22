@@ -93,8 +93,8 @@ struct Config {
     buttons: f32,
     /// Whether those buttons say what is on them.
     titles: bool,
-    /// Whether clocks begin again after noon, and show seconds.
-    twelve_hours: bool,
+    /// Whether clocks begin again after noon, if not as the skin has it, and whether they show seconds.
+    twelve_hours: Option<bool>,
     seconds: bool,
     /// What the search finds besides apps: files, with issai, and pages of the Windows Settings.
     files: bool,
@@ -134,7 +134,7 @@ impl Default for Config {
             icons: 1.0,
             buttons: 1.0,
             titles: true,
-            twelve_hours: false,
+            twelve_hours: None,
             seconds: false,
             files: true,
             pages: true,

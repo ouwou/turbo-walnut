@@ -15,6 +15,8 @@ name = "Mine"
 size = [300, 400]          # everything is in these units, and scales with the screen
 pixels = false             # true: hard edges, for pixel art
 font = "Segoe UI"
+sharp = false              # true: letters without smoothing, as in old versions of Windows
+gap = [8, 8]               # from the side of the screen, and from the panel
 
 [colors]
 pink = "#ff4fa3"           # used as "$pink"
@@ -39,10 +41,10 @@ Whatever no element covers is not part of the window, so it can have any shape.
 
 | For | Keys |
 |---|---|
-| all | `rect`, `fill`, `hover` (fill under the mouse), `angle` (of gradients; 90 is down), `stroke`, `stroke_width`, `radius`, `bevel = [light, dark]`, `bevel_width`, `opacity` |
+| all | `rect`, `fill`, `hover` (fill under the mouse), `angle` (of gradients; 90 is down), `stroke`, `stroke_width`, `radius`, `bevel = [light, dark]`, `inner_bevel` (a second one inside of it), `bevel_width`, `flat = true` (bevels only under the mouse and while it is on), `opacity` |
 | any shape | `points = [[x, y], ...]` relative to the rect; `smooth = true` makes a blob of it |
-| pictures | `image = "file.png"`, `slice = [left, top, right, bottom]` for edges that do not stretch |
-| text | `text`, `font` ("Segoe UI Black" and "Bahnschrift Condensed" work too), `size`, `weight` (400, 700...), `color`, `align` |
+| pictures | `image = "file.png"`, `slice = [left, top, right, bottom]` for edges that do not stretch, `selected_image` (while a button is on, or for the active window) |
+| text | `text`, `font` ("Segoe UI Black" and "Bahnschrift Condensed" work too), `size`, `weight` (400, 700...), `color`, `hover_color`, `align`, `inset = [left, right]`, `sharp` (as for the whole skin, but for one element) |
 | `list` | `row` (height; from 2.5 times `size` on, there are two lines), `icon`, `selected`, `selected_color`, `dim`, `mark` |
 | `clock` | `color` of the hands, `dim` of the ticks |
 | `visualizer` | `fill`, `bars` (up to 64), `gap`, `block` (height of LED blocks), `peak` |
@@ -50,12 +52,14 @@ Whatever no element covers is not part of the window, so it can have any shape.
 Types are `shape`, `image`, `text`, `button`, `search`, `list`, `clock` and `visualizer`, and in the
 panel also `windows`, `pinned`, `tray` and `meter`.
 
-- Texts can have `{time}`, `{date}`, `{day}`, `{month}`, `{skin}`, `{user}` (the name
+- Texts can have `{time}`, `{time12}` (3:14 PM), `{date}`, `{day}`, `{month}`, `{skin}`, `{user}` (the name
   of who is logged in), `{count}` and `{note}` in them. `image = "{user}"` is the picture of the account.
-- Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. A list of colors is a gradient.
+- Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. A list of colors is a gradient, and `"#fff/#ccc"` as a `fill` a
+  checkerboard of two, pixel by pixel.
+- In a `list` and in `windows`, `inset` is what is left free before the icon, and between it and the text.
 - `action` of a button is `close`, `next-skin`, or `type:` and what to type, as in `type:shut down`. "all
   programs" lists every app. `open:` and one of these opens it: `user`, `desktop`, `documents`, `pictures`,
-  `music`, `videos`, `downloads`, `games`, `recent`, `computer`, `network`, `connections`, `trash`, `printers`,
+  `music`, `videos`, `downloads`, `games`, `recent`, `favorites`, `computer`, `network`, `connections`, `trash`, `printers`,
   `programs`, `control`, `defaults`, `settings`, `run`, `help`.
 - Dragging anything that is not a button, the search box or the list moves the window.
 
@@ -84,7 +88,8 @@ icon = 18
 ```
 
 - `windows` are the open ones: `selected` is the active one, `dim` a minimized one, and `mark` one
-  that wants attention. `pinned` is what is pinned to the taskbar.
+  that wants attention. `selected_weight` is that of the title of the active one, and `mark_color` the
+  color of the title of one that wants attention. They can have an `image` too. `pinned` is what is pinned to the taskbar.
 - `tray` has the icons of running programs, in cells of the size `row`, in as many rows as fit.
 - `meter` shows how busy the processor was, a bar for each second: `bars` (up to 60), `gap`, their
   `color`, and `dim` for the line that says how full the memory is.
@@ -98,6 +103,7 @@ icon = 18
   button, in the font `Segoe MDL2 Assets`), `{title}` and `{artist}`.
 - `popup` is also how the volume, the network, the calendar and folders look. Its `fill` should not be
   see-through, `color` has to be easy to read on it, and today is marked with the two swapped.
+- `[panel.tip]`, with the same keys as `popup`, is for tips that look different.
 - Commands of the user go to the right end of `windows`, in its `fill`, `hover`, `color` and `radius`.
 - Where windows would get less than 84 wide, those of an app share a button.
 
@@ -105,7 +111,8 @@ Everybody can take parts off the panel in the settings: the start button, what i
 desktops, the tray, the meter, the language, the notifications and the clock. What is on a part or around
 only that part goes with it, what is beside it moves up, and windows get the room. Where windows have a row of
 their own, the panel gets narrower instead. A picture that is behind several parts keeps them where they are,
-as it may have holes for them. If it does not, `loose = true` below `[panel]` says so.
+as it may have holes for them. If it does not, `loose = true` below `[panel]` says so. `stays = true` is for
+decoration that does not move along with the parts beside it, like the bubbles of Ooze.
 
 ### At the left and the right
 

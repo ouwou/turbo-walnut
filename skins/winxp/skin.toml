@@ -1,0 +1,754 @@
+# Windows XP with its blue look, Luna. All sizes and colors are those of the original at 96 dpi, and
+# 10.67 is 8 points.
+name = "Windows XP"
+author = "Turbo Walnut"
+size = [385, 478]
+sharp = true
+font = "Tahoma"
+gap = [0, 0]               # right on the taskbar
+
+[colors]
+ink = "#373738"
+navy = "#0a246a"
+blue = "#316ac5"           # what is chosen
+gray = "#808080"
+white = "#ffffff"
+
+# The frame, the columns, the lines between them and the shadow
+
+[[element]]
+type = "image"
+rect = [0, 0, 385, 478]
+image = "menu.png"
+
+# Who is logged in
+
+[[element]]
+type = "image"
+rect = [9, 9, 48, 48]
+image = "{user}"
+
+[[element]]
+type = "image"
+rect = [7, 7, 56, 56]
+image = "frame.png"
+
+[[element]]
+type = "text"
+rect = [69, 21, 300, 26]
+color = "#0a2a6e60"
+text = "{user}"
+font = "Franklin Gothic Medium"
+size = 18.67
+
+[[element]]
+type = "text"
+rect = [68, 20, 300, 26]
+color = "#0a2a6eb0"
+text = "{user}"
+font = "Franklin Gothic Medium"
+size = 18.67
+
+[[element]]
+type = "text"
+rect = [67, 19, 300, 26]
+color = "$white"
+text = "{user}"
+font = "Franklin Gothic Medium"
+size = 18.67
+
+[[element]]
+type = "button"
+rect = [7, 7, 360, 52]
+action = "open:user"
+
+# Programs
+
+[[element]]
+type = "list"
+rect = [3, 71, 186, 320]
+row = 40
+icon = 32
+inset = [7, 4]
+size = 10.67
+color = "$ink"
+dim = "$gray"
+selected = "$blue"
+selected_color = "$white"
+
+[[element]]
+type = "button"
+rect = [3, 403, 186, 33]
+action = "type:all programs"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [3, 403, 186, 33]
+text = "All Programs"
+weight = 700
+inset = [43, 0]
+size = 10.67
+color = "$ink"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [126, 408, 24, 24]
+image = "arrow.png"
+
+# Places
+
+[[element]]
+type = "button"
+rect = [192, 71, 184, 32]
+action = "open:documents"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 71, 184, 32]
+text = "My Documents"
+weight = 700
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 75.5, 24, 24]
+image = "documents.png"
+
+[[element]]
+type = "button"
+rect = [192, 103, 184, 32]
+action = "open:recent"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 103, 184, 32]
+text = "My Recent Documents"
+weight = 700
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [192, 103, 184, 32]
+text = "_"
+inset = [96, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [192, 103, 184, 32]
+text = "\uf038"
+font = "Marlett"
+align = "right"
+inset = [0, 5]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 107.5, 24, 24]
+image = "recent.png"
+
+[[element]]
+type = "button"
+rect = [192, 135, 184, 32]
+action = "open:pictures"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 135, 184, 32]
+text = "My Pictures"
+weight = 700
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 139.5, 24, 24]
+image = "pictures.png"
+
+[[element]]
+type = "button"
+rect = [192, 167, 184, 32]
+action = "open:music"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 167, 184, 32]
+text = "My Music"
+weight = 700
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 171.5, 24, 24]
+image = "music.png"
+
+[[element]]
+type = "button"
+rect = [192, 199, 184, 32]
+action = "open:computer"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 199, 184, 32]
+text = "My Computer"
+weight = 700
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 203.5, 24, 24]
+image = "computer.png"
+
+[[element]]
+type = "button"
+rect = [192, 239, 184, 32]
+action = "open:control"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 239, 184, 32]
+text = "Control Panel"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [192, 239, 184, 32]
+text = "_"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 243.5, 24, 24]
+image = "control.png"
+
+[[element]]
+type = "button"
+rect = [192, 271, 184, 32]
+action = "open:printers"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 271, 184, 32]
+text = "Printers and Faxes"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 275.5, 24, 24]
+image = "printers.png"
+
+[[element]]
+type = "button"
+rect = [192, 311, 184, 32]
+action = "open:help"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 311, 184, 32]
+text = "Help and Support"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [192, 311, 184, 32]
+text = "_"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 315.5, 24, 24]
+image = "help.png"
+
+[[element]]
+type = "button"
+rect = [192, 343, 184, 32]
+action = "type:"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 343, 184, 32]
+text = "Search"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [192, 343, 184, 32]
+text = "_"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 347.5, 24, 24]
+image = "search.png"
+
+[[element]]
+type = "button"
+rect = [192, 375, 184, 32]
+action = "open:run"
+hover = "$blue"
+
+[[element]]
+type = "text"
+rect = [192, 375, 184, 32]
+text = "Run..."
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "text"
+rect = [192, 375, 184, 32]
+text = "_"
+inset = [34, 0]
+size = 10.67
+color = "$navy"
+hover_color = "$white"
+
+[[element]]
+type = "image"
+rect = [199, 379.5, 24, 24]
+image = "run.png"
+
+# The field to type in, at the only place that was empty, and what ends the day
+
+[[element]]
+type = "shape"
+rect = [10, 446, 156, 22]
+fill = "$white"
+stroke = "#7f9db9"
+stroke_width = 1
+
+[[element]]
+type = "search"
+rect = [14, 448, 149, 18]
+size = 10.67
+color = "#000000"
+dim = "$gray"
+text = "Search"
+
+[[element]]
+type = "text"
+rect = [60, 448, 102, 18]
+text = "{note}"
+align = "right"
+size = 10.67
+color = "$navy"
+
+[[element]]
+type = "button"
+rect = [172, 441, 70, 32]
+action = "type:lock"
+hover = "#ffffff26"
+radius = 3
+
+[[element]]
+type = "text"
+rect = [172, 441, 70, 32]
+text = "Log Off"
+inset = [32, 0]
+size = 10.67
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [172, 441, 70, 32]
+text = "_"
+inset = [32, 0]
+size = 10.67
+color = "$white"
+
+[[element]]
+type = "image"
+rect = [176, 445, 24, 24]
+image = "logoff.png"
+
+[[element]]
+type = "button"
+rect = [247, 441, 128, 32]
+action = "type:shut down"
+hover = "#ffffff26"
+radius = 3
+
+[[element]]
+type = "text"
+rect = [247, 441, 128, 32]
+text = "Turn Off Computer"
+inset = [32, 0]
+size = 10.67
+color = "$white"
+
+[[element]]
+type = "text"
+rect = [247, 441, 128, 32]
+text = "_"
+inset = [38, 0]
+size = 10.67
+color = "$white"
+
+[[element]]
+type = "image"
+rect = [251, 445, 24, 24]
+image = "turnoff.png"
+
+[panel]
+loose = true
+size = [0, 30]             # as wide as the screen
+
+[[panel.element]]
+type = "image"
+rect = [0, 0, 0, 30]
+image = "bar.png"
+
+# Start
+
+[[panel.element]]
+type = "button"
+rect = [0, 0, 99, 30]
+action = "menu"
+image = "start.png"
+selected_image = "start-down.png"
+
+# Quick Launch
+
+[[panel.element]]
+type = "pinned"
+rect = [104, 3, 144, 24]
+row = 24
+gap = 0
+icon = 16
+dim = "#00000000"
+hover = "#ffffff33"
+radius = 3
+
+# Open windows
+
+[[panel.element]]
+type = "shape"
+rect = [251, 5, 1, 21]
+fill = "#1846b0"
+
+[[panel.element]]
+type = "shape"
+rect = [252, 5, 1, 21]
+fill = "#5c94f4"
+
+[[panel.element]]
+when = "no media"
+type = "windows"
+rect = [257, 3, -310, 25]
+row = 160
+gap = 0
+icon = 16
+inset = [11, 2]
+size = 10.67
+color = "$white"
+image = "button.png"
+selected_image = "button-down.png"
+slice = [6, 6, 6, 6]
+hover = "#ffffff24"
+radius = 2
+mark = "#e8882c"
+
+[[panel.element]]
+when = "media"
+type = "windows"
+rect = [257, 3, -446, 25]
+row = 160
+gap = 0
+icon = 16
+inset = [11, 2]
+size = 10.67
+color = "$white"
+image = "button.png"
+selected_image = "button-down.png"
+slice = [6, 6, 6, 6]
+hover = "#ffffff24"
+radius = 2
+mark = "#e8882c"
+
+# What plays: a toolbar like the others
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-440, 5, 1, 21]
+fill = "#1846b0"
+
+[[panel.element]]
+when = "media"
+type = "shape"
+rect = [-439, 5, 1, 21]
+fill = "#5c94f4"
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-434, 4, 60, 22]
+action = "media:open"
+text = "{title}"
+size = 10.67
+inset = [4, 3]
+color = "$white"
+hover = "#ffffff33"
+radius = 3
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-374, 4, 22, 22]
+action = "media:previous"
+text = "\ue892"
+font = "Segoe MDL2 Assets"
+sharp = false
+size = 10
+align = "center"
+color = "$white"
+hover = "#ffffff33"
+radius = 3
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-351, 4, 22, 22]
+action = "media:toggle"
+text = "{play}"
+font = "Segoe MDL2 Assets"
+sharp = false
+size = 10
+align = "center"
+color = "$white"
+hover = "#ffffff33"
+radius = 3
+
+[[panel.element]]
+when = "media"
+type = "button"
+rect = [-328, 4, 22, 22]
+action = "media:next"
+text = "\ue893"
+font = "Segoe MDL2 Assets"
+sharp = false
+size = 10
+align = "center"
+color = "$white"
+hover = "#ffffff33"
+radius = 3
+
+# Desktops, with the small buttons of the PowerToy for them
+
+[[panel.element]]
+type = "shape"
+rect = [-303, 5, 1, 21]
+fill = "#1846b0"
+
+[[panel.element]]
+type = "shape"
+rect = [-302, 5, 1, 21]
+fill = "#5c94f4"
+
+[[panel.element]]
+type = "button"
+rect = [-296, 6, 18, 18]
+action = "desktop:1"
+text = "1"
+size = 10.67
+align = "center"
+color = "$white"
+fill = ["#5c9cfa", "#3a7ef0"]
+stroke = "#2a5cc4"
+selected = ["#1a4aa8", "#1e55bc"]
+hover = ["#80b4fc", "#5090f4"]
+stroke_width = 1
+radius = 2
+
+[[panel.element]]
+type = "button"
+rect = [-276, 6, 18, 18]
+action = "desktop:2"
+text = "2"
+size = 10.67
+align = "center"
+color = "$white"
+fill = ["#5c9cfa", "#3a7ef0"]
+stroke = "#2a5cc4"
+selected = ["#1a4aa8", "#1e55bc"]
+hover = ["#80b4fc", "#5090f4"]
+stroke_width = 1
+radius = 2
+
+[[panel.element]]
+type = "button"
+rect = [-256, 6, 18, 18]
+action = "desktop:3"
+text = "3"
+size = 10.67
+align = "center"
+color = "$white"
+fill = ["#5c9cfa", "#3a7ef0"]
+stroke = "#2a5cc4"
+selected = ["#1a4aa8", "#1e55bc"]
+hover = ["#80b4fc", "#5090f4"]
+stroke_width = 1
+radius = 2
+
+[[panel.element]]
+type = "button"
+rect = [-236, 6, 18, 18]
+action = "desktop:4"
+text = "4"
+size = 10.67
+align = "center"
+color = "$white"
+fill = ["#5c9cfa", "#3a7ef0"]
+stroke = "#2a5cc4"
+selected = ["#1a4aa8", "#1e55bc"]
+hover = ["#80b4fc", "#5090f4"]
+stroke_width = 1
+radius = 2
+
+# Beside the clock
+
+[[panel.element]]
+type = "image"
+rect = [-215, 0, 0, 30]
+image = "tray.png"
+slice = [16, 3, 4, 2]
+
+[[panel.element]]
+type = "tray"
+rect = [-194, 6, 108, 18]
+row = 18
+icon = 16
+
+[[panel.element]]
+type = "button"
+rect = [-83, 6, 18, 18]
+action = "notifications"
+
+[[panel.element]]
+type = "image"
+rect = [-82, 7, 16, 16]
+image = "balloon.png"
+
+[[panel.element]]
+type = "button"
+rect = [-65, 2, 65, 26]
+action = "calendar"
+text = "{time12}"
+align = "right"
+inset = [0, 13]
+size = 10.67
+color = "$white"
+
+[[panel.element]]
+type = "button"
+rect = [-214, 6, 18, 18]
+action = "drawer"
+
+[[panel.element]]
+type = "image"
+rect = [-214, 6, 18, 18]
+image = "hidden.png"
+
+# Tips, and what opens over the taskbar
+[panel.tip]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#ffffe1"
+stroke = "#000000"
+stroke_width = 1
+size = 10.67
+color = "#000000"
+
+[panel.popup]
+type = "shape"
+rect = [0, 0, 0, 0]
+fill = "#ffffff"
+stroke = "#0a5be0"
+stroke_width = 2
+radius = 4
+size = 10.67
+color = "$navy"
+hover = "#d3e5fa"
+row = 24
+icon = 16
+
+# At the left and the right
+[panel.side]
+width = 100
+margin = [2, 0, 3, 4]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, 0, 0, 0]
+angle = 0
+fill = ["#1941a5", "#235bd9", "#2663e0", "#2661dd", "#245edc", "#235cdb", "#2259d7", "#2257d5", "#245dd7", "#307be5", "#4993e6", "#3168d5"]
+
+# Around the icons and the clock
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, -112, 0, 112]
+angle = 0
+fill = ["#095bc9", "#1393e5", "#0ea0f1", "#0d93ed", "#0d8dea", "#108fe9", "#1290e8", "#149eed", "#19b9f3", "#095bc9"]
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, -112, 0, 1]
+fill = "#0a2e52"
+
+[[panel.side.element]]
+type = "shape"
+rect = [0, -111, 0, 2]
+fill = "#22c7f5"

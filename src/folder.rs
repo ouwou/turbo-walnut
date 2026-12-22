@@ -97,7 +97,8 @@ impl Folder {
 
     /// Its name, which opens it in the Explorer, and the way back. Then what is in it.
     pub fn elements(&self, style: &Element, room: f32, scroll: usize) -> Vec<Element> {
-        let plain = Element { fill: None, bevel: None, stroke: None, text: String::new(), ..style.clone() };
+        let plain =
+            Element { fill: None, bevel: None, inner_bevel: None, stroke: None, text: String::new(), ..style.clone() };
         let row = style.row;
         let mut out = Vec::new();
         let name = Path::new(&self.path).file_name().map_or(self.path.clone(), |n| n.to_string_lossy().into_owned());

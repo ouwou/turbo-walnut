@@ -83,6 +83,7 @@ fn plain(style: &Element) -> Element {
         fill: None,
         hover: None,
         bevel: None,
+        inner_bevel: None,
         stroke: None,
         radius: 0.0,
         text: String::new(),

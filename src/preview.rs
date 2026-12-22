@@ -164,6 +164,7 @@ fn picture_of(
         about: String::new(),
         action: Action::App((i % ICONS.len()).to_string(), String::new()),
         private: false,
+        depth: 0,
     };
     let items: Vec<Item> = titles.iter().enumerate().map(item).collect();
     let task = |i: usize| Task {

@@ -25,6 +25,8 @@ use windows::core::*;
 use crate::apps::{self, App, Picture};
 use crate::flyout::{self, Act, Flyout, Strip};
 use crate::folder::{self, Folder};
+use crate::jumplist::{Does, JumpList, Row, entry};
+use crate::jumps::{Jump, Lists};
 use crate::media::Media;
 use crate::meter::Meter;
 use crate::paint::{Painter, Task, View, busy_part, cells, slots, under};
@@ -36,7 +38,7 @@ use crate::sound::Program;
 use crate::tray::{self, Icon};
 use crate::widget::{self, Widget};
 use crate::window::{self, WM_MOUSELEAVE, clock, track_leaving, transfer, with};
-use crate::{desktops, drop, glass, issai, jumps, takeover};
+use crate::{desktops, drop, glass, issai, takeover};
 
 const CLASS: PCWSTR = w!("TurboWalnut-panel");
 /// One line at the edge of the screen that brings a hidden panel back.
@@ -140,6 +142,8 @@ enum Inside {
     Close(isize),
     /// Of a flyout, and only while the button is let go.
     Act(Act),
+    /// Of a jump list.
+    Offer(Does),
     Folder(folder::Inside),
 }
 
@@ -150,6 +154,7 @@ enum What {
     Drawer,
     Flyout(Flyout),
     Folder(Folder),
+    Jumps(JumpList),
 }
 
 struct Popup {
@@ -158,6 +163,8 @@ struct Popup {
     what: Option<What>,
     panel: usize,
     rect: RECT,
+    /// How it looks, before anything was left out for the frame.
+    style: Option<Element>,
     elements: Vec<Element>,
     mouse: Option<(f32, f32)>,
     pressed: bool,
@@ -231,6 +238,8 @@ pub struct Panels {
     moved: bool,
     /// Counts the icons that were read.
     pictures: usize,
+    /// Of the jump list that is open.
+    offer: Option<Offer>,
     /// Those of them that panels show, for new painters.
     kept: HashMap<String, Option<Picture>>,
     pub meter: Meter,
@@ -772,6 +781,11 @@ impl Panels {
             let icons = f.items.iter().skip(p.scroll).take(20).filter_map(Item::icon);
             out.extend(icons.filter(|i| !p.painter.has_icon(i)));
         }
+        if let Some(p) = &self.popup
+            && let Some(What::Jumps(list)) = &p.what
+        {
+            out.extend(list.icons().filter(|i| !p.painter.has_icon(i)));
+        }
         out
     }
 
@@ -899,7 +913,9 @@ impl Panels {
 
     /// The drawer or a flyout, which stay until something else is clicked.
     fn stays_open(&self) -> bool {
-        self.popup.as_ref().is_some_and(|p| matches!(p.what, Some(What::Drawer | What::Flyout(_) | What::Folder(_))))
+        self.popup
+            .as_ref()
+            .is_some_and(|p| matches!(p.what, Some(What::Drawer | What::Flyout(_) | What::Folder(_) | What::Jumps(_))))
     }
 
     /// Which flyout something opens.
@@ -1215,11 +1231,12 @@ impl Panels {
         }
     }
 
-    fn open_popup(&mut self, skin: &Skin, panel: usize, what: What, over: &Hit) {
+    fn open_popup(&mut self, skin: &Skin, panel: usize, mut what: What, over: &Hit) {
         let of = |p: &crate::skin::Panel| {
             let own = match what {
                 What::Tip(_) => &p.tip,
                 What::Previews(..) => &p.previews,
+                What::Jumps(_) => &p.jumps,
                 _ => &None,
             };
             own.clone().unwrap_or(p.popup.clone())
@@ -1250,7 +1267,7 @@ impl Panels {
         inner = Element { fill: None, bevel: None, inner_bevel: None, stroke: None, ..inner };
         let mut previews = vec![];
         let mut more = vec![];
-        let size = match &what {
+        let size = match &mut what {
             What::Tip(text) => {
                 // Programs put several lines in there.
                 let lines = text.lines().count().max(1) as f32;
@@ -1320,8 +1337,16 @@ impl Panels {
                 more = f.elements(&style, popup.room, popup.scroll);
                 f.size(&style, popup.room)
             }
+            What::Jumps(list) => {
+                // Not up to the edge of the screen.
+                list.fit(&style, popup.room - 12.0);
+                more = list.elements(&style, |e, text| popup.painter.measure(skin, e, text));
+                frame.selected = None;
+                list.size(&style)
+            }
         };
         frame.rect = [0.0, 0.0, size[0], size[1]];
+        popup.style = Some(style.clone());
         popup.elements = vec![frame];
         popup.elements.extend(if more.is_empty() { vec![inner] } else { more });
         let [w, h] = size.map(|s| (s * scale).round() as i32);
@@ -1332,7 +1357,6 @@ impl Panels {
         popup.what = Some(what);
         self.paint_popup(skin);
         let Some(popup) = &mut self.popup else { return };
-        glass::see_through(popup.hwnd, style.blur);
         glass::blur(popup.hwnd, &popup.painter, RECT { left: 0, top: 0, right: w, bottom: h }, style.blur);
         unsafe {
             let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
@@ -1390,6 +1414,18 @@ impl Panels {
             self.open_popup(skin, panel, What::Drawer, &Hit::Action("drawer".into()));
         }
         self.paint(skin);
+    }
+
+    /// The jump list of an app over its button.
+    pub fn show_jumps(&mut self, skin: &Skin, lists: Lists, late: bool, offer: Offer) {
+        // Somebody closed it meanwhile.
+        if late && !self.popup.as_ref().is_some_and(|p| matches!(p.what, Some(What::Jumps(_)))) {
+            return;
+        }
+        let (list, jumps) = JumpList::new(lists, offer.item.as_deref(), offer.lower.clone());
+        (self.wants, self.quiet) = (None, true);
+        self.open_popup(skin, offer.panel, What::Jumps(list), &offer.hit);
+        self.offer = Some(Offer { jumps, ..offer });
     }
 
     // ---- the mouse
@@ -1600,6 +1636,7 @@ impl Panels {
             }
             Some(What::Flyout(f)) => f.act_at(x, y).map(Inside::Act),
             Some(What::Folder(f)) => f.at(p.elements.first()?, p.room, p.scroll, x, y).map(Inside::Folder),
+            Some(What::Jumps(list)) => list.at(p.style.as_ref()?, x, y).map(Inside::Offer),
             Some(What::Previews(_, strip)) => {
                 if let Some(act) = strip.act_at(p.strip, x, y) {
                     return Some(Inside::Act(act));
@@ -2034,12 +2071,16 @@ impl Panel {
 
 impl Popup {
     fn new() -> Result<Self> {
+        let hwnd = make(POPUP, WINDOW_EX_STYLE(0))?;
+        // Or else there would be black beside round corners.
+        glass::see_through(hwnd);
         Ok(Self {
-            hwnd: make(POPUP, WINDOW_EX_STYLE(0))?,
+            hwnd,
             painter: Painter::new()?,
             what: None,
             panel: 0,
             rect: RECT::default(),
+            style: None,
             elements: vec![],
             mouse: None,
             pressed: false,
@@ -2358,50 +2399,6 @@ fn choose_from(owner: HWND, entries: &[(usize, HSTRING)]) -> Option<usize> {
     }
 }
 
-/// The jump list of an app above the other entries. What is chosen of it is opened here.
-fn choose_with_jumps(owner: HWND, app: Option<window::AppOf>, entries: &[(usize, PCWSTR)]) -> Option<usize> {
-    const RECENT: usize = 100;
-    const TASKS: usize = 200;
-    let lists = app.as_ref().map(|a| {
-        let all = a.ids.iter().map(|id| jumps::of(id));
-        all.into_iter().find(|j| !j.recent.is_empty() || !j.tasks.is_empty()).unwrap_or_default()
-    });
-    let lists = lists.unwrap_or_default();
-    let mut out = Vec::new();
-    for (from, name, list) in [(RECENT, "Recent", &lists.recent), (TASKS, "Tasks", &lists.tasks)] {
-        if !list.is_empty() {
-            out.push((0, HSTRING::from(name)));
-            out.extend(
-                list.iter().take(TASKS - RECENT).enumerate().map(|(i, j)| (from + i, HSTRING::from(short(&j.title)))),
-            );
-            out.push((0, HSTRING::new()));
-        }
-    }
-    out.extend(entries.iter().map(|(id, t)| (*id, unsafe { t.to_hstring() })));
-    let chosen = choose_from(owner, &out)?;
-    let list = match chosen {
-        RECENT..TASKS => lists.recent.get(chosen - RECENT),
-        TASKS..300 => lists.tasks.get(chosen - TASKS),
-        _ => return Some(chosen),
-    };
-    if let Some(Err(e)) = list.map(|j| jumps::open(j, &app.map(|a| a.program).unwrap_or_default())) {
-        window::complain(&e.message());
-    }
-    None
-}
-
-/// Fits into a menu, where a & would underline the next letter.
-fn short(title: &str) -> String {
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    const MOST: usize = 50;
-    let cut = if title.chars().count() > MOST {
-        title.chars().take(MOST - 1).chain(['\u{2026}']).collect()
-    } else {
-        title.to_string()
-    };
-    cut.replace('&', "&&")
-}
-
 /// The icon of a window, of the app it belongs to, or of its program.
 pub fn window_icon(key: &str) -> Option<Picture> {
     let hwnd = HWND(key.split(':').nth(1)?.parse::<isize>().ok()? as _);
@@ -2436,80 +2433,11 @@ pub fn window_icon(key: &str) -> Option<Picture> {
 }
 
 fn right_click(hwnd: HWND, n: usize, hit: Hit) {
-    let group = match &hit {
-        Hit::Window(window, _) => with(|w| w.panels.windows_at(n, *window)).unwrap_or_default(),
-        _ => vec![],
-    };
+    // As in Windows, there is the menu of the window with Shift.
+    let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
     match hit {
-        // Of several windows of an app.
-        Hit::Window(window, _) if group.len() > 1 => {
-            let pin = window::pin_of_window(window);
-            let mut entries = vec![(1, w!("Close all windows"))];
-            if pin.is_some() {
-                entries.insert(0, (2, w!("Pin to taskbar")));
-            }
-            match choose_with_jumps(hwnd, window::app_of_window(window), &entries) {
-                Some(1) => close_all(group),
-                Some(2) => window::pin(&pin.unwrap_or_default(), true),
-                _ => {}
-            }
-        }
-        Hit::Window(window, _) => {
-            const DESKTOP: usize = 10;
-            const PIN: usize = 20;
-            const ABOUT: usize = 21;
-            let pin = window::pin_of_window(window);
-            let mut entries = vec![
-                (SC_RESTORE as usize, w!("Restore")),
-                (SC_MINIMIZE as usize, w!("Minimize")),
-                (SC_MAXIMIZE as usize, w!("Maximize")),
-                (DESKTOP + 1, w!("Move to desktop 1")),
-                (DESKTOP + 2, w!("Move to desktop 2")),
-                (DESKTOP + 3, w!("Move to desktop 3")),
-                (DESKTOP + 4, w!("Move to desktop 4")),
-                (SC_CLOSE as usize, w!("Close")),
-            ];
-            let last = entries.len() - 1;
-            if issai::takes_text() {
-                entries.insert(last, (ABOUT, w!("Show process details")));
-            }
-            if pin.is_some() {
-                entries.insert(last, (PIN, w!("Pin to taskbar")));
-            }
-            let to = HWND(window as _);
-            match choose_with_jumps(hwnd, window::app_of_window(window), &entries) {
-                Some(PIN) => window::pin(&pin.unwrap_or_default(), true),
-                Some(ABOUT) => {
-                    let mut process = 0;
-                    unsafe { GetWindowThreadProcessId(to, Some(&mut process)) };
-                    let _ = issai::open(issai::Part::Tasks, &format!("pid:{process}"));
-                }
-                Some(d) if d > DESKTOP && d <= DESKTOP + 4 => {
-                    let _ = desktops::send(window, d - DESKTOP);
-                }
-                Some(c) => unsafe {
-                    if c != SC_CLOSE as usize && c != SC_MINIMIZE as usize {
-                        let _ = SetForegroundWindow(to);
-                    }
-                    let _ = PostMessageW(Some(to), WM_SYSCOMMAND, WPARAM(c), LPARAM(0));
-                },
-                None => {}
-            }
-        }
-        Hit::Pinned(i) => {
-            let Some(Some(file)) = with(|w| w.panels.pinned(i)) else { return };
-            let windows: Vec<isize> = with(|w| w.panels.windows_of(i).map(|t| t.window).collect()).unwrap_or_default();
-            let mut entries = vec![(1, w!("New window")), (2, w!("Unpin from taskbar"))];
-            if !windows.is_empty() {
-                entries.push((3, if windows.len() == 1 { w!("Close") } else { w!("Close all windows") }));
-            }
-            match choose_with_jumps(hwnd, window::app_of_pin(i), &entries) {
-                Some(1) => window::open(&file),
-                Some(2) => window::pin(&file, false),
-                Some(3) => close_all(windows),
-                _ => {}
-            }
-        }
+        Hit::Window(window, _) if shift => window_menu(hwnd, window),
+        Hit::Window(..) | Hit::Pinned(_) => open_jumps(n, &hit),
         Hit::Tray(key) => tell(&key, WM_RBUTTONUP),
         _ => {
             let Some((locked, now)) = with(|w| (w.locked(), w.panels.edge)) else { return };
@@ -2552,6 +2480,122 @@ fn right_click(hwnd: HWND, n: usize, hit: Hit) {
                 _ => {}
             }
         }
+    }
+}
+
+/// The menu of a window, and what else can be done with it.
+fn window_menu(owner: HWND, window: isize) {
+    const DESKTOP: usize = 10;
+    let entries = [
+        (SC_RESTORE as usize, w!("Restore")),
+        (SC_MINIMIZE as usize, w!("Minimize")),
+        (SC_MAXIMIZE as usize, w!("Maximize")),
+        (0, w!("")),
+        (DESKTOP + 1, w!("Move to desktop 1")),
+        (DESKTOP + 2, w!("Move to desktop 2")),
+        (DESKTOP + 3, w!("Move to desktop 3")),
+        (DESKTOP + 4, w!("Move to desktop 4")),
+        (0, w!("")),
+        (SC_CLOSE as usize, w!("Close")),
+    ];
+    let to = HWND(window as _);
+    match choose(owner, &entries) {
+        Some(d) if d > DESKTOP && d <= DESKTOP + 4 => {
+            let _ = desktops::send(window, d - DESKTOP);
+        }
+        Some(c) => unsafe {
+            if c != SC_CLOSE as usize && c != SC_MINIMIZE as usize {
+                let _ = SetForegroundWindow(to);
+            }
+            let _ = PostMessageW(Some(to), WM_SYSCOMMAND, WPARAM(c), LPARAM(0));
+        },
+        None => {}
+    }
+}
+
+/// What the entries of a jump list are for.
+#[derive(Clone)]
+pub struct Offer {
+    panel: usize,
+    hit: Hit,
+    lower: Vec<Row>,
+    jumps: Vec<Jump>,
+    program: String,
+    /// What starts the app, and what is pinned or can be.
+    item: Option<String>,
+    pin: Option<String>,
+    windows: Vec<isize>,
+}
+
+/// The jump list of an app over its button.
+fn open_jumps(n: usize, hit: &Hit) {
+    let (app, windows, pin, pinned) = match hit {
+        Hit::Window(w, _) => {
+            let windows = with(|p| p.panels.windows_at(n, *w)).unwrap_or_default();
+            (window::app_of_window(*w), windows, window::pin_of_window(*w), false)
+        }
+        Hit::Pinned(i) => {
+            let windows = with(|w| w.panels.windows_of(*i).map(|t| t.window).collect()).unwrap_or_default();
+            (window::app_of_pin(*i), windows, with(|w| w.panels.pinned(*i)).flatten(), true)
+        }
+        _ => return,
+    };
+    let item = if pinned { pin.clone() } else { app.as_ref().and_then(|a| a.item.clone()) };
+    let mut lower = vec![];
+    if let Some(item) = &item {
+        let name = || Path::new(item).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let text = app.as_ref().and_then(|a| a.title.clone()).unwrap_or_else(name);
+        lower.push(Row::Entry { text, icon: Some(item.clone()), symbol: "\u{E8A7}", does: Does::New });
+    }
+    match (&pin, pinned) {
+        (Some(_), true) => lower.push(entry("Unpin from taskbar", "\u{E77A}", Does::Unpin)),
+        (Some(_), false) => lower.push(entry("Pin to taskbar", "\u{E718}", Does::Pin)),
+        _ => {}
+    }
+    if windows.len() == 1 {
+        if issai::takes_text() {
+            lower.push(entry("Show process details", "\u{E9D9}", Does::About));
+        }
+        lower.push(entry("More options", "\u{E712}", Does::More));
+    }
+    if !windows.is_empty() {
+        let text = if windows.len() == 1 { "Close window" } else { "Close all windows" };
+        lower.push(entry(text, "\u{E711}", Does::Close));
+    }
+    let (ids, program) = app.map(|a| (a.ids, a.program)).unwrap_or_default();
+    window::read_jumps(ids, Offer { panel: n, hit: hit.clone(), lower, jumps: vec![], program, item, pin, windows });
+}
+
+fn take_offer(does: Does) {
+    window::read_no_more();
+    let taken = with(|w| {
+        let n = w.panels.popup.as_ref()?.panel;
+        let owner = w.panels.list.get(n)?.hwnd;
+        w.panels.close_popup();
+        Some((owner, w.panels.offer.take()?))
+    });
+    let Some((owner, offer)) = taken.flatten() else { return };
+    match does {
+        Does::Jump(i) => {
+            if let Some(jump) = offer.jumps.get(i) {
+                window::open_jump(jump, &offer.program);
+            }
+        }
+        Does::New => window::open(&offer.item.unwrap_or_default()),
+        Does::Pin | Does::Unpin => window::pin(&offer.pin.unwrap_or_default(), does == Does::Pin),
+        Does::About => {
+            let mut process = 0;
+            if let Some(window) = offer.windows.first() {
+                unsafe { GetWindowThreadProcessId(HWND(*window as _), Some(&mut process)) };
+            }
+            let _ = issai::open(issai::Part::Tasks, &format!("pid:{process}"));
+        }
+        Does::More => {
+            if let Some(window) = offer.windows.first() {
+                window_menu(owner, *window);
+            }
+        }
+        Does::Close => close_all(offer.windows),
     }
 }
 
@@ -2928,6 +2972,7 @@ extern "system" fn popup_procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             match (hit, msg) {
                 (Some(Inside::Act(act)), WM_LBUTTONUP) => window::act(act),
                 (Some(Inside::Act(_)), _) => {}
+                (Some(Inside::Offer(does)), WM_LBUTTONUP) => take_offer(does),
                 (Some(Inside::Folder(folder::Inside::Go(path))), WM_LBUTTONUP) => window::go_to_folder(&path),
                 (Some(Inside::Folder(folder::Inside::Open(path))), WM_LBUTTONUP) => {
                     with(|w| w.panels.close_popup());

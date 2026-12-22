@@ -91,6 +91,8 @@ pub struct View<'a> {
     pub media: Option<&'a Media>,
     /// Which of the places of the skin the mouse is on.
     pub place: Option<&'a str>,
+    /// All programs are listed.
+    pub all: bool,
 }
 
 impl Default for View<'_> {
@@ -122,6 +124,7 @@ impl Default for View<'_> {
             memory: 0.0,
             media: None,
             place: None,
+            all: false,
         }
     }
 }
@@ -533,6 +536,12 @@ impl Painter {
             if !e.flat || hovered || down {
                 self.bevel(skin, e, e.rect, down)?;
             }
+            if let Some(of) = e.image.as_ref().and_then(|i| i.strip_prefix("icon:")) {
+                if let Some(Some(bitmap)) = self.icons.get(of) {
+                    self.image(skin, bitmap, e.rect, None, e.opacity);
+                }
+                return Ok(());
+            }
             if e.image.as_deref() == Some(PLACE) {
                 return self.places(skin, n, e, view);
             }
@@ -543,6 +552,7 @@ impl Painter {
             let hover = e.hover_image.as_ref().filter(|_| lit > 0.0 && chosen.is_none());
             // In place of the other, or over it.
             let under = if hover.is_some() && skin.fade == [0.0; 2] { None } else { e.image.as_ref() };
+            let under = e.mark_image.as_ref().filter(|_| view.all && e.kind == Kind::Image).or(under);
             if let Some(bitmap) = self.picture(chosen.or(under)) {
                 self.image(skin, bitmap, e.rect, e.slice, opacity);
             }
@@ -566,6 +576,7 @@ impl Painter {
                         .replace("{skin}", &skin.name)
                         .replace("{user}", &crate::apps::user())
                         .replace("{note}", view.note)
+                        .replace("{all programs}", if view.all { "Back" } else { "All Programs" })
                         .replace("{count}", &view.items.len().to_string())
                         .replace("{play}", view.media.map_or("", Media::symbol))
                         .replace("{artist}", view.media.map_or("", |m| &m.artist))
@@ -970,8 +981,10 @@ impl Painter {
         let Some([l, t, r, b]) = slice else { return draw(area(rect), None) };
         let [x, y, w, h] = rect;
         // On whole pixels no seams show between the parts.
-        let snap = |v: f32| if skin.sharp { (v * self.scale).round() / self.scale } else { v };
-        let (to_x, to_y) = ([x, x + l, x + w - r, x + w].map(snap), [y, y + t, y + h - b, y + h].map(snap));
+        let snap = |v: f32| (v * self.scale).round() / self.scale;
+        let end = |v: f32| if skin.sharp { snap(v) } else { v };
+        let to_x = [end(x), snap(x + l), snap(x + w - r), end(x + w)];
+        let to_y = [end(y), snap(y + t), snap(y + h - b), end(y + h)];
         let (from_x, from_y) = ([0.0, l, size.width - r, size.width], [0.0, t, size.height - b, size.height]);
         let part = |xs: &[f32; 4], ys: &[f32; 4], i: usize, j: usize| D2D_RECT_F {
             left: xs[i],
@@ -1060,7 +1073,7 @@ impl Painter {
                 }
                 let hot = hot.as_ref().filter(|_| hovered && !selected);
                 let color = if selected { &chosen } else { hot.unwrap_or(&normal) };
-                let mut left = x + before;
+                let mut left = x + before + item.depth.min(6) as f32 * 16.0;
                 if e.icon > 0.0 {
                     let at = [left, top + (e.row - e.icon) / 2.0, e.icon, e.icon];
                     match item.icon().map(|i| self.icons.get(&i)) {

@@ -1,7 +1,7 @@
 //! What comes up for what is typed. The order only depends on the text: what arrives later is
 //! added at the end, and never moves or removes what is there already.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
@@ -67,6 +67,8 @@ pub enum Action {
     Page(&'static str),
     /// Ends all processes of a program.
     End(String),
+    /// Opens or closes a folder of apps, by its place among them.
+    Group(String),
     /// More files for a text, in issai.
     More(String),
 }
@@ -86,6 +88,8 @@ pub struct Item {
     pub action: Action,
     /// A file of which nothing may be written down, as its drive is encrypted or nobody knows.
     pub private: bool,
+    /// In how many folders it is, where those are shown.
+    pub depth: usize,
 }
 
 impl Item {
@@ -94,6 +98,7 @@ impl Item {
         match &self.action {
             Action::App(id, _) => Some(format!(r"shell:AppsFolder\{id}")),
             Action::File(path) => Some(path.clone()),
+            Action::Group(_) => Some("in:imageres.dll,-3".into()),
             _ => None,
         }
     }
@@ -108,6 +113,7 @@ impl Item {
             Action::Page(_) => "\u{E713}",
             Action::End(_) => "\u{E711}",
             Action::More(_) => "\u{E721}",
+            Action::Group(_) => "\u{E8B7}",
             _ => "\u{E8A5}",
         }
     }
@@ -278,6 +284,42 @@ fn hash(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
+/// All apps, in the folders of the start menu. `open` has those whose content is seen.
+pub fn programs(apps: &[App], open: &HashSet<String>) -> Vec<Item> {
+    let mut out = vec![];
+    add_programs(apps, open, "", 0, &mut out);
+    out
+}
+
+fn add_programs(apps: &[App], open: &HashSet<String>, folder: &str, depth: usize, out: &mut Vec<Item>) {
+    let by_name = |a: &str, b: &str| a.to_lowercase().cmp(&b.to_lowercase());
+    let mut here: Vec<&App> = apps.iter().filter(|a| a.folder == folder).collect();
+    here.sort_by(|a, b| by_name(&a.title, &b.title).then_with(|| a.id.cmp(&b.id)));
+    out.extend(here.into_iter().map(|a| Item {
+        title: a.title.clone(),
+        marks: vec![],
+        about: a.about.clone(),
+        action: Action::App(a.id.clone(), a.target.clone()),
+        private: false,
+        depth,
+    }));
+    // The folders in this one come after its apps, as in Windows 7.
+    let start = if folder.is_empty() { String::new() } else { format!(r"{folder}\") };
+    let inner = apps.iter().filter_map(|a| a.folder.strip_prefix(&*start)?.split('\\').next());
+    let mut folders: Vec<&str> = inner.filter(|f| !f.is_empty()).collect();
+    folders.sort_by(|a, b| by_name(a, b));
+    folders.dedup();
+    for name in folders {
+        let path = format!("{start}{name}");
+        let shown = open.contains(&path);
+        let (title, action) = (name.to_string(), Action::Group(path.clone()));
+        out.push(Item { title, marks: vec![], about: String::new(), action, private: false, depth });
+        if shown {
+            add_programs(apps, open, &path, depth + 1, out);
+        }
+    }
+}
+
 /// Everything but files.
 pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
     let typed = Typed::new(text);
@@ -292,6 +334,7 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
             about: a.about.clone(),
             action: Action::App(a.id.clone(), a.target.clone()),
             private: false,
+            depth: 0,
         };
         let key = a.id.to_lowercase();
         // Windows counts too, where it is allowed to.
@@ -306,14 +349,21 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
             out.push((f.score + more(&key) + habit(times) - if a.minor { 30.0 } else { 0.0 }, item));
         }
     }
-    // What a button for all programs types.
-    let everything = text.trim().eq_ignore_ascii_case("all programs");
-    if everything || typed.len() == 0 && out.is_empty() {
-        out.clear();
+    if typed.len() == 0 && out.is_empty() {
         let all = apps.iter().filter(|a| !a.minor);
         out.extend(all.map(|a| {
             let action = Action::App(a.id.clone(), a.target.clone());
-            (0.0, Item { title: a.title.clone(), marks: vec![], about: a.about.clone(), action, private: false })
+            (
+                0.0,
+                Item {
+                    title: a.title.clone(),
+                    marks: vec![],
+                    about: a.about.clone(),
+                    action,
+                    private: false,
+                    depth: 0,
+                },
+            )
         }));
     }
     // And what one for all ways to leave types.
@@ -322,14 +372,18 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
             .zip(COMMANDS.iter().filter(|c| LEAVE.contains(&c.2)))
             .map(|(n, &(title, about, command))| {
                 let action = Action::Command(command);
-                (-(n as f32), Item { title: title.into(), marks: vec![], about: about.into(), action, private: false })
+                (
+                    -(n as f32),
+                    Item { title: title.into(), marks: vec![], about: about.into(), action, private: false, depth: 0 },
+                )
             })
             .collect();
-    } else if typed.len() >= 2 && !everything {
+    } else if typed.len() >= 2 {
         for (title, about, command) in COMMANDS {
             if let Some(f) = fit(&typed, &Name::new(title), &[]) {
                 let action = Action::Command(command);
-                let item = Item { title: title.into(), marks: f.marks, about: about.into(), action, private: false };
+                let item =
+                    Item { title: title.into(), marks: f.marks, about: about.into(), action, private: false, depth: 0 };
                 out.push((f.score - 8.0 + more(&item.key().unwrap_or_default()), item));
             }
         }
@@ -337,8 +391,14 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
             // Not what only has the letters somewhere in it, as there are many.
             if let Some(f) = fit(&typed, &p.name, &p.others).filter(|f| f.score > 55.0) {
                 let action = Action::Page(p.id);
-                let item =
-                    Item { title: p.title.into(), marks: f.marks, about: "Settings".into(), action, private: false };
+                let item = Item {
+                    title: p.title.into(),
+                    marks: f.marks,
+                    about: "Settings".into(),
+                    action,
+                    private: false,
+                    depth: 0,
+                };
                 out.push((f.score - 10.0 + more(&item.key().unwrap_or_default()), item));
             }
         }
@@ -351,7 +411,7 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
                     continue;
                 }
                 let action = Action::Skin(id);
-                let item = Item { title: name, marks: vec![], about: "Skin".into(), action, private: false };
+                let item = Item { title: name, marks: vec![], about: "Skin".into(), action, private: false, depth: 0 };
                 out.push((99.0, item));
             }
         }
@@ -359,7 +419,7 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
     // Equal ones by name and then by id, so that they are always in the same order.
     let id = |i: &Item| i.key().unwrap_or_default();
     out.sort_by(|(a, x), (b, y)| b.total_cmp(a).then_with(|| x.title.cmp(&y.title)).then_with(|| id(x).cmp(&id(y))));
-    out.truncate(if everything { usize::MAX } else { MOST_APPS });
+    out.truncate(MOST_APPS);
     let mut out: Vec<Item> = out.into_iter().map(|o| o.1).collect();
     if let Some(a) = math::answer(text) {
         out.insert(
@@ -370,6 +430,7 @@ pub fn find(text: &str, apps: &[App], memory: &Memory, now: u64) -> Vec<Item> {
                 about: "Press Enter to copy".into(),
                 action: Action::Copy(a.plain),
                 private: false,
+                depth: 0,
             },
         );
     }
@@ -387,6 +448,7 @@ fn to_end(text: &str) -> Vec<Item> {
         about: if count == 1 { "1 process".into() } else { format!("{count} processes") },
         action: Action::End(program),
         private: true,
+        depth: 0,
     };
     fits.map(item).collect()
 }
@@ -397,7 +459,14 @@ pub fn files(text: &str, issai: &mut Issai) -> Vec<Item> {
     if crate::issai::takes_text() {
         let text = text.trim().to_string();
         let title = format!("Search for \u{201c}{text}\u{201d} in issai");
-        out.push(Item { title, marks: vec![], about: "All files".into(), action: Action::More(text), private: false });
+        out.push(Item {
+            title,
+            marks: vec![],
+            about: "All files".into(),
+            action: Action::More(text),
+            private: false,
+            depth: 0,
+        });
     }
     out
 }
@@ -412,7 +481,7 @@ fn best_files(text: &str, files: Vec<Found>) -> Vec<Item> {
             let f = fit(&typed, &Name::new(&title), &[])?;
             let about = p.parent()?.to_string_lossy().into_owned();
             let score = f.score - noise(&path);
-            Some((score, Item { title, marks: f.marks, about, action: Action::File(path), private }))
+            Some((score, Item { title, marks: f.marks, about, action: Action::File(path), private, depth: 0 }))
         })
         .filter(|f| f.0 > 20.0)
         .collect();
@@ -454,6 +523,7 @@ mod tests {
             about: String::new(),
             name: Name::new(title),
             others: vec![],
+            folder: String::new(),
             minor: false,
             used: 0.0,
         }
@@ -542,6 +612,7 @@ mod tests {
             about: String::new(),
             action: Action::File(p.into()),
             private: false,
+            depth: 0,
         };
         let mut files = vec![file("a"), file("b"), file("c")];
         let mut memory = Memory::default();
@@ -612,5 +683,20 @@ mod tests {
         let paths = [r"C:\Users\a\AppData\Local\x\report.txt", r"D:\work\report.docx"];
         let found = best_files("report", paths.map(|p| Found { path: p.into(), private: true }).into());
         assert_eq!(found[0].about, r"D:\work");
+    }
+
+    #[test]
+    fn lists_programs_in_folders() {
+        let of = |title: &str, folder: &str| App { folder: folder.into(), ..app(title, title) };
+        let apps = [of("b", ""), of("A", ""), of("Cell", r"Tools\Inner"), of("Pen", "Tools"), of("Go", "Games")];
+        let seen = |open: &[&str]| -> Vec<String> {
+            let open = open.iter().map(|o| o.to_string()).collect();
+            programs(&apps, &open).iter().map(|i| format!("{}{}", "-".repeat(i.depth), i.title)).collect()
+        };
+        assert_eq!(seen(&[]), ["A", "b", "Games", "Tools"]);
+        assert_eq!(seen(&["Tools"]), ["A", "b", "Games", "Tools", "-Pen", "-Inner"]);
+        // Nothing of what is in a closed one, even if that is open itself.
+        assert_eq!(seen(&[r"Tools\Inner"]), seen(&[]));
+        assert_eq!(seen(&["Tools", r"Tools\Inner"]).last().unwrap(), "--Cell");
     }
 }

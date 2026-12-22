@@ -67,6 +67,7 @@ pub fn read(path: &str, root: &str) -> Option<Folder> {
             about: if is_file { String::new() } else { "\u{203a}".into() },
             action: Action::File(path),
             private: true,
+            depth: 0,
         }
     });
     Some(Folder { path: path.into(), root: root.into(), items: items.collect(), folders })

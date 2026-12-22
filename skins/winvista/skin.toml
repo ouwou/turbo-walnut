@@ -40,6 +40,8 @@ image = "user.png"
 type = "list"
 rect = [10, 37, 248, 460]
 row = 38
+all_row = 19
+all_icon = 16
 icon = 32
 inset = [3, 4]
 size = 12
@@ -60,11 +62,12 @@ action = "type:all programs"
 type = "image"
 rect = [18, 508, 8, 12]
 image = "triangle.png"
+mark_image = "triangle-back.png"
 
 [[element]]
 type = "text"
 rect = [49, 504, 190, 22]
-text = "All Programs"
+text = "{all programs}"
 size = 12
 weight = 700
 color = "$ink"

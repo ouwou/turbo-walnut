@@ -48,6 +48,8 @@ image = "{place}"
 type = "list"
 rect = [10, 36, 248, 353]
 row = 38
+all_row = 19
+all_icon = 16
 icon = 32
 inset = [3, 6]
 size = 12
@@ -67,11 +69,12 @@ action = "type:all programs"
 type = "image"
 rect = [18, 425, 8, 12]
 image = "triangle.png"
+mark_image = "triangle-back.png"
 
 [[element]]
 type = "text"
 rect = [49, 420, 190, 22]
-text = "All Programs"
+text = "{all programs}"
 size = 12
 color = "$ink"
 
@@ -562,6 +565,21 @@ size = 12
 color = "$white"
 row = 28
 icon = 16
+
+[panel.jumps]
+type = "shape"
+rect = [0, 0, 0, 0]
+image = "jumps@2x.png"
+hover_image = "jumps-hover@2x.png"
+slice = [16, 16, 16, 16]
+selected = ["#f1f5fb", "#e6eef8"]
+blur = true
+radius = 7
+inset = [7, 0]
+size = 12
+color = "#000000"
+selected_color = "#1d3287"
+row = 22
 
 [panel.tip]
 type = "shape"

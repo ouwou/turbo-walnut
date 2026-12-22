@@ -156,6 +156,12 @@ pub struct Element {
     pub row: f32,
     #[serde(default = "icon")]
     pub icon: f32,
+    /// Both while all programs are listed.
+    pub all_row: Option<f32>,
+    pub all_icon: Option<f32>,
+    /// Both at other times.
+    #[serde(skip)]
+    pub own_rows: Option<[f32; 2]>,
     /// What is pinned, or the tray, is as wide as its icons. See `side::pack`.
     #[serde(default)]
     pub snug: bool,
@@ -301,6 +307,9 @@ pub struct Panel {
     /// The same for previews of windows. Its `hover_image` goes behind the one under the mouse, its
     /// `mark_image` is what closes that, and its `selected_image` the same with the mouse on it.
     pub previews: Option<Element>,
+    /// The same for jump lists. `selected` is behind the lower part, `selected_color` is that of headings, and
+    /// `hover_image` goes behind the row under the mouse.
+    pub jumps: Option<Element>,
     /// How it looks at the left and the right.
     pub side: Option<Side>,
     /// Nothing in the pictures behind it belongs to one of its parts, so that those can move.
@@ -316,6 +325,7 @@ impl Panel {
             .chain([&self.popup])
             .chain(&self.tip)
             .chain(&self.previews)
+            .chain(&self.jumps)
             .chain(self.side.iter().flat_map(|s| &s.elements))
     }
 
@@ -459,6 +469,14 @@ impl Skin {
 
     pub fn list(&self) -> &Element {
         self.elements.iter().find(|e| e.kind == Kind::List).expect("checked when it was read")
+    }
+
+    /// Rows for the list of all programs, or as they were.
+    pub fn list_all(&mut self, on: bool) {
+        for e in self.elements.iter_mut().filter(|e| e.kind == Kind::List) {
+            let [row, icon] = *e.own_rows.get_or_insert([e.row, e.icon]);
+            (e.row, e.icon) = if on { (e.all_row.unwrap_or(row), e.all_icon.unwrap_or(icon)) } else { (row, icon) };
+        }
     }
 
     /// The places the menu has buttons for, if it shows their icons.

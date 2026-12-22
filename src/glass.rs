@@ -26,9 +26,8 @@ const BLUR_BEHIND: u32 = 3;
 const IN_SHAPE: u32 = 16;
 
 /// A window that is not layered shows what is behind it as well, wherever its picture is see-through.
-pub fn see_through(hwnd: HWND, on: bool) {
-    let all = if on { -1 } else { 0 };
-    let margins = MARGINS { cxLeftWidth: all, cxRightWidth: all, cyTopHeight: all, cyBottomHeight: all };
+pub fn see_through(hwnd: HWND) {
+    let margins = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
     let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
 }
 

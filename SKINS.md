@@ -52,6 +52,8 @@ Whatever no element covers is not part of the window, so it can have any shape.
 Types are `shape`, `image`, `text`, `button`, `search`, `list`, `clock` and `visualizer`, and in the
 panel also `windows`, `pinned`, `tray` and `meter`.
 
+- `all_row` and `all_icon` of a list are its `row` and `icon` while all programs are listed. Then `{all programs}` in a
+  text is "Back", or else "All Programs", and images with a `mark_image` show that.
 - `fade = [0.12, 0.3]` at the top of the file: how many seconds it takes until what is under the mouse is lit up, and
   until that is gone again. With it, `hover_image` is painted over `image`, not in place of it.
 - `image = "{place}"` is the icon of the place under the mouse, such as Documents. Elements with `yields = true` make
@@ -101,6 +103,8 @@ icon = 18
   the title of one that wants attention. `pinned` is what is pinned to the taskbar. Pictures of both are plates
   behind open windows, and `hover_image` is behind all of them.
 - With `align = "center"`, `windows` only have icons, and those of an app always share a button.
+- `[panel.jumps]` is the same for jump lists. `selected` is behind the lower part, `selected_color` is that of
+  headings, `hover_image` goes behind the row under the mouse, and `inset` is the room around them.
 - With `glow = true`, buttons of windows light up in the color of their icon, where the mouse is.
 - With `joined = true`, what is `pinned` and its windows are one button, as in Windows 7. If `windows` have the
   same `row`, `gap`, height and place from the top, they begin right where what is pinned ends.

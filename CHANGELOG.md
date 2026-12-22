@@ -18,6 +18,10 @@
 - Windows 7 feels like it did: buttons light up in the color of their icon and follow the mouse, all of it fades in
   and out, previews are on glass with a red button to close them, and the picture in the start menu turns into
   what the mouse is on
+- Right-click an app on the taskbar for its jump list in the look of the skin, with everything the app puts there,
+  such as the recent folders of an editor. Shift and a right-click opens the menu of the window
+- No more black corners on round pop-ups
+- "All Programs" has the folders of the start menu
 - Rest the mouse on the button in the corner that shows the desktop to see through all windows
 - Ten new skins: Bauhaus, Blueprint, Dew, Handheld, Hi-Fi, Meadow, Stardate, Tab, Transit and Vapor
 - Amp and Ooze have a panel

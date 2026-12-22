@@ -67,6 +67,8 @@ const PANEL_TIMER: usize = 2;
 const WATCH_TIMER: usize = 3;
 const SLIDE_TIMER: usize = 4;
 const SKIN_TIMER: usize = 5;
+/// What a button for all programs types.
+const ALL: &str = "all programs";
 /// Runs while something in the menu lights up or fades.
 const FADE_TIMER: usize = 6;
 /// How long a skin has to be selected until it is tried on.
@@ -96,6 +98,8 @@ enum Event {
     Widget(usize, String),
     /// What is in a folder, the panel and what it was opened from. Or else it is opened itself.
     Folder(Folder, usize, panel::Hit, u64),
+    /// The jump list of an app, whether that is late, and its button.
+    Jumps(crate::jumps::Lists, bool, panel::Offer, u64),
     /// All that plays.
     Media(Vec<Media>),
     /// The programs that can be heard.
@@ -144,6 +148,9 @@ pub struct Menu {
     levels: [f32; BANDS],
     peaks: [f32; BANDS],
     note: String,
+    /// All programs are listed, and which of their folders are open.
+    all: bool,
+    open_groups: HashSet<String>,
     /// Asked about already.
     sure: Option<Action>,
     /// Counts the texts, to tell late answers.
@@ -179,6 +186,8 @@ impl Menu {
             levels: [0.0; BANDS],
             peaks: [0.0; BANDS],
             note,
+            all: false,
+            open_groups: HashSet::new(),
             sure: None,
             turn: 0,
         })
@@ -191,11 +200,51 @@ impl Menu {
     /// The text is another one: everything starts over.
     fn search(&mut self) {
         self.turn += 1;
-        self.items = results::find(&self.typed(), &self.apps, &self.memory, now());
+        self.items = self.found();
         self.leave_out();
+        self.skin.list_all(self.lists_all());
         self.own = self.items.len();
         (self.selected, self.scroll, self.sure) = (0, 0, None);
         self.own_skin_first();
+    }
+
+    fn found(&self) -> Vec<Item> {
+        if self.lists_all() {
+            return results::programs(&self.apps, &self.open_groups);
+        }
+        results::find(&self.typed(), &self.apps, &self.memory, now())
+    }
+
+    /// By its button, or as somebody typed it.
+    fn lists_all(&self) -> bool {
+        let text = self.typed();
+        self.all && text.is_empty() || text.trim().eq_ignore_ascii_case(ALL)
+    }
+
+    fn list_all(&mut self, on: bool) {
+        self.line.clear();
+        self.open_groups.clear();
+        self.all = on;
+        self.changed();
+    }
+
+    /// Opens a folder of apps, or closes it. What is above it stays where it is.
+    fn toggle_group(&mut self, at: usize, open: Option<bool>) -> bool {
+        let Some(Action::Group(path)) = self.items.get(at).map(|i| i.action.clone()) else { return false };
+        let is = self.open_groups.contains(&path);
+        if open == Some(is) {
+            return true;
+        }
+        if is {
+            self.open_groups.remove(&path);
+        } else {
+            self.open_groups.insert(path);
+        }
+        self.items = self.found();
+        self.own = self.items.len();
+        self.select(at as isize);
+        self.scroll = self.scroll.min(self.items.len().saturating_sub(self.skin.list().rows()));
+        true
     }
 
     /// What the settings do not want to be found.
@@ -218,7 +267,7 @@ impl Menu {
         self.apps = apps;
         let files = self.items.split_off(self.own.min(self.items.len()));
         let before = self.items.get(self.selected).map(|i| i.action.clone());
-        self.items = results::find(&self.typed(), &self.apps, &self.memory, now());
+        self.items = self.found();
         self.leave_out();
         self.own = self.items.len();
         self.items.extend(files);
@@ -291,6 +340,7 @@ impl Menu {
                 self.skin_changed = true;
                 self.changes += 1;
                 self.painter.skin_changed();
+                self.skin.list_all(self.lists_all());
                 self.note.clear();
                 self.reveal();
             }
@@ -341,6 +391,7 @@ impl Menu {
                 let on = self.skin.elements.iter().rev().find(|e| !e.action.is_empty() && e.contains(x, y))?;
                 on.action.strip_prefix("open:")
             }),
+            all: self.lists_all(),
             ..Default::default()
         };
         Ok(self.painter.paint(&self.skin, &self.skin.elements, &view, scale)?)
@@ -744,6 +795,9 @@ fn icon_reader(post: Post) -> Sender<String> {
             let icon = match of.split_once(':') {
                 Some(("window", _)) => panel::window_icon(&of),
                 Some(("place", name)) => picture_of_place(name),
+                Some(("in", place)) => place.rsplit_once(',').and_then(|(file, number)| {
+                    apps::icon_in(&HSTRING::from(file), number.parse().ok()?, ICON).or_else(|| apps::icon(file, ICON))
+                }),
                 _ => apps::icon(&of, ICON),
             };
             post.send(Event::Icon(of, icon));
@@ -1123,7 +1177,8 @@ impl Window {
             let monitor = MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST);
             self.monitor = monitor;
             self.menu.line.clear();
-            self.menu.selecting = false;
+            (self.menu.all, self.menu.selecting) = (false, false);
+            self.menu.open_groups.clear();
             self.menu.mouse = None;
             self.menu.painter.unlight();
             self.menu.reload_skin();
@@ -1289,6 +1344,11 @@ impl Window {
                     self.panels.show_folder(&self.menu.skin, f, panel, &over);
                     self.ask_for_icons();
                 }
+                Event::Jumps(_, _, _, turn) if turn != self.opened => {}
+                Event::Jumps(lists, late, offer, _) => {
+                    self.panels.show_jumps(&self.menu.skin, lists, late, offer);
+                    self.ask_for_icons();
+                }
                 Event::Media(all) => {
                     self.panels.set_media(&self.menu.skin, all);
                     panels = true;
@@ -1411,6 +1471,10 @@ fn show() {
 /// Windows is only called once the menu is not in use, as it may send messages meanwhile.
 fn pick(at: usize, how: How) {
     let picked = with(|w| {
+        if w.menu.toggle_group(at, None) {
+            w.refresh();
+            return None;
+        }
         let item = w.menu.items.get(at)?.clone();
         if item.action.asks_first() && w.menu.sure.as_ref() != Some(&item.action) {
             w.menu.select(at as isize);
@@ -1697,21 +1761,47 @@ pub fn act(act: Act) {
 pub struct AppOf {
     pub ids: Vec<String>,
     pub program: String,
+    /// As in the list of apps, if it is there.
+    pub title: Option<String>,
+    /// What starts it, and has its icon.
+    pub item: Option<String>,
+}
+
+/// Something of a jump list, with its app.
+pub fn open_jump(jump: &crate::jumps::Jump, program: &str) {
+    let (jump, program) = (jump.clone(), program.to_string());
+    // Windows may look for a server that is not there.
+    thread::spawn(move || {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let done = crate::jumps::open(&jump, &program);
+        unsafe { CoUninitialize() };
+        if let Err(e) = done {
+            complain(&e.message());
+        }
+    });
 }
 
 pub fn app_of_window(window: isize) -> Option<AppOf> {
     let hwnd = HWND(window as _);
     let own = apps::id_of_window(hwnd);
-    let app = with(|w| apps::app_of(hwnd, &w.menu.apps).map(|a| (a.id.clone(), a.target.clone()))).flatten();
+    let app =
+        with(|w| apps::app_of(hwnd, &w.menu.apps).map(|a| (a.id.clone(), a.target.clone(), a.title.clone()))).flatten();
     let program = app.as_ref().map(|a| a.1.clone()).filter(|t| !t.is_empty()).or_else(|| apps::program_of_window(hwnd));
+    let item = app.as_ref().map(|a| item_of(&a.0)).or_else(|| program.clone());
+    let title = app.as_ref().map(|a| a.2.clone());
     let ids: Vec<String> = own.into_iter().chain(app.map(|a| a.0)).collect();
-    (!ids.is_empty()).then(|| AppOf { ids, program: program.unwrap_or_default() })
+    (!ids.is_empty() || item.is_some()).then(|| AppOf { ids, program: program.unwrap_or_default(), title, item })
+}
+
+fn item_of(id: &str) -> String {
+    format!(r"shell:AppsFolder\{id}")
 }
 
 pub fn app_of_pin(i: usize) -> Option<AppOf> {
     with(|w| {
         let app = w.panels.app_of_pin(i, &w.menu.apps)?;
-        Some(AppOf { ids: vec![app.id.clone()], program: app.target.clone() })
+        let (title, item) = (Some(app.title.clone()), Some(item_of(&app.id)));
+        Some(AppOf { ids: vec![app.id.clone()], program: app.target.clone(), title, item })
     })
     .flatten()
 }
@@ -1746,6 +1836,8 @@ fn perform(action: Action, how: How) -> Outcome<()> {
         }
         Action::File(path) => open(w!("open"), &path, None),
         Action::Copy(text) => copy(&text),
+        // The list itself deals with it.
+        Action::Group(_) => Ok(()),
         Action::More(text) => Ok(issai::open(issai::Part::Find, &text)?),
         Action::Skin(_) => Ok(()),
         Action::Page(id) => open(w!("open"), &format!("ms-settings:{id}"), None),
@@ -2013,12 +2105,12 @@ fn key(key: VIRTUAL_KEY) {
             // First the text, then the menu.
             let closes = with(|w| {
                 let empty = w.menu.line.text.is_empty();
-                if !empty {
-                    w.menu.line.clear();
-                    w.menu.changed();
+                if !empty || w.menu.all {
+                    w.menu.list_all(false);
                     w.refresh();
+                    return false;
                 }
-                empty
+                true
             });
             if closes == Some(true) {
                 hide();
@@ -2067,6 +2159,8 @@ fn key(key: VIRTUAL_KEY) {
                 let rows = m.skin.list().rows() as isize;
                 let at = m.selected as isize;
                 match key {
+                    VK_RIGHT if m.typed().is_empty() && m.toggle_group(m.selected, Some(true)) => {}
+                    VK_LEFT if m.typed().is_empty() && m.toggle_group(m.selected, Some(false)) => {}
                     VK_DOWN => m.select(at + 1),
                     VK_UP => m.select(at - 1),
                     VK_NEXT => m.select(at + rows),
@@ -2129,6 +2223,11 @@ fn click(x: f32, y: f32) {
                     open_place(place);
                 } else if let Some(text) = other.strip_prefix("type:") {
                     with(|w| {
+                        // Again, it is the way back.
+                        if text == ALL {
+                            w.menu.list_all(!w.menu.lists_all());
+                            return w.refresh();
+                        }
                         w.menu.line.clear();
                         w.menu.put(text);
                         w.typed();
@@ -2187,7 +2286,7 @@ fn picture_of_place(name: &str) -> Option<apps::Picture> {
     let (_, place) = PLACES.iter().find(|p| p.0 == name)?;
     let of = match name {
         "defaults" => "shell:::{17cd9488-1228-4b2f-88ce-4298e93e0966}",
-        "help" => return apps::icon_in(w!("imageres.dll"), -99, 96),
+        "help" => return apps::icon_in(&HSTRING::from("imageres.dll"), -99, 96),
         "settings" => "shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}",
         _ => place,
     };
@@ -2348,6 +2447,20 @@ fn open_or_show_folder(path: &str, root: String, panel: usize, over: panel::Hit)
             }
         });
     });
+}
+
+/// Reads the jump list of an app and shows it, if nothing else was opened meanwhile.
+pub fn read_jumps(ids: Vec<String>, offer: panel::Offer) {
+    with(|w| {
+        w.opened += 1;
+        let (post, turn) = (w.post.clone(), w.opened);
+        crate::jumps::read_for(ids, move |lists, late| post.send(Event::Jumps(lists, late, offer.clone(), turn)));
+    });
+}
+
+/// Whatever is still being read comes too late.
+pub fn read_no_more() {
+    with(|w| w.opened += 1);
 }
 
 /// Asks for a WM_MOUSELEAVE.
@@ -2563,6 +2676,7 @@ mod tests {
             about: String::new(),
             action: Action::File(title.into()),
             private: true,
+            depth: 0,
         }
     }
 

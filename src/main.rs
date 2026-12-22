@@ -13,6 +13,7 @@ mod folder;
 mod form;
 mod glass;
 mod issai;
+mod jumplist;
 mod jumps;
 mod light;
 mod line;

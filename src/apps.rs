@@ -30,6 +30,8 @@ pub struct App {
     pub about: String,
     pub name: Name,
     pub others: Vec<Name>,
+    /// The folder of the start menu it is in, such as "Accessories\\System Tools", or empty.
+    pub folder: String,
     /// Something to read or remove rather than to run.
     pub minor: bool,
     /// How much it was used, as Windows counted.
@@ -39,6 +41,7 @@ pub struct App {
 /// COM has to be initialised.
 pub fn list() -> Vec<App> {
     let counted = counted();
+    let folders = folders();
     let pinned = pinned();
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -53,6 +56,7 @@ pub fn list() -> Vec<App> {
             name: Name::new(&title),
             others,
             minor: is_minor(&title, &target),
+            folder: folders.get(&title.to_lowercase()).cloned().unwrap_or_default(),
             used: counted
                 .get(&id.to_lowercase())
                 .copied()
@@ -65,6 +69,44 @@ pub fn list() -> Vec<App> {
         });
     });
     tell_apart(&mut out);
+    out
+}
+
+/// The folder of each shortcut in the start menu, by its title, both as Windows shows them.
+fn folders() -> HashMap<String, String> {
+    fn shown(path: &Path) -> Option<String> {
+        unsafe {
+            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+            let text = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?;
+            let out = text.to_string().ok();
+            CoTaskMemFree(Some(text.0.cast()));
+            out.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+        }
+    }
+    fn read(path: &Path, name: &str, depth: usize, out: &mut HashMap<String, String>) {
+        for e in std::fs::read_dir(path).into_iter().flatten().flatten() {
+            let Ok(kind) = e.file_type() else { continue };
+            let path = e.path();
+            if kind.is_dir() && depth < 5 {
+                // Its own would tell folders apart that are not.
+                let Some(own) = shown(&path).map(|n| n.replace('\\', " ")) else { continue };
+                let inner = if name.is_empty() { own } else { format!(r"{name}\{own}") };
+                read(&path, &inner, depth + 1, out);
+            } else if kind.is_file()
+                && !name.is_empty()
+                && !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini"))
+                && let Some(title) = shown(&path)
+            {
+                out.entry(title.to_lowercase()).or_insert_with(|| name.to_string());
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    for id in [&FOLDERID_Programs, &FOLDERID_CommonPrograms] {
+        if let Ok(path) = crate::setup::known(id) {
+            read(&path, "", 0, &mut out);
+        }
+    }
     out
 }
 
@@ -419,10 +461,10 @@ pub fn icon(of: &str, size: i32) -> Option<Picture> {
 }
 
 /// One of those in a file of Windows.
-pub fn icon_in(file: PCWSTR, number: i32, size: i32) -> Option<Picture> {
+pub fn icon_in(file: &HSTRING, number: i32, size: i32) -> Option<Picture> {
     let mut path = [0u16; 260];
     unsafe {
-        for (to, from) in path.iter_mut().zip(file.as_wide()) {
+        for (to, from) in path[..259].iter_mut().zip(file.iter()) {
             *to = *from;
         }
         let mut icon = [HICON::default()];
@@ -703,6 +745,7 @@ mod tests {
             about: String::new(),
             name: Name::new(title),
             others: vec![],
+            folder: String::new(),
             minor: false,
             used: 0.0,
         };

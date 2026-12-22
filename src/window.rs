@@ -29,17 +29,21 @@ use crate::audio::{Audio, BANDS};
 use crate::calendar::Month;
 use crate::flyout::{About, Act, Flyout};
 use crate::folder::{self, Folder};
+use crate::light::{self, Light};
 use crate::media::{Button, Media, Player};
 use crate::paint::{Now, Painter, Task, View};
 use crate::panel::{self, Panels};
 use crate::results::{self, Action, Command, Item, Memory};
 use crate::skin::{self, Kind, Skin};
+use crate::widget::Runner;
 use crate::{Config, Place, home, now};
-use crate::{desktops, issai, network, running, sound, takeover, tray, update, winkey};
+use crate::{bluetooth, desktops, issai, network, running, sound, takeover, tray, update, winkey};
 
 const CLASS: PCWSTR = w!("TurboWalnut");
 /// Of WM_COPYDATA: pin something. One more is to unpin it.
 const PIN: usize = 0x7768_6970;
+/// The same: use a skin that was just added.
+const USE_SKIN: usize = PIN + 2;
 const WM_EVENT: u32 = WM_APP + 1;
 const WM_SHOW: u32 = WM_APP + 2;
 /// Answers with 1 once everything is there.
@@ -69,6 +73,9 @@ enum Event {
     Tray,
     Sound(sound::Sound),
     Network(network::Network),
+    Lights(Vec<Light>),
+    /// The place of a command of the user, and what it said.
+    Widget(usize, String),
     /// What is in a folder, the panel and what it was opened from. Or else it is opened itself.
     Folder(Option<Folder>, String, usize, panel::Hit),
     /// All that plays.
@@ -338,6 +345,10 @@ pub struct Window {
     /// hid itself before.
     host: Option<tray::Host>,
     player: Option<Player>,
+    widgets: Option<Runner>,
+    /// What was read last, as screens take longer than sounds.
+    sound: Option<sound::Sound>,
+    lights: Vec<Light>,
     /// The month the calendar shows, from the current one.
     month: i32,
     hid_itself: Option<bool>,
@@ -430,6 +441,14 @@ pub fn run(show: bool) -> Outcome<()> {
             )
         })?;
         let _ = config.save();
+        if let Some(mistake) = config.mistake.clone() {
+            let path = home().join("config.toml");
+            thread::spawn(move || {
+                let what =
+                    "It is not used, and nothing is saved until that is corrected and Turbo Walnut started again.";
+                complain(&format!("There is a mistake in {}.\n{what}\n\n{mistake}", path.display()));
+            });
+        }
         // Without it the other hotkey still works.
         let _ = RegisterHotKey(Some(hwnd), HOTKEY + 1, MOD_WIN | MOD_NOREPEAT, winkey::SIGNAL.0 as u32);
         let number = winkey::NUMBER.0 as u32;
@@ -465,6 +484,9 @@ pub fn run(show: bool) -> Outcome<()> {
             ticks: 0,
             newer: None,
             news: None,
+            widgets: None,
+            sound: None,
+            lights: vec![],
         };
         window.read_apps();
         look_for_updates(window.post.clone());
@@ -564,7 +586,8 @@ pub fn shot_popups(skin: &str, file: &Path) -> Outcome<()> {
         devices: vec![device("Speakers", true), device("Headphones", false)],
         programs: vec![program("Music.exe", 0.8, false), program("Game.exe", 0.3, true)],
     };
-    let all = [Flyout::of_month(Month::from_now(0)), Flyout::of_sound(&sound, &[])];
+    let lights = [Light { id: 0, name: "Brightness".into(), level: 0.7 }];
+    let all = [Flyout::of_month(Month::from_now(0)), Flyout::of_sound(&sound, &[], &lights)];
     const GAP: f32 = 12.0;
     let (mut elements, mut left, mut high) = (Vec::new(), 0.0, 0.0f32);
     for f in all {
@@ -705,6 +728,10 @@ impl Window {
         if !matches!(about, About::Sound | About::Network) {
             return;
         }
+        if about == About::Sound {
+            let post = self.post.clone();
+            thread::spawn(move || post.send(Event::Lights(light::read())));
+        }
         let post = self.post.clone();
         thread::spawn(move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -718,6 +745,13 @@ impl Window {
             }
             unsafe { CoUninitialize() };
         });
+    }
+
+    fn show_sound(&mut self) {
+        if let Some(s) = self.sound.as_ref().filter(|_| self.panels.flyout_about() == Some(About::Sound)) {
+            let new = Flyout::of_sound(s, &self.menu.apps, &self.lights);
+            self.panels.show_flyout(&self.menu.skin, new);
+        }
     }
 
     fn read_sounds(&self) {
@@ -755,6 +789,9 @@ impl Window {
                 self.compare_trays();
                 let post = self.post.clone();
                 self.player = Some(Player::start(move |all| post.send(Event::Media(all))));
+                let (post, all) = (self.post.clone(), &self.menu.config.widgets);
+                self.panels.set_widgets(all);
+                self.widgets = Some(Runner::start(all, move |n, says| post.send(Event::Widget(n, says))));
                 if !hid_itself {
                     takeover::set_hides_itself(true);
                 }
@@ -774,7 +811,7 @@ impl Window {
     fn give_back(&mut self) {
         winkey::set_numbers(false);
         self.panels.clear();
-        (self.host, self.player) = (None, None);
+        (self.host, self.player, self.widgets) = (None, None, None);
         if let Some(hid_itself) = self.hid_itself.take() {
             takeover::bring_back(hid_itself);
         }
@@ -985,9 +1022,14 @@ impl Window {
                 Event::Files(turn, files) if turn == self.menu.turn => self.menu.add_files(files),
                 Event::Files(..) => {}
                 Event::Sound(s) => {
-                    let new = Flyout::of_sound(&s, &self.menu.apps);
-                    self.panels.show_flyout(&self.menu.skin, new);
+                    self.sound = Some(s);
+                    self.show_sound();
                 }
+                Event::Lights(l) => {
+                    self.lights = l;
+                    self.show_sound();
+                }
+                Event::Widget(n, says) => panels |= self.panels.set_says(&self.menu.skin, n, says),
                 Event::Folder(Some(f), _, panel, over) => {
                     self.panels.show_folder(&self.menu.skin, f, panel, &over);
                     self.ask_for_icons();
@@ -1229,19 +1271,8 @@ pub fn pin_from_outside(what: &str, on: bool) -> Outcome<()> {
         }
         path.to_string_lossy().into_owned()
     };
-    let units: Vec<u16> = item.encode_utf16().collect();
-    let data = COPYDATASTRUCT {
-        dwData: if on { PIN } else { PIN + 1 },
-        cbData: units.len() as u32 * 2,
-        lpData: units.as_ptr() as *mut _,
-    };
-    unsafe {
-        if let Ok(other) = FindWindowW(CLASS, None) {
-            let mut took = 0;
-            let data = LPARAM(&data as *const _ as isize);
-            SendMessageTimeoutW(other, WM_COPYDATA, WPARAM(0), data, SMTO_ABORTIFHUNG, 3000, Some(&mut took));
-            return if took == 1 { Ok(()) } else { Err("Turbo Walnut did not answer".into()) };
-        }
+    if let Some(done) = tell_running(if on { PIN } else { PIN + 1 }, &item) {
+        return done;
     }
     std::fs::create_dir_all(home())?;
     let mut pins = crate::pins::Pins::load();
@@ -1251,6 +1282,44 @@ pub fn pin_from_outside(what: &str, on: bool) -> Outcome<()> {
         pins.remove(&item)
     }
     Ok(())
+}
+
+/// Something of `WM_COPYDATA`. `None` if no Turbo Walnut runs.
+fn tell_running(what: usize, text: &str) -> Option<Outcome<()>> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let data = COPYDATASTRUCT { dwData: what, cbData: units.len() as u32 * 2, lpData: units.as_ptr() as *mut _ };
+    unsafe {
+        let other = FindWindowW(CLASS, None).ok()?;
+        // Whoever opened the file is in front, and lets the menu come before it.
+        let mut process = 0;
+        GetWindowThreadProcessId(other, Some(&mut process));
+        let _ = AllowSetForegroundWindow(process);
+        let mut took = 0;
+        let data = LPARAM(&data as *const _ as isize);
+        SendMessageTimeoutW(other, WM_COPYDATA, WPARAM(0), data, SMTO_ABORTIFHUNG, 3000, Some(&mut took));
+        Some(if took == 1 { Ok(()) } else { Err("Turbo Walnut did not answer".into()) })
+    }
+}
+
+/// Someone opened the file of a skin: it is added, and used right away.
+pub fn add_skin(file: &Path) -> Outcome<()> {
+    let skins = home().join("skins");
+    std::fs::create_dir_all(&skins)?;
+    let id = crate::share::unpack(file, &skins)?;
+    if let Some(done) = tell_running(USE_SKIN, &id) {
+        return done;
+    }
+    // One that is just starting looks at the settings.
+    Config { skin: id, ..Config::load() }.save()?;
+    run(true)
+}
+
+fn use_skin(id: &str) {
+    with(|w| {
+        w.menu.set_skin(id);
+        let _ = w.menu.config.save();
+    });
+    show();
 }
 
 /// What a flyout was told to do.
@@ -1278,6 +1347,25 @@ pub fn act(act: Act) {
         Act::Join(to) => {
             network::join(to);
             Ok(())
+        }
+        Act::Light(id, level) => {
+            light::set(*id, *level);
+            with(|w| w.lights.iter_mut().filter(|l| l.id == *id).for_each(|l| l.level = *level));
+            return;
+        }
+        Act::Bluetooth => {
+            with(|w| {
+                let post = w.post.clone();
+                thread::spawn(move || {
+                    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                    if let Err(e) = bluetooth::turn_on() {
+                        post.send(Event::Tell(e.message()));
+                    }
+                    post.send(Event::Network(network::read()));
+                    unsafe { CoUninitialize() };
+                });
+            });
+            return;
         }
         Act::Open(what) => {
             with(|w| w.panels.close_popup());
@@ -1375,6 +1463,12 @@ fn perform(action: Action, how: How) -> Outcome<()> {
             Command::Restart => open(w!("open"), "shutdown.exe", Some("/r /t 0")),
             Command::ShutDown => open(w!("open"), "shutdown.exe", Some("/s /t 0")),
             Command::OpenSkins => open(w!("open"), &home().join("skins").to_string_lossy(), None),
+            Command::Share => {
+                let id = with(|w| w.menu.config.skin.clone()).unwrap_or_default();
+                let file =
+                    crate::share::pack(&id, &crate::setup::known(&windows::Win32::UI::Shell::FOLDERID_Downloads)?)?;
+                open(w!("open"), "explorer.exe", Some(&format!("/select,\"{}\"", file.display())))
+            }
             Command::Panel => {
                 toggle_panel();
                 Ok(())
@@ -1688,6 +1782,19 @@ pub fn panel_action(action: &str) {
         "language" => winkey::combine(&[VK_LWIN], VK_SPACE, 1),
         "next-skin" => key_skin(),
         "tasks" => task_manager(),
+        a if a.starts_with("widget:") => {
+            let open_it = with(|w| {
+                let n: usize = a["widget:".len()..].parse().ok()?;
+                let open = w.menu.config.widgets.get(n)?.open.clone();
+                if open.is_empty() {
+                    w.widgets.as_ref()?.again(n);
+                }
+                Some(open)
+            });
+            if let Some(what) = open_it.flatten().filter(|o| !o.is_empty()) {
+                open(&what);
+            }
+        }
         "media:open" => {
             if let Some(Some(window)) = with(|w| w.panels.window_that_plays()) {
                 panel::switch_to(window, false);
@@ -1881,11 +1988,15 @@ extern "system" fn procedure(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         // From another Turbo Walnut that was started with --pin.
         WM_COPYDATA => {
             let sent = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
-            if (sent.dwData == PIN || sent.dwData == PIN + 1) && !sent.lpData.is_null() && sent.cbData < 1 << 16 {
+            if (PIN..=USE_SKIN).contains(&sent.dwData) && !sent.lpData.is_null() && sent.cbData < 1 << 16 {
                 let units: Vec<u16> = (0..sent.cbData as usize / 2)
                     .map(|i| unsafe { (sent.lpData as *const u16).add(i).read_unaligned() })
                     .collect();
-                pin(&String::from_utf16_lossy(&units), sent.dwData == PIN);
+                let text = String::from_utf16_lossy(&units);
+                match sent.dwData {
+                    USE_SKIN => use_skin(&text),
+                    what => pin(&text, what == PIN),
+                }
                 return LRESULT(1);
             }
         }

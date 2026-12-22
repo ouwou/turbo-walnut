@@ -1,7 +1,9 @@
 //! What opens over the volume and network icons: rows with a slider, or to pick from.
 
 use crate::apps::App;
+use crate::bluetooth::Bluetooth;
 use crate::calendar::{self, Month};
+use crate::light::Light;
 use crate::media::{Button, Media};
 use crate::network::{Network, Wireless};
 use crate::skin::{Align, Element, Fill, Kind};
@@ -22,6 +24,10 @@ pub enum Act {
     Mute(Option<String>, bool),
     Device(String),
     Join(Wireless),
+    /// Of a screen.
+    Light(isize, f32),
+    /// Turns it on.
+    Bluetooth,
     /// A button of what an app plays.
     Press(String, Button),
     Open(&'static str),
@@ -220,6 +226,11 @@ impl Row {
         Self { about, level: Some(level), ..Self::new(symbol, text, Some(Act::Mute(of, !muted))) }
     }
 
+    fn light(of: &Light) -> Self {
+        let about = format!("{:.0} %", of.level * 100.0);
+        Self { about, level: Some(of.level), ..Self::new("\u{E706}", &of.name, Some(Act::Light(of.id, of.level))) }
+    }
+
     fn high(&self) -> f32 {
         if self.level.is_some() { HIGH } else { LOW }
     }
@@ -227,8 +238,10 @@ impl Row {
 
 impl Flyout {
     /// `apps` tells the names of programs.
-    pub fn of_sound(sound: &Sound, apps: &[App]) -> Self {
-        let mut rows = vec![Row::slider("Volume", None, sound.level, sound.muted)];
+    pub fn of_sound(sound: &Sound, apps: &[App], lights: &[Light]) -> Self {
+        // The screens answer late. As pop-ups grow to the top, nothing else moves if those are first.
+        let mut rows: Vec<Row> = lights.iter().map(Row::light).collect();
+        rows.push(Row::slider("Volume", None, sound.level, sound.muted));
         for p in &sound.programs {
             let app = apps.iter().filter(|a| !p.file.is_empty() && a.target.eq_ignore_ascii_case(&p.file));
             let name = match app.min_by_key(|a| a.title.len()) {
@@ -276,6 +289,15 @@ impl Flyout {
                 _ => Some(Act::Join(w.clone())),
             };
             rows.push(Row { about: about.into(), on: w.connected, ..Row::new(symbol, &w.name, act) });
+        }
+        if let Some(Bluetooth { on, connected }) = &network.bluetooth {
+            let settings = Some(Act::Open("ms-settings:bluetooth"));
+            let row = |name: &str, about: &str, act| Row { about: about.into(), ..Row::new("\u{E702}", name, act) };
+            match on {
+                false => rows.push(row("Turn on Bluetooth", "off", Some(Act::Bluetooth))),
+                true if connected.is_empty() => rows.push(row("Bluetooth", "on", settings)),
+                true => rows.extend(connected.iter().map(|c| row(c, "connected", settings.clone()))),
+            }
         }
         rows.push(Row::new("\u{E713}", "Network settings", Some(Act::Open("ms-settings:network"))));
         Self { about: About::Network, rows, month: None }
@@ -366,10 +388,30 @@ impl Flyout {
     /// Moves a slider to where the mouse is.
     pub fn slide(&mut self, row: usize, x: f32) -> Option<Act> {
         let level = level_at(Self::track(self.places().nth(row)?.1), x);
+        self.set(row, level)
+    }
+
+    /// The wheel over a slider.
+    pub fn turn(&mut self, x: f32, y: f32, by: f32) -> Option<Act> {
+        let on = |[l, t, w, h]: [f32; 4]| x >= l && x < l + w && y >= t && y < t + h;
+        let row = self.places().position(|(r, rect)| r.level.is_some() && on(rect))?;
+        let level = (self.rows[row].level? + by).clamp(0.0, 1.0);
+        self.set(row, level)
+    }
+
+    fn set(&mut self, row: usize, level: f32) -> Option<Act> {
         let row = self.rows.get_mut(row)?;
-        let Some(Act::Mute(of, _)) = row.act.clone() else { return None };
-        *row = Row::slider(&row.text, of.clone(), level, false);
-        Some(Act::Level(of, level))
+        match row.act.clone()? {
+            Act::Mute(of, _) => {
+                *row = Row::slider(&row.text, of.clone(), level, false);
+                Some(Act::Level(of, level))
+            }
+            Act::Light(id, _) => {
+                *row = Row::light(&Light { id, name: row.text.clone(), level });
+                Some(Act::Light(id, level))
+            }
+            _ => None,
+        }
     }
 
     pub fn act_at(&self, x: f32, y: f32) -> Option<Act> {
@@ -390,7 +432,7 @@ mod tests {
         let device = |id: &str, used| Device { id: id.into(), name: id.into(), used };
         let program = Program { file: r"C:\a\Game.exe".into(), level: 0.5, muted: true };
         let devices = vec![device("speakers", true), device("phones", false)];
-        Flyout::of_sound(&Sound { level: 0.3, muted: false, devices, programs: vec![program] }, &[])
+        Flyout::of_sound(&Sound { level: 0.3, muted: false, devices, programs: vec![program] }, &[], &[])
     }
 
     #[test]
@@ -410,6 +452,29 @@ mod tests {
         // One that was off is heard again.
         assert!(matches!(f.slide(1, 150.0), Some(Act::Level(Some(_), l)) if l > 0.3 && l < 0.7));
         assert_eq!(f.rows[1].act, Some(Act::Mute(Some(r"C:\a\Game.exe".into()), true)));
+    }
+
+    #[test]
+    fn screens_have_sliders_too() {
+        let quiet = Sound { level: 0.5, muted: false, devices: vec![], programs: vec![] };
+        let light = Light { id: 7, name: "Brightness".into(), level: 0.5 };
+        let mut f = Flyout::of_sound(&quiet, &[], &[light]);
+        assert_eq!((&*f.rows[0].text, &*f.rows[1].text), ("Brightness", "Volume"));
+        assert_eq!(f.slide(0, 5000.0), Some(Act::Light(7, 1.0)));
+        assert_eq!(f.turn(100.0, EDGE + 5.0, -0.25), Some(Act::Light(7, 0.75)));
+        assert_eq!(f.turn(100.0, EDGE + HIGH + 5.0, -0.25), Some(Act::Level(None, 0.25)));
+        assert_eq!(f.turn(100.0, EDGE + HIGH * 2.0 + 5.0, -0.25), None);
+    }
+
+    #[test]
+    fn bluetooth_is_only_turned_on() {
+        let of = |on, connected: &[&str]| {
+            let connected = connected.iter().map(|c| c.to_string()).collect();
+            Flyout::of_network(&Network { bluetooth: Some(Bluetooth { on, connected }), ..Network::default() }).rows
+        };
+        assert_eq!(of(false, &[])[1].act, Some(Act::Bluetooth));
+        assert!(of(true, &[]).iter().chain(&of(true, &["Mouse", "Phones"])).all(|r| r.act != Some(Act::Bluetooth)));
+        assert_eq!((of(true, &["Mouse", "Phones"]).len(), Flyout::of_network(&Network::default()).rows.len()), (4, 2));
     }
 
     #[test]

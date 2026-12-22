@@ -1,0 +1,271 @@
+//! A skin as one file to give to others: a zip archive called .walnut. A skin is only looks. There
+//! is nothing in it that could run, and nothing but its text and its pictures is taken out.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use crate::skin::{self, Skin};
+
+const MOST_FILES: usize = 64;
+const MOST_BYTES: usize = 32 << 20;
+/// Of a picture, on each side.
+const WIDEST: u32 = 8192;
+const TEXT: &str = "skin.toml";
+/// What Windows does not let a folder be called.
+const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
+
+type Files = Vec<(String, Vec<u8>)>;
+
+/// Writes a skin to a folder, never over anything, and says where.
+pub fn pack(id: &str, folder: &Path) -> Result<PathBuf, String> {
+    let files = skin::files_of(id)?;
+    let path = (1..1000)
+        .map(|n| folder.join(if n == 1 { format!("{id}.walnut") } else { format!("{id} ({n}).walnut") }))
+        .find(|p| !p.exists())
+        .ok_or("There are too many of it already")?;
+    std::fs::write(&path, zip(&files)).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Adds the skin in a file to those in a folder, and says what it is called there. One of the same
+/// name stays as it is.
+pub fn unpack(file: &Path, skins: &Path) -> Result<String, String> {
+    if std::fs::metadata(file).map_err(|e| e.to_string())?.len() as usize > MOST_BYTES {
+        return Err("This is too large for a skin.".into());
+    }
+    let all = unzip(&std::fs::read(file).map_err(|e| e.to_string())?).ok_or("This is not a skin, or it is damaged.")?;
+    let files = check(all)?;
+    let text = files.iter().find(|f| f.0 == TEXT).map(|f| String::from_utf8_lossy(&f.1).into_owned());
+    let name =
+        Skin::parse(&text.unwrap_or_default()).map_err(|e| format!("There is a mistake in this skin:\n{e}"))?.name;
+    let base = id_of(&name);
+    for n in 1..1000 {
+        let id = if n == 1 { base.clone() } else { format!("{base}-{n}") };
+        let folder = skins.join(&id);
+        if folder.exists() && has(&folder, &files) {
+            return Ok(id);
+        }
+        if folder.exists() || skin::is_built_in(&id) {
+            continue;
+        }
+        // Only complete ones are ever found there.
+        let new = skins.join(format!(".{id}.{}.new", std::process::id()));
+        std::fs::create_dir_all(&new).map_err(|e| e.to_string())?;
+        let write = |(name, bytes): &(String, Vec<u8>)| std::fs::write(new.join(name), bytes);
+        let done = files.iter().try_for_each(write).and_then(|()| std::fs::rename(&new, &folder));
+        if done.is_err() {
+            let _ = std::fs::remove_dir_all(&new);
+        }
+        return done.map(|()| id).map_err(|e| e.to_string());
+    }
+    Err("There are too many skins of this name.".into())
+}
+
+fn has(folder: &Path, files: &Files) -> bool {
+    files.iter().all(|(name, bytes)| std::fs::read(folder.join(name)).is_ok_and(|b| b == *bytes))
+}
+
+/// The name of a folder, whatever a skin is called.
+fn id_of(name: &str) -> String {
+    let mut id = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            id.push(c);
+        } else if !id.is_empty() && !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    id.truncate(40);
+    let id = id.trim_end_matches('-');
+    let port = |p: &str| id.strip_prefix(p).is_some_and(|n| n.len() == 1 && n != "0");
+    match id {
+        "" => "skin".into(),
+        id if RESERVED.contains(&id) || port("com") || port("lpt") => format!("skin-{id}"),
+        id => id.into(),
+    }
+}
+
+/// The text and the pictures beside it, whatever folder they are in.
+fn check(all: Files) -> Result<Files, String> {
+    let at = |name: &str| name.replace('\\', "/");
+    let of_text = all.iter().map(|f| at(&f.0)).filter(|n| n == TEXT || n.ends_with(&format!("/{TEXT}")));
+    let text = of_text.min_by_key(String::len).ok_or("There is no skin in this file.")?;
+    let folder = &text[..text.len() - TEXT.len()];
+    let mut out = Files::new();
+    for (name, bytes) in &all {
+        let name = at(name);
+        let Some(name) = name.strip_prefix(folder) else { continue };
+        let plain = name.chars().all(|c| c.is_alphanumeric() || " ._-()".contains(c)) && !name.starts_with('.');
+        let picture = name.to_lowercase().ends_with(".png");
+        if !plain || name != TEXT && !picture || out.iter().any(|o| o.0.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        if picture {
+            let info = png::Decoder::new(std::io::Cursor::new(bytes)).read_info();
+            let fine = info.is_ok_and(|r| r.info().width <= WIDEST && r.info().height <= WIDEST);
+            if !fine {
+                return Err(format!("{name} is not a picture that can be used."));
+            }
+        }
+        out.push((name.into(), bytes.clone()));
+    }
+    Ok(out)
+}
+
+fn sum(bytes: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(bytes);
+    crc.sum()
+}
+
+/// Pictures are small already, so everything is stored as it is.
+fn zip(files: &Files) -> Vec<u8> {
+    let (mut out, mut list) = (Vec::new(), Vec::new());
+    let (two, four) = (|n: usize| (n as u16).to_le_bytes(), |n: usize| (n as u32).to_le_bytes());
+    for (name, bytes) in files {
+        // Version 2.0, names in UTF-8, stored, midnight of the first day of 1980.
+        let mut about = vec![20, 0, 0, 8, 0, 0, 0, 0, 0x21, 0];
+        about.extend(sum(bytes).to_le_bytes());
+        about.extend([four(bytes.len()), four(bytes.len())].concat());
+        about.extend([two(name.len()), two(0)].concat());
+        let start = out.len();
+        out.extend([b"PK\x03\x04", &about[..], name.as_bytes(), bytes].concat());
+        list.extend([b"PK\x01\x02\x14\x00", &about[..], &[0; 10], &four(start), name.as_bytes()].concat());
+    }
+    let start = out.len();
+    out.extend(&list);
+    out.extend(b"PK\x05\x06\0\0\0\0");
+    out.extend([two(files.len()), two(files.len())].concat());
+    out.extend([four(list.len()), four(start)].concat());
+    out.extend([0, 0]);
+    out
+}
+
+/// `None` if anything about it is odd.
+fn unzip(all: &[u8]) -> Option<Files> {
+    let two = |at: usize| Some(u16::from_le_bytes(all.get(at..at.checked_add(2)?)?.try_into().ok()?) as usize);
+    let four = |at: usize| Some(u32::from_le_bytes(all.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize);
+    let part = |at: usize, len: usize| all.get(at..at.checked_add(len)?);
+    // The end has a note of up to 64 KB behind it.
+    let end = (all.len().saturating_sub(65_557)..=all.len().checked_sub(22)?).rev();
+    let end = end.into_iter().find(|&i| all[i..].starts_with(b"PK\x05\x06"))?;
+    let (count, mut at) = (two(end + 10)?, four(end + 16)?);
+    let (mut out, mut room) = (Files::new(), MOST_BYTES);
+    for _ in 0..count {
+        if part(at, 4)? != b"PK\x01\x02" || out.len() >= MOST_FILES {
+            return None;
+        }
+        let (how, crc, packed, size) = (two(at + 10)?, four(at + 16)?, four(at + 20)?, four(at + 24)?);
+        let (name, extra, note, from) = (two(at + 28)?, two(at + 30)?, two(at + 32)?, four(at + 42)?);
+        let named = String::from_utf8_lossy(part(at + 46, name)?).into_owned();
+        at += 46 + name + extra + note;
+        if named.ends_with(['/', '\\']) {
+            continue;
+        }
+        room = room.checked_sub(size)?;
+        if part(from, 4)? != b"PK\x03\x04" {
+            return None;
+        }
+        let bytes = part(from + 30 + two(from + 26)? + two(from + 28)?, packed)?;
+        let bytes = match how {
+            0 => bytes.to_vec(),
+            8 => {
+                let mut out = Vec::new();
+                flate2::read::DeflateDecoder::new(bytes).take(size as u64 + 1).read_to_end(&mut out).ok()?;
+                out
+            }
+            _ => return None,
+        };
+        if bytes.len() != size || sum(&bytes) as usize != crc {
+            return None;
+        }
+        out.push((named, bytes));
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("walnut-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    fn write(at: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
+        let files: Files = files.iter().map(|f| (f.0.to_string(), f.1.to_vec())).collect();
+        std::fs::write(at.join(name), zip(&files)).unwrap();
+        at.join(name)
+    }
+
+    #[test]
+    fn a_skin_goes_there_and_back() {
+        let at = folder("share");
+        let skins = at.join("skins");
+        let file = pack("hifi", &at).unwrap();
+        assert_eq!(pack("hifi", &at).unwrap().file_name().unwrap(), "hifi (2).walnut");
+        // It is not put in place of the built-in one, and only added once.
+        assert_eq!(unpack(&file, &skins).unwrap(), "hi-fi");
+        assert_eq!(unpack(&file, &skins).unwrap(), "hi-fi");
+        let there = std::fs::read_dir(skins.join("hi-fi")).unwrap().count();
+        assert_eq!(there, skin::files_of("hifi").unwrap().len());
+        let skin = |name: &str| {
+            format!(
+                "name='{name}'\nsize=[99,99]\n[[element]]\ntype='search'\nrect=[0,0,9,4]\n[[element]]\ntype='list'\nrect=[0,4,9,5]"
+            )
+        };
+        let (one, two) = (skin("CDE"), skin("CDE") + "\n# another");
+        assert_eq!(unpack(&write(&at, "1", &[(TEXT, one.as_bytes())]), &skins).unwrap(), "cde-2");
+        assert_eq!(unpack(&write(&at, "2", &[(TEXT, two.as_bytes())]), &skins).unwrap(), "cde-3");
+        // In a folder, as Windows packs them, and with what does not belong there.
+        let odd: [(&str, &[u8]); 5] = [
+            ("mine/skin.toml", two.as_bytes()),
+            ("mine/run.exe", b"MZ"),
+            ("mine/../../up.png", b""),
+            ("other.png", b""),
+            ("mine/C:up.png", b""),
+        ];
+        assert_eq!(unpack(&write(&at, "3", &odd), &skins).unwrap(), "cde-3");
+        for bad in
+            [&[("skin.toml", b"name=" as &[u8])][..], &[("a.png", b"")], &[(TEXT, one.as_bytes()), ("a.png", b"x")]]
+        {
+            assert!(unpack(&write(&at, "4", bad), &skins).is_err());
+        }
+        assert_eq!(std::fs::read_dir(&skins).unwrap().count(), 3);
+        std::fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn damaged_files_are_refused() {
+        let files = vec![("skin.toml".to_string(), b"some text, some text".to_vec()), ("a".into(), vec![])];
+        let whole = zip(&files);
+        assert_eq!(unzip(&whole), Some(files));
+        // Whatever is cut off or changed, it never does more than say no.
+        for n in 0..whole.len() {
+            assert_eq!(unzip(&whole[..n]), None);
+            for bit in [1, 0x80] {
+                let mut odd = whole.clone();
+                odd[n] ^= bit;
+                let _ = unzip(&odd);
+            }
+        }
+        // Packed by something else.
+        let mut packed = Vec::new();
+        let text = b"some text, some text";
+        flate2::read::DeflateEncoder::new(&text[..], flate2::Compression::best()).read_to_end(&mut packed).unwrap();
+        let mut odd = zip(&vec![("a".into(), packed)]);
+        let list = odd.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        odd[list + 10] = 8;
+        odd[list + 16..list + 20].copy_from_slice(&sum(text).to_le_bytes());
+        odd[list + 24] = text.len() as u8;
+        assert_eq!(unzip(&odd), Some(vec![("a".into(), text.to_vec())]));
+    }
+
+    #[test]
+    fn names_become_folders() {
+        let ids = ["Hi-Fi", "../../x", "CON", "com1", "\u{e9}", "a  b!", ""].map(id_of);
+        assert_eq!(ids, ["hi-fi", "x", "skin-con", "skin-com1", "skin", "a-b", "skin"]);
+    }
+}

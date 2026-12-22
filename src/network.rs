@@ -6,12 +6,15 @@ use windows::Win32::Networking::NetworkListManager::*;
 use windows::Win32::System::Com::*;
 use windows::core::*;
 
+use crate::bluetooth::{self, Bluetooth};
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Network {
     /// Names of what is connected, and whether the internet can be reached there.
     pub connected: Vec<(String, bool)>,
     /// The strongest first.
     pub around: Vec<Wireless>,
+    pub bluetooth: Option<Bluetooth>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,7 +31,7 @@ pub struct Wireless {
 
 /// COM has to be initialised.
 pub fn read() -> Network {
-    Network { connected: connected().unwrap_or_default(), around: around() }
+    Network { connected: connected().unwrap_or_default(), around: around(), bluetooth: bluetooth::read() }
 }
 
 fn connected() -> Result<Vec<(String, bool)>> {

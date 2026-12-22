@@ -26,6 +26,7 @@ pub enum Command {
     ShutDown,
     Quit,
     OpenSkins,
+    Share,
     Panel,
     Autohide,
     WindowsKey,
@@ -34,13 +35,14 @@ pub enum Command {
     Updates,
 }
 
-const COMMANDS: [(&str, &str, Command); 12] = [
+const COMMANDS: [(&str, &str, Command); 13] = [
     ("Lock", "Lock this computer", Command::Lock),
     ("Sleep", "Put this computer to sleep", Command::Sleep),
     ("Restart", "Restart this computer", Command::Restart),
     ("Shut down", "Turn this computer off", Command::ShutDown),
     ("Quit Turbo Walnut", "Until it is started again", Command::Quit),
     ("Open skins folder", "Make your own", Command::OpenSkins),
+    ("Share this skin", "As one file, for others to open", Command::Share),
     ("Taskbar", "Between that of the skin and that of Windows", Command::Panel),
     ("Auto-hide", "The panel, while it is not used", Command::Autohide),
     ("Windows key", "Opens Turbo Walnut, or what it did before", Command::WindowsKey),

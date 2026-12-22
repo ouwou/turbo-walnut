@@ -346,6 +346,25 @@ pub fn load(id: &str) -> Result<Skin, String> {
     Skin::parse(built_in.1).map(|s| Skin { files: built_in.2, ..s })
 }
 
+pub fn is_built_in(id: &str) -> bool {
+    BUILT_IN.iter().any(|b| b.0 == id)
+}
+
+/// The text of a skin and the pictures it uses, by their names.
+pub fn files_of(id: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let skin = load(id)?;
+    let text = match &skin.folder {
+        Some(folder) => std::fs::read(folder.join("skin.toml")).map_err(|e| e.to_string())?,
+        None => BUILT_IN.iter().find(|b| b.0 == id).map(|b| b.1.into()).unwrap_or_default(),
+    };
+    let panel = skin.panel.iter().flat_map(|p| p.elements.iter().chain([&p.popup]));
+    let mut names: Vec<&String> = skin.elements.iter().chain(panel).filter_map(|e| e.image.as_ref()).collect();
+    names.sort();
+    names.dedup();
+    let pictures = names.into_iter().filter_map(|n| Some((n.clone(), skin.file(n)?.into_owned())));
+    Ok([("skin.toml".to_string(), text)].into_iter().chain(pictures).collect())
+}
+
 #[cfg(test)]
 pub fn built_in() -> Vec<Skin> {
     let parse = |b: &(&str, &str, &'static [File])| Skin { files: b.2, ..Skin::parse(b.1).expect(b.0) };

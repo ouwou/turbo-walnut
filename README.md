@@ -9,7 +9,8 @@ A start menu and taskbar for Windows that look however you want.
 ![The start menu in 17 skins](docs/menus.png)
 
 - **Skins** of any shape: a text file and some pictures. 17 come with it, and
-  [SKINS.md](SKINS.md) says how to make one.
+  [SKINS.md](SKINS.md) says how to make one. "Share this skin" packs one into a file, and opening such
+  a `.walnut` file adds it. There is nothing in a skin that could run.
 - **Stays put.** Results that come in late go below what is there. They never move or replace
   what you selected, and the same text always gives the same order.
 - **Learns** what you pick after typing something, on this computer only.
@@ -21,7 +22,8 @@ A start menu and taskbar for Windows that look however you want.
   that app alone.
 - **Folders** that are pinned open as a menu, and icons beside the clock are dragged to where you
   want them. When the panel is full, the windows of an app share a button.
-- **Volume, network and a calendar** open in the look of the skin, a right click on an app offers its recent
+- **Your own commands** can have their output on the panel. See below.
+- **Volume, brightness, network, Bluetooth and a calendar** open in the look of the skin, a right click on an app offers its recent
   files and tasks, and a small meter shows how busy the computer is.
 - **Updates itself.** See below.
 - **Visualizer** for skins that want one. It only listens while the menu is open, and nothing is
@@ -52,6 +54,21 @@ It also calculates, and knows "lock", "sleep", "restart", "shut down" and "quit 
 "Windows key", "taskbar" and "start with Windows" turn each of these on or off. The hotkey, the
 place (`corner` or `center`) and the scale are in `%APPDATA%\Turbo Walnut\config.toml`, which is
 read at the start.
+
+## Commands on the panel
+
+Whatever a command prints can be on the panel, in the look of the skin. In `config.toml`:
+
+```toml
+[[widget]]
+run = "curl -s wttr.in/?format=3"   # as in a command prompt; its first line is shown
+every = 1800                        # seconds, 60 if it is left out
+wide = 160                          # 110 if it is left out
+open = "https://wttr.in"            # what a click opens; without it, a click runs it again
+```
+
+There can be up to eight. A command that takes longer than 30 seconds is ended. Commands only ever come
+from this file, never from a skin.
 
 ## Updates
 

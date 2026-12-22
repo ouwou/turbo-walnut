@@ -4,6 +4,7 @@
 
 mod apps;
 mod audio;
+mod bluetooth;
 mod calendar;
 mod desktops;
 mod drop;
@@ -11,6 +12,7 @@ mod flyout;
 mod folder;
 mod issai;
 mod jumps;
+mod light;
 mod math;
 mod media;
 mod meter;
@@ -23,11 +25,13 @@ mod rank;
 mod results;
 mod running;
 mod setup;
+mod share;
 mod skin;
 mod sound;
 mod takeover;
 mod tray;
 mod update;
+mod widget;
 mod window;
 mod winkey;
 
@@ -70,6 +74,12 @@ struct Config {
     windows_key: bool,
     /// Whether to look for a newer Turbo Walnut once a day.
     updates: bool,
+    /// Commands whose output is on the panel.
+    #[serde(rename = "widget")]
+    widgets: Vec<widget::Widget>,
+    /// Why the file could not be used. It is left alone then, for whoever wrote it.
+    #[serde(skip)]
+    mistake: Option<String>,
 }
 
 impl Default for Config {
@@ -83,6 +93,8 @@ impl Default for Config {
             autohide: None,
             windows_key: true,
             updates: true,
+            widgets: vec![],
+            mistake: None,
         }
     }
 }
@@ -90,12 +102,68 @@ impl Default for Config {
 impl Config {
     fn load() -> Self {
         let text = std::fs::read_to_string(home().join("config.toml")).unwrap_or_default();
-        let read: Self = toml::from_str(&text).unwrap_or_default();
+        let read = Self::read(&text);
         Self { scale: if read.scale.is_finite() { read.scale.clamp(0.5, 4.0) } else { 1.0 }, ..read }
     }
 
+    fn read(text: &str) -> Self {
+        // Notepad may put a mark there.
+        toml::from_str(text.trim_start_matches('\u{feff}'))
+            .unwrap_or_else(|e| Self { mistake: Some(e.to_string()), ..Self::default() })
+    }
+
     fn save(&self) -> std::io::Result<()> {
-        std::fs::write(home().join("config.toml"), toml::to_string(self).map_err(std::io::Error::other)?)
+        if self.mistake.is_some() {
+            return Ok(());
+        }
+        let path = home().join("config.toml");
+        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        // Someone is writing in it right now.
+        if Self::read(&old).mistake.is_some() {
+            return Ok(());
+        }
+        let new = self.written_into(&old).map_err(std::io::Error::other)?;
+        if new == old { Ok(()) } else { std::fs::write(path, new) }
+    }
+
+    /// Only lines of what is another one now are changed, so that comments stay. Widgets are never
+    /// changed here.
+    fn written_into(&self, old: &str) -> Result<String, toml::ser::Error> {
+        // Notepad may put a mark there.
+        let old = old.trim_start_matches('\u{feff}');
+        let table = |c: &Self| toml::Table::try_from(Self { widgets: vec![], ..c.clone() });
+        let (now, before) = (table(self)?, table(&Self::read(old))?);
+        let there: toml::Table = toml::from_str(old).unwrap_or_default();
+        let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
+        // Behind that, keys are of something else.
+        let mut end = lines.iter().position(|l| l.trim_start().starts_with('[')).unwrap_or(lines.len());
+        let key_of = |l: &str| Some(l.split_once('=')?.0.trim().trim_matches(['"', '\'']).to_string());
+        for key in before.keys().filter(|k| !now.contains_key(*k)) {
+            if let Some(at) = lines[..end].iter().position(|l| key_of(l).as_ref() == Some(key)) {
+                lines.remove(at);
+                end -= 1;
+            }
+        }
+        for (key, value) in now.iter().filter(|(k, _)| *k != "widget") {
+            if there.contains_key(key) && before.get(key) == Some(value) {
+                continue;
+            }
+            let line = format!("{key} = {value}");
+            if let Some(at) = lines[..end].iter().position(|l| key_of(l).as_ref() == Some(key)) {
+                lines[at] = line;
+                continue;
+            }
+            // Behind the last key: a comment below that may be about the first table.
+            let is_key = |l: &String| !l.trim_start().starts_with('#') && l.contains('=');
+            let at = lines[..end].iter().rposition(is_key).map_or(0, |i| i + 1);
+            lines.insert(at, line);
+            end += 1;
+        }
+        let new = lines.join("\n") + "\n";
+        // Written by hand in a way that is not understood here, such as over several lines.
+        let read = Self::read(&new);
+        let same = read.mistake.is_none() && read.widgets == self.widgets && table(&read)? == now;
+        if same { Ok(new) } else { toml::to_string(self) }
     }
 }
 
@@ -125,12 +193,13 @@ fn main() {
         // For other programs. A path, or shell:AppsFolder\\ID.
         ["--pin", what] => window::pin_from_outside(what, true),
         ["--unpin", what] => window::pin_from_outside(what, false),
+        [skin] if skin.to_lowercase().ends_with(".walnut") => window::add_skin(skin.as_ref()),
         // turbo-walnut --shot SKIN TEXT FILE.png draws the menu into a file, to look at a skin.
         ["--shot", skin, text, file] => window::shot(skin, text, file.as_ref()),
         ["--shot-panel", skin, file] => window::shot_panel(skin, file.as_ref()),
         ["--shot-popups", skin, file] => window::shot_popups(skin, file.as_ref()),
         _ => Err(
-            "usage: turbo-walnut [--show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png | --shot-popups SKIN FILE.png]"
+            "usage: turbo-walnut [SKIN.walnut | --show | --install | --uninstall | --update | --pin PATH | --unpin PATH | --shot SKIN TEXT FILE.png | --shot-panel SKIN FILE.png | --shot-popups SKIN FILE.png]"
                 .into(),
         ),
     };
@@ -142,5 +211,39 @@ fn main() {
         }
         window::complain(&e.to_string());
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_keep_what_was_written_by_hand() {
+        let old =
+            "# mine\nskin = \"cde\" # the best\nscale = 1.5\n\n# Weather\n[[widget]]\nrun = 'echo \"a\"'\nskin = 1\n";
+        // Something Turbo Walnut does not know is not its business.
+        let mut c = Config::read(old);
+        assert_eq!((c.mistake.is_none(), c.widgets.len(), c.scale), (true, 1, 1.5));
+        let same = c.written_into(old).unwrap();
+        assert!(same.starts_with("# mine\nskin = \"cde\" # the best\nscale = 1.5\n"), "{same}");
+        assert!(same.ends_with("\n\n# Weather\n[[widget]]\nrun = 'echo \"a\"'\nskin = 1\n"), "{same}");
+        assert_eq!(c.written_into(&same).unwrap(), same);
+        (c.skin, c.panel, c.autohide) = ("hi\"fi".into(), false, Some(true));
+        let new = c.written_into(&same).unwrap();
+        let again = Config::read(&new);
+        assert_eq!((&*again.skin, again.panel, again.autohide, again.scale), ("hi\"fi", false, Some(true), 1.5));
+        assert!(again.widgets == c.widgets && new.starts_with("# mine\n") && new.contains("# Weather"));
+        c.autohide = None;
+        assert_eq!(Config::read(&c.written_into(&new).unwrap()).autohide, None);
+        assert_eq!(Config::read(&c.written_into(&format!("\u{feff}{new}")).unwrap()).skin, "hi\"fi");
+        // Over several lines.
+        c.skin = "cde".into();
+        let odd = c.written_into("skin = \"\"\"\nhi\"\"\"\n").unwrap();
+        assert_eq!(Config::read(&odd).skin, "cde");
+        // From nothing, and with a mistake.
+        let new = Config::default().written_into("").unwrap();
+        assert!(Config::read(&new).mistake.is_none() && new.contains("hotkey"));
+        assert!(Config::read("skin = cde").mistake.unwrap().contains("line 1"));
     }
 }

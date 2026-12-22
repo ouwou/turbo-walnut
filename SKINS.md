@@ -5,6 +5,9 @@ A skin is a folder with a `skin.toml` in it, and PNG files if you want them. Put
 after "skin" to pick it. While the menu is open, a skin is read again whenever you save it. If
 there is a mistake in it, the last good version stays and `{note}` says what is wrong.
 
+To give it to others, type "share this skin": a `.walnut` file is then in your downloads, which adds
+the skin when it is opened. It is a zip archive with the `skin.toml` and its pictures.
+
 To look at a skin without opening the menu: `turbo-walnut --shot NAME "some text" out.png`
 
 ```toml
@@ -91,6 +94,7 @@ icon = 18
   button, in the font `Segoe MDL2 Assets`), `{title}` and `{artist}`.
 - `popup` is also how the volume, the network, the calendar and folders look. Its `fill` should not be
   see-through, `color` has to be easy to read on it, and today is marked with the two swapped.
+- Commands of the user go to the right end of `windows`, in its `fill`, `hover`, `color` and `radius`.
 - Where windows would get less than 84 wide, those of an app share a button.
 
 Tips from those who drew the skins in [skins](skins):

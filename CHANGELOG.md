@@ -12,6 +12,12 @@
 - What is in a pinned folder opens as a menu
 - Icons beside the clock can be dragged into the drawer, and out of it
 - The windows of an app share a button when the panel is full
+- Brightness of the screens above the volume, and Bluetooth below the networks
+- The wheel turns the slider it is over
+- The output of your own commands on the panel
+- "Share this skin" makes a file of it, and opening a .walnut file adds the skin in it
+- Comments in config.toml stay when settings are saved. With a mistake in it, Turbo Walnut says where and leaves
+  the file alone, instead of starting over with its own settings
 - Needs less of the processor while nothing happens
 - Only one process watches over the taskbar, however often it comes and goes
 

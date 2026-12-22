@@ -13,6 +13,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_Programs};
 use windows::Win32::UI::Shell::{IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink};
+use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -21,8 +22,11 @@ use crate::{apps, home, issai, window};
 type Outcome<T> = std::result::Result<T, Box<dyn Error>>;
 
 const KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TurboWalnut");
+/// What Windows knows files of skins by.
+const ENDING: PCWSTR = w!(r"Software\Classes\.walnut");
+const SKIN: PCWSTR = w!(r"Software\Classes\TurboWalnut.Skin");
 
-fn known(id: &GUID) -> Outcome<PathBuf> {
+pub fn known(id: &GUID) -> Outcome<PathBuf> {
     unsafe {
         let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
         let out = PathBuf::from(path.to_string()?);
@@ -118,10 +122,15 @@ pub fn install(with_windows: bool) -> Outcome<()> {
         (w!("QuietUninstallString"), format!("{quoted} --uninstall --quiet")),
     ];
     for (name, text) in texts {
-        let text = HSTRING::from(text);
-        let size = (text.len() as u32 + 1) * 2;
-        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_SZ.0, Some(text.as_ptr().cast()), size) }.ok()?;
+        write_text(KEY, name, &text)?;
     }
+    // Opens skins that others made.
+    write_text(ENDING, PCWSTR::null(), "TurboWalnut.Skin")?;
+    write_text(SKIN, PCWSTR::null(), "Turbo Walnut skin")?;
+    write_text(w!(r"Software\Classes\TurboWalnut.Skin\DefaultIcon"), PCWSTR::null(), &quoted)?;
+    let command = format!("{quoted} \"%1\"");
+    write_text(w!(r"Software\Classes\TurboWalnut.Skin\shell\open\command"), PCWSTR::null(), &command)?;
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
     for (name, number) in [(w!("EstimatedSize"), size as u32), (w!("NoModify"), 1), (w!("NoRepair"), 1)] {
         let number = Some(&raw const number as *const _);
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_DWORD.0, number, 4) }.ok()?;
@@ -130,6 +139,12 @@ pub fn install(with_windows: bool) -> Outcome<()> {
         apps::start_with_windows(Some(&to))?;
     }
     Ok(())
+}
+
+fn write_text(key: PCWSTR, name: PCWSTR, text: &str) -> Result<()> {
+    let text = HSTRING::from(text);
+    let size = (text.len() as u32 + 1) * 2;
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(text.as_ptr().cast()), size) }.ok()
 }
 
 /// Returns once it is there and answers, or says why it is not.
@@ -185,7 +200,10 @@ pub fn uninstall(quiet: bool) -> Outcome<()> {
     let _ = std::fs::remove_file(shortcut()?);
     let program = program()?;
     issai::no_more_pins(&program);
-    let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, KEY) };
+    for key in [KEY, ENDING, SKIN] {
+        let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key) };
+    }
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
     if all {
         let _ = std::fs::remove_dir_all(home());
     }

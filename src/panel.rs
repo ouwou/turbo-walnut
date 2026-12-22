@@ -33,6 +33,7 @@ use crate::results::Item;
 use crate::skin::{Align, Element, Fill, Kind, Skin};
 use crate::sound::Program;
 use crate::tray::{self, Icon};
+use crate::widget::{self, Widget};
 use crate::window::{self, WM_MOUSELEAVE, clock, track_leaving, transfer, with};
 use crate::{desktops, drop, issai, jumps, takeover};
 
@@ -218,6 +219,9 @@ pub struct Panels {
     /// Programs that can be heard, and when that was asked for.
     sounds: Vec<Program>,
     asked: Option<Instant>,
+    /// Commands of the user, and what they said last.
+    widgets: Vec<Widget>,
+    says: Vec<String>,
     /// What was painted last.
     painted: Option<Seen>,
 }
@@ -243,6 +247,7 @@ struct Seen {
     busy: Vec<f32>,
     memory: f32,
     media: Option<Media>,
+    says: Vec<String>,
 }
 
 pub fn register() -> Result<()> {
@@ -297,6 +302,7 @@ impl Panels {
                 self.list.push(p);
             }
         }
+        self.lay_out(panel);
         self.popup = Popup::new().ok();
         for event_id in [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW] {
             let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
@@ -336,9 +342,28 @@ impl Panels {
         let other = self.media.is_empty() != media.is_empty();
         self.media = media;
         let Some(panel) = skin.panel.as_ref().filter(|_| other) else { return };
+        self.lay_out(panel);
+    }
+
+    fn lay_out(&mut self, panel: &crate::skin::Panel) {
         for p in &mut self.list {
             p.elements = panel.laid_out((p.rect.right - p.rect.left) as f32 / p.scale, !self.media.is_empty());
+            widget::place(&mut p.elements, &self.widgets, &self.says);
         }
+    }
+
+    pub fn set_widgets(&mut self, all: &[Widget]) {
+        (self.widgets, self.says) = (all.to_vec(), vec![String::new(); all.len()]);
+    }
+
+    /// A command said something. True if it is something new.
+    pub fn set_says(&mut self, skin: &Skin, n: usize, text: String) -> bool {
+        let Some(says) = self.says.get_mut(n).filter(|s| **s != text) else { return false };
+        *says = text;
+        if let Some(panel) = &skin.panel {
+            self.lay_out(panel);
+        }
+        true
     }
 
     /// The app whose buttons a panel has.
@@ -580,6 +605,7 @@ impl Panels {
             busy: self.meter.past.iter().copied().collect(),
             memory: self.meter.memory,
             media: self.media.first().cloned(),
+            says: self.says.clone(),
         };
         if self.painted.as_ref() == Some(&seen) {
             return;
@@ -808,9 +834,17 @@ impl Panels {
     fn roll(&mut self, skin: &Skin, by: f32) -> Option<Act> {
         let popup = self.popup.as_mut()?;
         let style = &skin.panel.as_ref()?.popup;
-        match &popup.what {
+        match &mut popup.what {
             Some(What::Flyout(f)) if f.about == flyout::About::Calendar => {
                 Some(Act::Month(if by > 0.0 { -1 } else { 1 }))
+            }
+            Some(What::Flyout(f)) => {
+                let (x, y) = popup.mouse?;
+                let act = f.turn(x, y, by * 0.02)?;
+                let frame = popup.elements.first().cloned()?;
+                popup.elements = [frame].into_iter().chain(f.elements(style)).collect();
+                self.paint_popup(skin);
+                Some(act)
             }
             Some(What::Folder(f)) => {
                 let last = f.last_scroll(style, popup.room);
@@ -908,6 +942,11 @@ impl Panels {
         };
         match hit {
             Hit::Action(a) if a == "tasks" => Some(What::Tip(self.meter.about())),
+            // All of it, if it does not fit.
+            Hit::Action(a) if a.starts_with("widget:") => {
+                let n: usize = a["widget:".len()..].parse().ok()?;
+                self.says.get(n).filter(|s| !s.is_empty()).cloned().map(What::Tip)
+            }
             Hit::Action(a) if a.starts_with("media:") => {
                 self.media.first().map(Media::about).filter(|t| !t.is_empty()).map(What::Tip)
             }
